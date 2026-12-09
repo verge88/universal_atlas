@@ -53,7 +53,6 @@ def build(output, per_sector=2000):
         for attempt in range(2):
             try:
                 records=list(parse(download(sql)))
-                if not records: raise RuntimeError("empty SDSS sector")
                 break
             except (OSError,ValueError,RuntimeError):
                 if attempt: raise
