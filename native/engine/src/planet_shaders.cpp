@@ -195,6 +195,27 @@ void main(){
  finalColor=vec4(finishColor(color*tr*(1.-cl.a)+cl.rgb*tr+air),1.);
 }
 )GLSL";
+constexpr const char* safeSky=R"GLSL(#version 330 core
+uniform vec3 observer,sun,viewForward,viewRight,viewUp,airTint;
+uniform vec2 viewport;
+uniform float airHeight,airScale,airDensity;
+out vec4 finalColor;
+void main(){
+ vec2 uv=(gl_FragCoord.xy-.5*viewport)/viewport.y;
+ vec3 d=normalize(viewForward+1.1547005*(viewRight*uv.x+viewUp*uv.y));
+ float b=dot(observer,d),impact2=dot(observer-d*b,observer-d*b),r=1.+airHeight;
+ float h=r*r-impact2;
+ if(h<0.||airDensity<=0.){finalColor=vec4(.001,.002,.006,1.);return;}
+ float a=max(0.,-b-sqrt(h)),e=-b+sqrt(h),g=1.-impact2;
+ if(g>=0.&&-b-sqrt(g)>0.)e=min(e,-b-sqrt(g));
+ float len=max(0.,e-a),density=0.,lit=0.;
+ for(int i=0;i<8;i++){vec3 p=observer+d*(a+(float(i)+.5)*len/8.);float q=exp(-max(0.,length(p)-1.)/max(airScale,1e-6))*len/(8.*sqrt(max(airScale,1e-6)));density+=q;lit+=q*smoothstep(-.13,.15,dot(normalize(p),sun));}
+ float opacity=1.-exp(-density*airDensity);
+ float disc=smoothstep(.99994,.99998,dot(d,sun));
+ vec3 c=vec3(.001,.002,.006)*(1.-opacity)+airTint*opacity*(.04+.96*lit/max(density,1e-6))+vec3(1.,.88,.65)*disc;
+ finalColor=vec4(clamp(c,0.,1.),1.);
+}
+)GLSL";
 constexpr const char* safeVS=R"GLSL(#version 330 core
 in vec3 vertexPosition,vertexNormal;
 in vec4 vertexColor;
@@ -211,12 +232,14 @@ in vec4 albedo;
 uniform vec3 sun;
 uniform sampler2D texture0;
 uniform float mapOn;
+uniform vec3 observer,airTint;
+uniform float airScale,airDensity;
 out vec4 finalColor;
 void main(){
  float light=.16+.84*max(0.,dot(normalize(normal),sun));
  vec3 base=albedo.a<.5?vec3(.07,.22,.38):albedo.rgb;
  if(mapOn>.5){vec3 p=normalize(worldPos);vec2 uv=vec2(fract(.5-atan(p.z,p.x)/6.283185307),.5-asin(clamp(p.y,-1.,1.))/3.141592654);base=texture(texture0,uv).rgb;}
- finalColor=vec4(base*light,1.);
+ float path=length(worldPos-observer);float fog=1.-exp(-min(path,.2)*airDensity*exp(-max(0.,length(observer)-1.)/max(airScale,1e-6))*8.);vec3 haze=airTint*(.08+.92*smoothstep(-.13,.15,dot(normalize(worldPos),sun)));finalColor=vec4(mix(base*light,haze,fog),1.);
 }
 )GLSL";
 void setVec(Shader s,const char* name,Vec p){const float a[]={float(p.x),float(p.y),float(p.z)};int l=GetShaderLocation(s,name);if(l>=0)SetShaderValue(s,l,a,SHADER_UNIFORM_VEC3);}
@@ -228,13 +251,14 @@ Shader compile(const char* vs,const char* body){
  return s;
 }
 }
-PlanetShaders::~PlanetShaders(){if(surfaceMap_.id)UnloadTexture(surfaceMap_);if(sky_.id)UnloadShader(sky_);if(ground_.id)UnloadShader(ground_);if(safeGround_.id&&safeGround_.id!=rlGetShaderIdDefault())UnloadShader(safeGround_);}
+PlanetShaders::~PlanetShaders(){if(surfaceMap_.id)UnloadTexture(surfaceMap_);if(safeSky_.id&&safeSky_.id!=rlGetShaderIdDefault())UnloadShader(safeSky_);if(sky_.id)UnloadShader(sky_);if(ground_.id)UnloadShader(ground_);if(safeGround_.id&&safeGround_.id!=rlGetShaderIdDefault())UnloadShader(safeGround_);}
 void PlanetShaders::init(bool compatibility){
  safe_=compatibility||advancedFailed_;
  if(!safe_){
   try{if(!sky_.id)sky_=compile(nullptr,skyBody);if(!ground_.id)ground_=compile(groundVS,groundBody);}
   catch(const std::exception& e){TraceLog(LOG_WARNING,"Advanced planet shader failed: %s; compatibility fallback",e.what());advancedFailed_=true;safe_=true;}
  }
+ if(safe_&&!safeSky_.id&&!safeSkyFailed_){safeSky_=LoadShaderFromMemory(nullptr,safeSky);if(!safeSky_.id||safeSky_.id==rlGetShaderIdDefault()){safeSky_={};safeSkyFailed_=true;}}
  if(safe_&&!safeGround_.id){
   safeGround_=LoadShaderFromMemory(safeVS,safeFS);
   if(!safeGround_.id||safeGround_.id==rlGetShaderIdDefault()){
@@ -257,7 +281,18 @@ void PlanetShaders::loadSurface(int profile){
 void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
  init(e.compatibility);loadSurface(e.profile);
  Vec light=e.actualSun.length()>0?e.actualSun.unit():sunDirection(e.sunAngle);
- if(safe_){if(safeGround_.id!=rlGetShaderIdDefault()){setVec(safeGround_,"sun",light);setFloat(safeGround_,"mapOn",surfaceMap_.id?1:0);}return;}
+ if(safe_){
+  Vec tint=e.profile==2?Vec{1.,.79,.43}:e.profile==4?Vec{.95,.44,.22}:Vec{.19,.43,1.};
+  double scale=e.profile==2?.00263:e.profile==4?.00319:.00133;
+  double height=e.profile==2?.018:e.profile==4?.025:.016;
+  double density=!e.atmosphere||e.profile==1?0.:e.profile==2?3.8:e.profile==4?.7:2.1;
+  for(auto s:{safeSky_,safeGround_})if(s.id&&s.id!=rlGetShaderIdDefault()){
+   setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"airTint",tint);setFloat(s,"airScale",scale);setFloat(s,"airDensity",density);setFloat(s,"airHeight",height);
+  }
+  if(safeGround_.id!=rlGetShaderIdDefault())setFloat(safeGround_,"mapOn",surfaceMap_.id?1:0);
+  if(safeSky_.id){Vec f=c.forward(),up=c.viewUp();setVec(safeSky_,"viewForward",f);setVec(safeSky_,"viewUp",up);setVec(safeSky_,"viewRight",f.cross(up).unit());float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(safeSky_,GetShaderLocation(safeSky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);}
+  return;
+ }
  auto p=atmospherePreset(e.profile);setFloat(ground_,"mapOn",surfaceMap_.id?1:0);
  for(auto s:{sky_,ground_}){
   setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"betaR",e.atmosphere?p.rayleigh:Vec{});
@@ -268,7 +303,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
  Vec f=c.forward(),up=c.viewUp();setVec(sky_,"viewForward",f);setVec(sky_,"viewUp",up);setVec(sky_,"viewRight",f.cross(up).unit());
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(sky_,GetShaderLocation(sky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
 }
-void PlanetShaders::sky(){if(safe_)return;BeginShaderMode(sky_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();}
+void PlanetShaders::sky(){Shader s=safe_?safeSky_:sky_;if(!s.id)return;BeginShaderMode(s);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();}
 void PlanetShaders::patch(Vec origin,Vec observer,double radius){
  if(safe_){if(safeGround_.id!=rlGetShaderIdDefault()){setVec(safeGround_,"patchOrigin",origin/radius);setFloat(safeGround_,"invRadius",1/radius);}return;}
  setVec(ground_,"patchOrigin",origin/radius);setVec(ground_,"patchRelative",(origin-observer)/radius);

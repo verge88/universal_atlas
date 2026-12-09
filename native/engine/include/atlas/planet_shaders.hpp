@@ -4,7 +4,8 @@
 #include "raylib.h"
 namespace ua {
 class PlanetShaders {
- Shader sky_{},ground_{},safeGround_{};
+ Shader sky_{},ground_{},safeGround_{},safeSky_{};
+ bool safeSkyFailed_=false;
  bool safe_=true,advancedFailed_=false;
  Texture2D surfaceMap_{};
  int loadedProfile_=-1;
