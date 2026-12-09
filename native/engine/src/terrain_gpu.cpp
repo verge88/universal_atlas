@@ -15,18 +15,18 @@ void TerrainGpu::upload(std::uint64_t id,const SurfaceMesh& data){
  UploadMesh(&mesh,false);cache_.emplace(id,Patch{mesh,data.origin,frame_});
 }
 void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEffects& effects){
- if(!ready_||cam.seed!=seed_||cam.radiusM!=radius_||cam.ocean!=ocean_){reset();seed_=cam.seed;radius_=cam.radiusM;ocean_=cam.ocean;material_=LoadMaterialDefault();ready_=true;}
+ if(!ready_||cam.seed!=seed_||cam.radiusM!=radius_||cam.ocean!=ocean_||cam.dem!=dem_){reset();seed_=cam.seed;radius_=cam.radiusM;ocean_=cam.ocean;dem_=cam.dem;material_=LoadMaterialDefault();ready_=true;}
  ++frame_;
- auto tiles=terrainTiles(cam.position/cam.radiusM,budget,.28,19,cam.seed,cam.ocean);
+ auto tiles=terrainTiles(cam.position/cam.radiusM,budget,.28,19,cam.seed,cam.ocean,cam.dem.get(),cam.radiusM);
  // The six roots are generated once synchronously, providing a complete fallback.
  if(activeTiles_.empty()){
   activeTiles_=terrainTiles({0,0,30},6);
-  for(auto t:activeTiles_)upload(t.id,buildPatch(t,radius_,seed_,12,ocean_));
+  for(auto t:activeTiles_)upload(t.id,buildPatch(t,radius_,seed_,12,ocean_,dem_.get()));
  }
  if(auto batch=worker_.poll())for(auto& p:*batch)if(!cache_.contains(p.id))upload(p.id,p.mesh);
  std::vector<Tile> missing;for(auto t:tiles)if(!cache_.contains(t.id))missing.push_back(t);
  if(missing.empty())activeTiles_=tiles;
- else if(!worker_.busy()){if(missing.size()>8)missing.resize(8);worker_.start(std::move(missing),radius_,seed_,ocean_);}
+ else if(!worker_.busy()){if(missing.size()>8)missing.resize(8);worker_.start(std::move(missing),radius_,seed_,ocean_,dem_);}
  // Protect both the visible frontier and currently requested frontier from eviction.
  for(auto t:activeTiles_)cache_.at(t.id).used=frame_;
  for(auto t:tiles)if(cache_.contains(t.id))cache_.at(t.id).used=frame_;

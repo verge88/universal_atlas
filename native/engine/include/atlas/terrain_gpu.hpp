@@ -11,6 +11,7 @@ class TerrainGpu {
  Material material_{};
  PlanetShaders shaders_;
  bool ocean_{};
+ std::shared_ptr<const ElevationGrid> dem_;
  bool ready_{};
  unsigned seed_{};
  double radius_{};
