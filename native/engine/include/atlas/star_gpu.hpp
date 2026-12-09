@@ -15,7 +15,8 @@ class StarGpu {
  StarGpu(const StarGpu&)=delete;
  StarGpu& operator=(const StarGpu&)=delete;
  void init();
- void draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h);
+ void draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model=false);
+ void invalidate(){resident_.clear();}
  std::size_t uploads()const{return uploads_;}
 };
 }

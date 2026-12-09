@@ -64,14 +64,15 @@ StarGpu::~StarGpu(){
  if(instances_)rlUnloadVertexBuffer(instances_);
  if(shader_)rlUnloadShaderProgram(shader_);
 }
-void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h){
+void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model){
  init();if(ids.size()>capacity)throw std::runtime_error("Star GPU capacity exceeded");
  if(ids!=resident_){
   std::vector<Instance> data;data.reserve(ids.size());
   for(auto id:ids){const auto& o=objects.at(id);auto p=splitPosition(o.position);
    const bool star=o.kind==Kind::star,galaxy=o.kind==Kind::galaxy;
    const std::array<float,3> col=star?std::array<float,3>{.76f,.85f,1.f}:galaxy?std::array<float,3>{.96f,.59f,.88f}:std::array<float,3>{.22f,.88f,.72f};
-   Instance a{};for(int k=0;k<3;++k){a.hi[k]=p.hi[k];a.lo[k]=p.lo[k];a.color[k]=col[k];}a.radius=star?2.f:galaxy?3.f:3.5f;data.push_back(a);
+   Instance a{};for(int k=0;k<3;++k){a.hi[k]=p.hi[k];a.lo[k]=p.lo[k];a.color[k]=col[k];}a.radius=star?2.f:galaxy?3.f:3.5f;
+   if(model){float warm=float(std::exp(-o.position.length()*4));a.color[0]=.12f+.25f*warm;a.color[1]=.20f+.08f*warm;a.color[2]=.34f-.14f*warm;a.radius=.95f;}data.push_back(a);
   }
   if(!data.empty())rlUpdateVertexBuffer(instances_,data.data(),int(data.size()*sizeof(Instance)),0);
   resident_=ids;++uploads_;
