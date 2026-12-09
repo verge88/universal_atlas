@@ -20,6 +20,7 @@ class Renderer {
  std::size_t candidates_{},tiles_{};
  public:
  ~Renderer();
+ void atmosphere(bool on){globes_.atmosphere(on);}
  Renderer()=default;
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;

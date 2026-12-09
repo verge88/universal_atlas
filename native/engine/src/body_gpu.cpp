@@ -71,7 +71,7 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  Vec delta=position-cam.position,f=cam.forward(),r=cam.right(),u=cam.up();
  Vec c{delta.dot(r),delta.dot(u),delta.dot(f)};
  if(c.length()<=radius)return false;
- const auto& air=airProfiles[id];
+ const auto air=atmosphere_?airProfiles[id]:OrbitalAir{};
  auto bounds=bodyBounds(c,radius*(1+air.thickness),w,h);if(!bounds)return false;
  if(!attempted_[id]){
   attempted_[id]=true;
