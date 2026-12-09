@@ -50,7 +50,11 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "UniversalAtlas-${version}-windows-${arch}-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "UniversalAtlas-${version}-windows-${arch}-portable.${ext}"
     }
   }
 }
