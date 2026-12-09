@@ -121,7 +121,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -o pipefail
-          timeout 180s xvfb-run -a ./UniversalAtlas --smoke 5 2>&1 | tee native-smoke.log
+          timeout 240s xvfb-run -a ./UniversalAtlas --smoke 5 2>&1 | tee native-smoke.log
           if grep -Ei 'shader.*(failed|error)|GL_INVALID|OpenGL error' native-smoke.log; then exit 1; fi
           test -f native-smoke-0.png
           test -f native-smoke-1.png
@@ -129,7 +129,7 @@ jobs:
           test -f native-smoke-3.png
           test -f native-smoke-4.png
           test -f native-smoke-5.png
-          for i in 6 7 8 9 10; do test -f native-smoke-$i.png; done
+          for i in 6 7 8 9 10 11 12; do test -f native-smoke-$i.png; done
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux' && always()
         with:

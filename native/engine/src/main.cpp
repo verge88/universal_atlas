@@ -3,6 +3,7 @@
 #include "atlas/renderer.hpp"
 #include "atlas/universe.hpp"
 #include "atlas/deep_gpu.hpp"
+#include "atlas/black_hole_gpu.hpp"
 #include "raylib.h"
 #include <algorithm>
 #include <chrono>
@@ -27,20 +28,20 @@ int main(int argc,char** argv){
   if(check)return 0;
   const SpatialIndex spatial(objects);const bool gaiaAvailable=std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_MSAA_4X_HINT);InitWindow(smoke>0?720:1280,smoke>0?480:800,"Universal Atlas Native 0.7.0");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_MSAA_4X_HINT);InitWindow(smoke>0?720:1280,smoke>0?480:800,"Universal Atlas Native 0.8.0");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   {
-   Renderer renderer;DeepGpu deepRenderer;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
+   Renderer renderer;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
    int selected=-1,filter=0,frames=0;std::size_t budget=32768;std::string search,notice;
    const int offset=int(objects.size());
    double jd=std::clamp(2440587.5+std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()/86400,minJD,maxJD),rate=0;
    PlanetEffects effects;SurfaceCamera surface;surface.reset(6371000,42);std::size_t patchBudget=96;ua::Camera savedCamera;int savedSelected=-1;std::string surfaceName="Synthetic world";
-   auto go=[&](Vec p,double d,bool instant){terrain=false;deep=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
+   auto go=[&](Vec p,double d,bool instant){terrain=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
    auto preset=[&](int p,bool instant=false){selected=-1;filter=0;go({},presetDistance(p),instant);};
    auto target=[&]{if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=i==0?Vec{}:eclipticToWorld(planetPosition(planets.at(std::size_t(i-1)),jd));go(p,(i==0?3.:.35)/pcAu,false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},3/pcAu,false);return;}go(o.position,o.kind==Kind::galaxy?1e6:2.,false);}};
    auto enterTerrain=[&]{
     if(terrain)return;
-    deep=false;
+    deep=false;black=false;
     savedCamera=cam;savedSelected=selected;surfaceName="Synthetic world";double radius=6371000;unsigned seed=42;effects=PlanetEffects{};
     if(selected>offset&&selected<=offset+4){int i=selected-offset-1;radius=planets[std::size_t(i)].radiusKm*1000;seed=unsigned(i+100);effects.profile=i+1;surfaceName=std::string(planets[std::size_t(i)].name)+" (synthetic terrain)";}
     terrain=true;flight.cancel();renderer.clearHits();surface.reset(radius,seed);surface.ocean=atmospherePreset(effects.profile).ocean;surface.clampGround();notice.clear();
@@ -49,17 +50,22 @@ int main(int argc,char** argv){
    auto enterDeep=[&]{
     if(deep)return;
     if(terrain)leaveTerrain();
-    deep=true;flight.cancel();renderer.clearHits();notice.clear();deepKind=DeepKind::spiral;modelSeed=42;modelLabel="Generic synthetic model";
+    black=false;deep=true;flight.cancel();renderer.clearHits();notice.clear();deepKind=DeepKind::spiral;modelSeed=42;modelLabel="Generic synthetic model";
     if(selected>=0&&selected<offset&&objects[std::size_t(selected)].kind==Kind::galaxy){const auto& o=objects[std::size_t(selected)];modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;}
     deepCamera.position={.4,1.3,2.4};deepCamera.lookAt({});deepCamera.speed=.6;
+   };
+   auto enterBlack=[&]{
+    if(black)return;
+    if(terrain)leaveTerrain();
+    deep=false;black=true;flight.cancel();renderer.clearHits();notice.clear();blackView=BlackHoleView{};
    };
    preset(2,true);
    while(!WindowShouldClose()){
     float dt=GetFrameTime();int w=GetScreenWidth(),h=GetScreenHeight();
-    if(smoke>0&&frames>0&&frames%smoke==0){int stage=frames/smoke;if(stage==1)preset(3,true);else if(stage==2)preset(4,true);else if(stage==3)preset(1,true);else if(stage==4)enterTerrain();else if(stage==5){surface.position=surface.radial()*(surface.radiusM*(1+(surface.ocean?std::max(0.,terrainHeight(surface.radial(),surface.seed)):terrainHeight(surface.radial(),surface.seed)))+2);surface.pitch=-.18;}else if(stage==6){enterDeep();deepKind=DeepKind::spiral;}else if(stage==7){deepKind=DeepKind::elliptical;}else if(stage==8){deepKind=DeepKind::irregular;}else if(stage==9){deepKind=DeepKind::cluster;}else if(stage==10){deepKind=DeepKind::nebula;deepCamera.position={0,0,.4};deepCamera.lookAt({0,0,0});}else break;}
+    if(smoke>0&&frames>0&&frames%smoke==0){int stage=frames/smoke;if(stage==1)preset(3,true);else if(stage==2)preset(4,true);else if(stage==3)preset(1,true);else if(stage==4)enterTerrain();else if(stage==5){surface.position=surface.radial()*(surface.radiusM*(1+(surface.ocean?std::max(0.,terrainHeight(surface.radial(),surface.seed)):terrainHeight(surface.radial(),surface.seed)))+2);surface.pitch=-.18;}else if(stage==6){enterDeep();deepKind=DeepKind::spiral;}else if(stage==7){deepKind=DeepKind::elliptical;}else if(stage==8){deepKind=DeepKind::irregular;}else if(stage==9){deepKind=DeepKind::cluster;}else if(stage==10){deepKind=DeepKind::nebula;deepCamera.position={0,0,.4};deepCamera.lookAt({0,0,0});}else if(stage==11){enterBlack();blackView.quality=0;blackView.motion=false;}else if(stage==12){blackView.lensing=false;}else break;}
     if(IsKeyPressed(KEY_ESCAPE)){if(searching)searching=false;else break;}
     if(IsKeyPressed(KEY_F11))ToggleFullscreen();
-    if(IsKeyPressed(KEY_B)&&!searching){if(deep){deep=false;renderer.clearHits();}else leaveTerrain();}
+    if(IsKeyPressed(KEY_B)&&!searching){if(black){black=false;renderer.clearHits();}else if(deep){deep=false;renderer.clearHits();}else leaveTerrain();}
     if(IsKeyPressed(KEY_SLASH)){searching=true;search.clear();notice.clear();while(GetCharPressed()>0){}}
     if(searching){
      int c;while((c=GetCharPressed())>0)if(c>=32&&c<=126&&search.size()<100)search+=char(c);
@@ -73,15 +79,27 @@ int main(int argc,char** argv){
       }
      }
     }else{
-     if(IsKeyPressed(KEY_ONE))preset(1);if(IsKeyPressed(KEY_TWO))preset(2);if(IsKeyPressed(KEY_THREE))preset(3);if(IsKeyPressed(KEY_FOUR))preset(4);if(IsKeyPressed(KEY_FIVE))enterTerrain();if(IsKeyPressed(KEY_SIX))enterDeep();
+     if(IsKeyPressed(KEY_ONE))preset(1);if(IsKeyPressed(KEY_TWO))preset(2);if(IsKeyPressed(KEY_THREE))preset(3);if(IsKeyPressed(KEY_FOUR))preset(4);if(IsKeyPressed(KEY_FIVE))enterTerrain();if(IsKeyPressed(KEY_SIX))enterDeep();if(IsKeyPressed(KEY_SEVEN))enterBlack();
      if(IsKeyPressed(KEY_H))hud=!hud;if(IsKeyPressed(KEY_F))target();if(IsKeyPressed(KEY_HOME))preset(2);
      if(IsKeyPressed(KEY_TAB)){filter=(filter+1)%4;selected=-1;renderer.clearHits();}
-     if(IsKeyPressed(KEY_G)&&gaiaAvailable&&!terrain&&!deep){gaia=!gaia;selected=-1;renderer.clearHits();}
-     if(IsKeyPressed(KEY_L)){if(deep)raySteps=raySteps==24?48:raySteps==48?80:24;else if(terrain)patchBudget=patchBudget==48?96:patchBudget==96?180:48;else budget=budget==8192?32768:budget==32768?65536:8192;}
-     if(IsKeyPressed(KEY_SPACE))rate=rate==0?30:0;if(IsKeyPressed(KEY_LEFT_BRACKET))rate=rate==0?-1:rate-30;if(IsKeyPressed(KEY_RIGHT_BRACKET))rate=rate==0?1:rate+30;rate=std::clamp(rate,-365.,365.);
+     if(IsKeyPressed(KEY_G)&&gaiaAvailable&&!terrain&&!deep&&!black){gaia=!gaia;selected=-1;renderer.clearHits();}
+     if(IsKeyPressed(KEY_L)){if(black)blackView.quality=(blackView.quality+1)%3;else if(deep)raySteps=raySteps==24?48:raySteps==48?80:24;else if(terrain)patchBudget=patchBudget==48?96:patchBudget==96?180:48;else budget=budget==8192?32768:budget==32768?65536:8192;}
+     if(IsKeyPressed(KEY_SPACE)&&!black)rate=rate==0?30:0;if(IsKeyPressed(KEY_LEFT_BRACKET))rate=rate==0?-1:rate-30;if(IsKeyPressed(KEY_RIGHT_BRACKET))rate=rate==0?1:rate+30;rate=std::clamp(rate,-365.,365.);
      if(IsKeyPressed(KEY_R))physical=!physical;
      auto delta=GetMouseDelta();float wheel=GetMouseWheelMove();
-     if(deep){
+     if(black){
+      if(IsKeyPressed(KEY_M))blackView.massPreset=(blackView.massPreset+1)%3;
+      if(IsKeyPressed(KEY_T))blackView.lensing=!blackView.lensing;
+      if(IsKeyPressed(KEY_C))blackView.disk=!blackView.disk;
+      if(IsKeyPressed(KEY_V))blackView.shift=!blackView.shift;
+      if(IsKeyPressed(KEY_SPACE))blackView.motion=!blackView.motion;
+      if(IsKeyPressed(KEY_O))blackView=BlackHoleView{};
+      blackView.radius=std::clamp(blackView.radius*std::exp(-wheel*.12),24.,100.);
+      if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))blackView.inclination=std::clamp(blackView.inclination-delta.y*.006,0.,85*pi/180);
+      blackView.inclination=std::clamp(blackView.inclination+(int(IsKeyDown(KEY_K))-int(IsKeyDown(KEY_J)))*dt*.6,0.,85*pi/180);
+      blackView.brightness=std::clamp(blackView.brightness+(int(IsKeyDown(KEY_E))-int(IsKeyDown(KEY_Q)))*dt,.2,3.);
+      if(blackView.motion)blackView.time=std::fmod(blackView.time+std::clamp(double(dt),0.,.1),10000.);
+     }else if(deep){
       if(IsKeyPressed(KEY_M)){deepKind=DeepKind((int(deepKind)+1)%5);}
       if(IsKeyPressed(KEY_N))++modelSeed;
       if(IsKeyPressed(KEY_T))deepDust=!deepDust;
@@ -114,22 +132,31 @@ int main(int argc,char** argv){
       if(IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){auto p=GetMousePosition();if(!hud||p.x>370||p.y>300){auto hit=renderer.pick(p.x,p.y);if(hit)selected=int(*hit);}}
      }
     }
-    jd=std::clamp(jd+rate*dt,minJD,maxJD);if(!terrain&&!deep)flight.advance(cam,dt);
-    const bool solar=!terrain&&!deep&&solarDetail(cam.position)&&(filter==0||filter==1);
+    jd=std::clamp(jd+rate*dt,minJD,maxJD);if(!terrain&&!deep&&!black)flight.advance(cam,dt);
+    const bool solar=!terrain&&!deep&&!black&&solarDetail(cam.position)&&(filter==0||filter==1);
     BeginDrawing();ClearBackground(Color{3,6,14,255});
-    if(deep)deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars);
+    if(black)blackRenderer.draw(blackView);
+    else if(deep)deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars);
     else if(terrain)renderer.terrain(surface,patchBudget,effects);
     else{
      renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar);
      if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset));
     }
     if(hud){
-     DrawRectangle(12,12,358,282,Color{11,20,37,235});DrawText("UNIVERSAL ATLAS NATIVE 0.7",24,24,20,RAYWHITE);
-     DrawText(deep?deepName(deepKind):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
-     DrawText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);DrawText("5 Terrain  6 Deep space  / Search  F",24,99,15,LIGHTGRAY);
+     DrawRectangle(12,12,358,282,Color{11,20,37,235});DrawText("UNIVERSAL ATLAS NATIVE 0.8",24,24,20,RAYWHITE);
+     DrawText(black?"Schwarzschild black hole":deep?deepName(deepKind):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
+     DrawText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);DrawText("5 Terrain  6 Deep  7 Black hole  / Search",24,99,15,LIGHTGRAY);
      DrawText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);DrawText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);
      DrawText("F11 fullscreen | Tab filter | L budget",24,160,14,LIGHTGRAY);
-     if(deep){
+     if(black){
+      auto scales=blackHoleScales(blackView.mass());
+      DrawText(blackView.name(),24,183,14,SKYBLUE);
+      DrawText(TextFormat("Horizon %.4g km | shadow %.2f deg",scales.horizon,shadowAngle(blackView.radius)*180/pi),24,204,13,LIGHTGRAY);
+      DrawText(TextFormat("r %.1f M | inclination %.0f deg | %dx%d",blackView.radius,blackView.inclination*180/pi,blackRenderer.width(),blackRenderer.height()),24,225,13,LIGHTGRAY);
+      DrawText("M mass | T lens | C disk | V shift",24,246,13,LIGHTGRAY);
+      DrawText("Wheel r | J/K tilt | Q/E light | L quality",24,267,13,SKYBLUE);
+      DrawText("B return | O reset | Space texture motion",24,305,13,SKYBLUE);
+     }else if(deep){
       DrawText("SYNTHETIC MODEL / not observed",24,183,14,SKYBLUE);
       DrawText(TextFormat("Seed %u | %zu particles | %d ray steps",modelSeed,modelCount,raySteps),24,204,13,LIGHTGRAY);
       DrawText("M morphology | N seed | T dust",24,225,13,LIGHTGRAY);
@@ -152,14 +179,14 @@ int main(int argc,char** argv){
      }
      DrawFPS(w-95,12);DrawText(dataStatus.c_str(),24,h-16,12,LIGHTGRAY);
      if(deep){DrawText(modelLabel.c_str(),24,h-42,14,SKYBLUE);}
-     if(selected>=0&&!terrain&&!deep){DrawRectangle(12,h-112,w-24,100,Color{11,20,37,235});
+     if(selected>=0&&!terrain&&!deep&&!black){DrawRectangle(12,h-112,w-24,100,Color{11,20,37,235});
       if(selected>=offset){int i=selected-offset;const char* name=i==0?"Sun":planets[std::size_t(i-1)].name;DrawText(name,24,h-101,20,RAYWHITE);DrawText("JPL approximate ephemerides (1800-2050)",24,h-72,14,LIGHTGRAY);}
       else{const auto& o=objects[std::size_t(selected)];DrawText(o.name.c_str(),24,h-102,20,RAYWHITE);DrawText((o.id+" | "+o.source).c_str(),24,h-76,15,LIGHTGRAY);DrawText(("Sun distance: "+units(o.distancePc)+(o.kind==Kind::exoplanet?" | host position":o.kind==Kind::galaxy?" | check distance convention":"")).c_str(),24,h-51,15,SKYBLUE);}
      }
     }
     if(searching||!notice.empty()){DrawRectangle(12,300,w-24,48,Color{11,20,37,255});DrawText((searching?"Search: "+search+"_ [Enter]":notice).c_str(),24,315,18,RAYWHITE);}
     EndDrawing();++frames;
-    if(smoke>0&&frames%smoke==0){const int stages[]={1,2,3,0,4,5,6,7,8,9,10};TakeScreenshot(TextFormat("native-smoke-%d.png",stages[frames/smoke-1]));}
+    if(smoke>0&&frames%smoke==0){const int stages[]={1,2,3,0,4,5,6,7,8,9,10,11,12};TakeScreenshot(TextFormat("native-smoke-%d.png",stages[frames/smoke-1]));}
    }
   }
   CloseWindow();return 0;
