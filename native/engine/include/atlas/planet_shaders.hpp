@@ -14,6 +14,6 @@ class PlanetShaders {
  void update(const SurfaceCamera& camera,const PlanetEffects& effects);
  void sky();
  Shader ground()const{return ground_;}
- void patch(Vec origin,double radius);
+ void patch(Vec origin,Vec observer,double radius);
 };
 }

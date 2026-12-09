@@ -45,8 +45,8 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable){
  text("UNIVERSAL ATLAS",left,18,23);
  text("Settings",x,55,26);
  text("Changes are applied only with Apply or OK.",x,88,14,muted);
- const char* tabs[]={"Graphics","Display","Controls","Simulation","Planet effects","Deep space","Black holes","Interface"};
- for(int i=0;i<8;++i)if(btn({float(left),float(62+39*i),float(side),34},tabs[i],tab_==i))tab_=i;
+ const char* tabs[]={"Graphics","Display","Controls","Simulation","Planet effects","Deep space","Black holes","Interface","Photographic"};
+ for(int i=0;i<9;++i)if(btn({float(left),float(62+37*i),float(side),34},tabs[i],tab_==i))tab_=i;
  DrawLine(left+side+10,56,left+side+10,h-64,line);
  Rows r{x,116,bodyWidth};auto& p=draft_.prefs;
  const char* quality[]={"Low","Medium","High"};
@@ -65,6 +65,7 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable){
  case 4:r.toggle("Atmospheric scattering",p.atmosphere);r.toggle("Clouds",p.clouds);r.toggle("Oceans (supported worlds)",p.ocean);text("Synthetic surfaces and approximate atmospheres.",x,r.y+10,13,muted);break;
  case 5:r.toggle("Interstellar dust",p.dust);r.toggle("Synthetic star particles",p.modelStars);text("Model illustrations, not observed internal structure.",x,r.y+10,13,muted);break;
  case 6:r.toggle("Gravitational lensing",p.lensing);r.toggle("Accretion disk",p.disk);r.toggle("Relativistic brightness",p.shift);r.toggle("Disk texture animation",p.diskMotion);break;
+ case 8:r.toggle("HDR planet framebuffer",p.hdr);r.slider("Exposure (EV)",p.exposure,-3,3,.1);r.toggle("Bloom (HDR only)",p.bloom);r.toggle("Terrain microdetail",p.materialDetail);text("Planet rendering only. Filmic output.",x,r.y+10,13,muted);break;
  case 7:r.toggle("HUD / navigation menu",draft_.hud);r.toggle("FPS counter",p.showFps);r.toggle("Catalog provenance",p.showProvenance);text("F10 opens settings even when HUD is hidden.",x,r.y+10,13,muted);break;
  }
  DrawLine(left,h-65,w-20,h-65,line);

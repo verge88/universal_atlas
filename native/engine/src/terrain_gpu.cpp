@@ -43,7 +43,7 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  rlSetClipPlanes(nearPlane,farPlane);
  BeginMode3D(c);
  for(const auto& t:activeTiles_){const auto& p=cache_.at(t.id);Vec d=(p.origin-cam.position)*scale;
-  Matrix transform=MatrixIdentity();transform.m0=transform.m5=transform.m10=float(scale);transform.m12=float(d.x);transform.m13=float(d.y);transform.m14=float(d.z);shaders_.patch(p.origin,radius_);DrawMesh(p.mesh,material_,transform);
+  Matrix transform=MatrixIdentity();transform.m0=transform.m5=transform.m10=float(scale);transform.m12=float(d.x);transform.m13=float(d.y);transform.m14=float(d.z);shaders_.patch(p.origin,cam.position,radius_);DrawMesh(p.mesh,material_,transform);
  }
  EndMode3D();rlSetClipPlanes(.01,1000.);
 }

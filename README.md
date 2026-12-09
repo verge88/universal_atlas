@@ -1,7 +1,7 @@
 # Universal Atlas
 
 ## Independent native C++ simulator (primary development)
-The new [native engine](native/engine/README.md) is a standalone C++20/OpenGL application. It does not use Electron, JavaScript, OpenSpace, or a browser. Native CI compiles and packages it separately from the legacy web/desktop/OpenSpace targets. Initial features: unified equatorial world, animated scale navigation, native GLSL instancing, octree LOD, optional separate Gaia DR3 layer, camera-relative double precision catalog navigation, solar ephemerides, adaptive procedural GPU terrain with local-meter camera, assisted descent, native atmospheric scattering, clouds, water shading and synthetic volumetric deep-space models and Schwarzschild ray tracing, native clickable HUD, eight-tab settings menu, search, persistent settings and asynchronous terrain generation. This is native v0.9.1, not equivalent to web v0.9.0. See the native workflow for compiled downloads and current test status.
+The new [native engine](native/engine/README.md) is a standalone C++20/OpenGL application. It does not use Electron, JavaScript, OpenSpace, or a browser. Native CI compiles and packages it separately from the legacy web/desktop/OpenSpace targets. Initial features: unified equatorial world, animated scale navigation, native GLSL instancing, octree LOD, optional separate Gaia DR3 layer, camera-relative double precision catalog navigation, solar ephemerides, adaptive procedural GPU terrain with local-meter camera, assisted descent, native atmospheric scattering, clouds, water shading and synthetic volumetric deep-space models and Schwarzschild ray tracing, native clickable HUD, eight-tab settings menu, search, persistent settings and asynchronous terrain generation. This is native v0.9.2, not equivalent to web v0.9.0. See the native workflow for compiled downloads and current test status.
 
 Open-source-style browser-based 3D atlas of observed space, inspired by SpaceEngine (not affiliated).
 Real catalog positions, not randomly generated stars. See the app and data pipeline in this repository.
@@ -53,3 +53,5 @@ Open blackhole.html for experimental Schwarzschild null-geodesic rendering, thin
 
 ## Unified viewer and desktop v0.9.0
 Shared view navigation, fullscreen and free-flight controls in the atlas. CI vendors Three.js, exercises the six WebGL views in Chromium and packages the same validated web artifact for Windows, Linux and macOS. See [desktop and browser validation](docs/desktop.md). Unsigned desktop builds, no native engine replacement. Gaia remains a separate artifact.
+
+Native planetary graphics now include experimental linear HDR/PBR shading, filmic tone mapping and photographic settings. See native engine README for limitations.

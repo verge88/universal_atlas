@@ -9,8 +9,8 @@ using namespace ua;
 static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
 int main(){try{
  auto p=std::filesystem::temp_directory_path()/"ua-settings-test-v9.txt";std::filesystem::remove(p);
- Settings s;s.camera.position={1e9+.125,-2,3};s.camera.speed=4;s.automatic=true;s.quality=2;s.prefs.fps=120;s.prefs.sensitivity=1.75;s.prefs.clouds=false;s.prefs.invertY=true;
- check(saveSettings(p,s),"save");auto t=loadSettings(p);check(t&&t->camera.position.x==s.camera.position.x&&t->quality==2&&t->automatic&&t->prefs.fps==120&&t->prefs.sensitivity==1.75&&!t->prefs.clouds&&t->prefs.invertY,"round trip");
+ Settings s;s.camera.position={1e9+.125,-2,3};s.camera.speed=4;s.automatic=true;s.quality=2;s.prefs.fps=120;s.prefs.sensitivity=1.75;s.prefs.clouds=false;s.prefs.invertY=true;s.prefs.exposure=1.5;s.prefs.bloom=false;
+ check(saveSettings(p,s),"save");auto t=loadSettings(p);check(t&&t->camera.position.x==s.camera.position.x&&t->quality==2&&t->automatic&&t->prefs.fps==120&&t->prefs.sensitivity==1.75&&!t->prefs.clouds&&t->prefs.invertY&&t->prefs.exposure==1.5&&!t->prefs.bloom,"round trip");
  s.quality=0;check(saveSettings(p,s)&&loadSettings(p)->quality==0,"overwrite");
  s.prefs.fps=17;check(!saveSettings(p,s)&&loadSettings(p)->prefs.fps==120,"invalid preferences preserve saved file");
  {std::ofstream f(p);f<<"UA_SETTINGS_1\n0 0 0 0 0 1 2451545 1 0 0 0 1";}auto legacy=loadSettings(p);check(legacy&&legacy->prefs.fps==60&&legacy->prefs.clouds,"v1 migration");
