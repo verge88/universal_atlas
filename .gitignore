@@ -1,3 +1,5 @@
 site/catalog.json
+site/tiles/
+site/gaia-tiles/
 __pycache__/
 build/

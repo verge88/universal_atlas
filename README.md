@@ -29,3 +29,6 @@ Run `python scripts/export_openspace.py` after generating the catalog, or use `-
 
 ## Solar System v0.3
 Open `site/solar.html` through the local HTTP server or use the link from the atlas. Eight planets, JPL approximate ephemerides (1800–2050), orbital paths, date selection, forward/reverse time, camera tracking and real/enlarged radii. See [model and limits](docs/solar-system.md). Native OpenSpace integration is unchanged.
+
+## Streaming star atlas v0.4
+Run `python scripts/tiles.py` after catalog generation and open stream.html. Optional Gaia DR3 sample: `python -m scripts.gaia --limit 50000`, then `python scripts/tiles.py --catalog build/gaia.json --output site/gaia-tiles`. The separate Gaia Actions workflow builds both catalog layers. See [streaming architecture and limits](docs/streaming.md).
