@@ -10,12 +10,14 @@ static Color color(Kind k){return k==Kind::star?Color{190,211,255,255}:k==Kind::
 static bool onscreen(const ScreenPoint& p,int w,int h){return p.x>=0&&p.x<w&&p.y>=0&&p.y<h;}
 static Vector2 point(ScreenPoint p){return {float(p.x),float(p.y)};}
 Renderer::~Renderer(){if(terrainReady_){UnloadMesh(planetMesh_);UnloadMaterial(planetMaterial_);}}
-void Renderer::catalog(const std::vector<Object>& objects,const Camera& cam,Mode mode,int filter,int selected,int w,int h){
- hits_.clear();hits_.reserve(objects.size()/4);
+void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget){
+ hits_.clear();auto selection=spatial.select(cam,mode,gaia,filter,w,h,budget);tiles_=selection.tiles;
+ if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)&&std::find(selection.indices.begin(),selection.indices.end(),std::size_t(selected))==selection.indices.end()&&budget){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(std::size_t(selected));}
+ candidates_=selection.indices.size();hits_.reserve(candidates_);
  // Double precision subtraction and camera transform are performed before converting to screen floats.
  const Vec forward=cam.forward(),right=cam.right(),up=cam.up();const double k=h/(2*std::tan(pi/6));
- for(std::size_t i=0;i<objects.size();++i){
-  const auto& o=objects[i];if(!visible(o,mode)||(filter&&int(o.kind)+1!=filter))continue;
+ for(auto i:selection.indices){
+  const auto& o=objects[i];
   Vec d=o.position-cam.position;double z=d.dot(forward);if(z<=1e-12)continue;
   ScreenPoint p{w*.5+k*d.dot(right)/z,h*.5-k*d.dot(up)/z,z};if(!onscreen(p,w,h))continue;
   const bool active=int(i)==selected;const int size=active?7:o.kind==Kind::star?2:o.kind==Kind::galaxy?3:4;

@@ -7,6 +7,7 @@ on:
       - 'scripts/export_native.py'
       - 'scripts/catalog.py'
       - 'scripts/galaxies.py'
+      - 'scripts/gaia.py'
       - '.github/workflows/native.yml'
   pull_request:
     paths:
@@ -22,7 +23,7 @@ concurrency:
 jobs:
   data:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,13 +35,18 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         run: python scripts/galaxies.py
+      - name: Fetch Gaia DR3 sample
+        continue-on-error: true
+        timeout-minutes: 12
+        run: python -m scripts.gaia --limit 50000
       - name: Export native data
         run: |
-          if [ -f site/galaxies.json ]; then
-            python scripts/export_native.py --galaxies site/galaxies.json
-          else
-            python scripts/export_native.py
-          fi
+          args=()
+          if [ -f site/galaxies.json ]; then args+=(--galaxies site/galaxies.json); fi
+          if [ -f build/gaia.json ]; then args+=(--gaia build/gaia.json); fi
+          python scripts/export_native.py "${args[@]}"
+          printf 'Gaia data included: ' >> "$GITHUB_STEP_SUMMARY"
+          if [ -f build/gaia.json ]; then echo yes >> "$GITHUB_STEP_SUMMARY"; else echo no >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: native-catalog-${{ github.run_id }}

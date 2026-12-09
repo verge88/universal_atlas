@@ -1,5 +1,6 @@
 #pragma once
 #include "atlas/core.hpp"
+#include "atlas/spatial.hpp"
 #include "raylib.h"
 #include <vector>
 namespace ua {
@@ -9,12 +10,17 @@ class Renderer {
  Mesh planetMesh_{};
  Material planetMaterial_{};
  bool terrainReady_=false;
+ std::size_t candidates_{},tiles_{};
  public:
  ~Renderer();
  Renderer()=default;
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;
- void catalog(const std::vector<Object>& objects,const Camera& camera,Mode mode,int filter,int selected,int w,int h);
+ void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget);
+ void clearHits(){hits_.clear();}
+ std::size_t candidates()const{return candidates_;}
+ std::size_t tiles()const{return tiles_;}
+ std::size_t drawn()const{return hits_.size();}
  void solar(const Camera& camera,double jd,int selected,int w,int h,bool physical);
  std::optional<std::size_t> pick(float x,float y)const;
  void rebuildTerrain(unsigned seed);

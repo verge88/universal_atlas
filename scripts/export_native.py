@@ -23,6 +23,7 @@ def export(inputs, output):
                     raise ValueError(f"Invalid record {id}")
                 note=o.get("note","")
                 if o.get("distance_type"):note+=" Distance convention: "+o["distance_type"]
+                if o.get("parallax_mas") is not None:note+=f" Parallax: {o['parallax_mas']} mas; S/N: {o.get('parallax_snr')}; epoch J2016.0; distance=1000/parallax."
                 f.write("\t".join(map(text,[id,o["name"],kind,format(ra,".17g"),format(dec,".17g"),format(distance,".17g"),o["source"],note]))+"\n")
                 seen.add(id);counts[kind]+=1
     if not seen:raise ValueError("Empty catalog")
@@ -33,6 +34,7 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--catalog",type=Path,default=ROOT/"site/catalog.json")
     p.add_argument("--galaxies",type=Path)
+    p.add_argument("--gaia",type=Path)
     p.add_argument("--output",type=Path,default=ROOT/"build/native-data/catalog.tsv")
     a=p.parse_args()
-    export([a.catalog]+([a.galaxies] if a.galaxies else []),a.output)
+    export([a.catalog]+([a.galaxies] if a.galaxies else [])+([a.gaia] if a.gaia else []),a.output)
