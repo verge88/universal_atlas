@@ -18,7 +18,7 @@ xdotool windowfocus "$win"
 step(){
  local key="$1" expected="$2" start
  start=$(( $(wc -l < native-input.log)+1 ))
- xdotool key --window "$win" "$key"
+ xdotool key --clearmodifiers "$key"
  wait_for "INPUT heartbeat $expected" "$start"
 }
 step F10 settings
