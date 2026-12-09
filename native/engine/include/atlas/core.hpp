@@ -1,0 +1,46 @@
+#pragma once
+#include <cmath>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+namespace ua {
+inline constexpr double pi=3.14159265358979323846, auKm=149597870.7, pcAu=206264.80624709636;
+struct Vec {
+ double x{},y{},z{};
+ Vec operator+(Vec b)const{return {x+b.x,y+b.y,z+b.z};}
+ Vec operator-(Vec b)const{return {x-b.x,y-b.y,z-b.z};}
+ Vec operator*(double s)const{return {x*s,y*s,z*s};}
+ Vec operator/(double s)const{return *this*(1/s);}
+ double dot(Vec b)const{return x*b.x+y*b.y+z*b.z;}
+ Vec cross(Vec b)const{return {y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x};}
+ double length()const{return std::hypot(x,y,z);}
+ Vec unit()const{double n=length();return n>0?*this/n:Vec{};}
+};
+enum class Kind {star,exoplanet,galaxy};
+struct Object {
+ std::string id,name,source,note;
+ Kind kind{};
+ double ra{},dec{},distancePc{};
+ Vec position{};
+};
+Vec cartesian(double ra,double dec,double distance);
+std::vector<Object> loadCatalog(const std::filesystem::path& path);
+std::string lowercase(std::string s);
+struct ScreenPoint { double x,y,depth; };
+struct Camera {
+ Vec position{};
+ double yaw{},pitch{},speed=1;
+ Vec forward()const;
+ Vec right()const;
+ Vec up()const;
+ void lookAt(Vec target);
+ void turn(double dx,double dy);
+ void move(double f,double r,double u,double dt,bool boost);
+ std::optional<ScreenPoint> project(Vec p,double width,double height,double fov=60)const;
+};
+enum class Mode {solar,local,galactic,cosmic,terrain};
+bool visible(const Object& o,Mode mode);
+double terrainHeight(Vec direction,unsigned seed);
+Vec terrainPoint(Vec direction,unsigned seed);
+}

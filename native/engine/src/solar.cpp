@@ -1,0 +1,32 @@
+#include "atlas/solar.hpp"
+#include <algorithm>
+#include <stdexcept>
+namespace ua {
+// NASA/JPL approximate planetary elements, table 1, 1800-2050.
+const std::array<Planet,8> planets={{
+ {"Mercury",2439.7,0xb6aaa0,{.38709927,.20563593,7.00497902,252.25032350,77.45779628,48.33076593},{.00000037,.00001906,-.00594749,149472.67411175,.16047689,-.12534081}},
+ {"Venus",6051.8,0xe7bd7e,{.72333566,.00677672,3.39467605,181.97909950,131.60246718,76.67984255},{.00000390,-.00004107,-.00078890,58517.81538729,.00268329,-.27769418}},
+ {"Earth-Moon barycenter",6371,0x538ed4,{1.00000261,.01671123,-.00001531,100.46457166,102.93768193,0},{.00000562,-.00004392,-.01294668,35999.37244981,.32327364,0}},
+ {"Mars",3389.5,0xd66f48,{1.52371034,.09339410,1.84969142,-4.55343205,-23.94362959,49.55953891},{.00001847,.00007882,-.00813131,19140.30268499,.44441088,-.29257343}},
+ {"Jupiter",69911,0xcfa88a,{5.20288700,.04838624,1.30439695,34.39644051,14.72847983,100.47390909},{-.00011607,-.00013253,-.00183714,3034.74612775,.21252668,.20469106}},
+ {"Saturn",58232,0xe2cc9c,{9.53667594,.05386179,2.48599187,49.95424423,92.59887831,113.66242448},{-.00125060,-.00050991,.00193609,1222.49362201,-.41897216,-.28867794}},
+ {"Uranus",25362,0x8dd6df,{19.18916464,.04725744,.77263783,313.23810451,170.95427630,74.01692503},{-.00196176,-.00004397,-.00242939,428.48202785,.40805281,.04240589}},
+ {"Neptune",24622,0x5577db,{30.06992276,.00859048,1.77004347,-55.12002969,44.96476227,131.78422574},{.00026291,.00005105,.00035372,218.45945325,-.32241464,-.00508664}}
+}};
+static std::array<double,6> elements(const Planet& p,double jd){
+ if(!std::isfinite(jd)||jd<minJD||jd>maxJD)throw std::range_error("Outside JPL ephemeris interval");
+ auto a=p.base;for(std::size_t i=0;i<6;++i)a[i]+=p.rate[i]*(jd-j2000)/36525;return a;
+}
+double kepler(double m,double e){
+ if(!std::isfinite(m)||e<0||e>=1||!std::isfinite(e))throw std::range_error("Invalid orbit");
+ double E=m;for(int i=0;i<50;++i){double d=(E-e*std::sin(E)-m)/(1-e*std::cos(E));E-=d;if(std::abs(d)<1e-13)return E;}throw std::runtime_error("Kepler solver failed");
+}
+Vec orbitPoint(const Planet& p,double jd,double E){
+ const auto a=elements(p,jd);const double rad=pi/180,i=a[2]*rad,w=(a[4]-a[5])*rad,n=a[5]*rad;
+ const double x=a[0]*(std::cos(E)-a[1]),y=a[0]*std::sqrt(1-a[1]*a[1])*std::sin(E);
+ const double u=x*std::cos(w)-y*std::sin(w),v=x*std::sin(w)+y*std::cos(w);
+ // J2000 ecliptic, right-handed display axes x, north, -y.
+ return {u*std::cos(n)-v*std::cos(i)*std::sin(n),v*std::sin(i),-(u*std::sin(n)+v*std::cos(i)*std::cos(n))};
+}
+Vec planetPosition(const Planet& p,double jd){const auto a=elements(p,jd);return orbitPoint(p,jd,kepler(std::remainder((a[3]-a[4])*pi/180,2*pi),a[1]));}
+}

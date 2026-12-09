@@ -1,0 +1,38 @@
+"""Export real catalogs to the independent C++ engine's versioned TSV format."""
+import argparse
+import json
+import math
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+HEADER="UA-CATALOG-1\tid\tname\tkind\tra_deg\tdec_deg\tdistance_pc\tsource\tnote\n"
+def text(s):
+    return str(s).replace("\t"," ").replace("\r"," ").replace("\n"," ")
+def export(inputs, output):
+    seen=set()
+    counts={"star":0,"planet":0,"galaxy":0}
+    output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
+    temp=output.with_suffix(".tmp")
+    with temp.open("w",encoding="utf-8",newline="\n") as f:
+        f.write(HEADER)
+        for path in inputs:
+            for o in json.loads(Path(path).read_text(encoding="utf-8"))["objects"]:
+                id=str(o["id"])
+                if id in seen:continue
+                kind=o["kind"];ra,dec,distance=map(float,(o["ra"],o["dec"],o["distance"]))
+                if kind not in counts or not all(map(math.isfinite,(ra,dec,distance))) or not (0<=ra<=360 and -90<=dec<=90 and distance>=0):
+                    raise ValueError(f"Invalid record {id}")
+                note=o.get("note","")
+                if o.get("distance_type"):note+=" Distance convention: "+o["distance_type"]
+                f.write("\t".join(map(text,[id,o["name"],kind,format(ra,".17g"),format(dec,".17g"),format(distance,".17g"),o["source"],note]))+"\n")
+                seen.add(id);counts[kind]+=1
+    if not seen:raise ValueError("Empty catalog")
+    temp.replace(output)
+    print("Native catalog:",counts)
+    return counts
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--catalog",type=Path,default=ROOT/"site/catalog.json")
+    p.add_argument("--galaxies",type=Path)
+    p.add_argument("--output",type=Path,default=ROOT/"build/native-data/catalog.tsv")
+    a=p.parse_args()
+    export([a.catalog]+([a.galaxies] if a.galaxies else []),a.output)

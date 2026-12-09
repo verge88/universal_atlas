@@ -13,3 +13,7 @@ site/build-info.json
 site/.nojekyll
 desktop/site/
 desktop/dist/
+
+dist/
+UniversalAtlasNative-*.zip
+native-smoke-*.png
