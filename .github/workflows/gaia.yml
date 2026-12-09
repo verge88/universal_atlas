@@ -25,9 +25,8 @@ jobs:
       - run: python scripts/tiles.py
       - run: python -m scripts.gaia --limit 50000
       - run: python scripts/tiles.py --catalog build/gaia.json --output site/gaia-tiles
+      - run: python scripts/stamp_build.py
       - uses: actions/upload-artifact@v4
         with:
-          name: universal-atlas-gaia
-          path: |
-            site/
-            build/gaia.json
+          name: universal-atlas-gaia-${{ github.run_id }}-${{ github.run_attempt }}
+          path: site/

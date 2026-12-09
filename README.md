@@ -19,13 +19,13 @@ Open http://localhost:8000. Without downloading catalogs, the application uses a
 - Planet radii, star sprites and galaxy markers are symbolic, not physical sizes.
 
 ## GitHub Actions
-CI checks the application and catalog pipeline; a scheduled/manual build downloads source catalogs and prepares a static site artifact. For automatic Pages deployment, set Settings → Pages → Source → GitHub Actions.
+CI checks the application and catalog pipeline; a scheduled/manual build downloads source catalogs and prepares a static site artifact. For automatic Pages deployment, set Settings → Pages → Source → GitHub Actions once. Deploy is attempted automatically on main; disabled Pages is reported as a deployment failure, not silently skipped.
 
 This is an initial implementation, not a feature-complete replacement for SpaceEngine.
 
 ## Native simulator (experimental)
 OpenSpace is the selected native integration target; see [engine decision](docs/engine-decision.md).
-Run `python scripts/export_openspace.py` after generating the catalog, or use `--catalog site/seed.json` offline. See [installation](native/openspace/README.md). GitHub Actions produces a separate OpenSpace asset package. For Pages deployment, enable Pages with GitHub Actions as source and set repository Actions variable ENABLE_PAGES to true. No native runtime validation yet.
+Run `python scripts/export_openspace.py` after generating the catalog, or use `--catalog site/seed.json` offline. See [installation](native/openspace/README.md). GitHub Actions produces a separate OpenSpace asset package. For Pages deployment, enable Pages with GitHub Actions as source; ENABLE_PAGES is no longer used. No native runtime validation yet.
 
 ## Solar System v0.3
 Open `site/solar.html` through the local HTTP server or use the link from the atlas. Eight planets, JPL approximate ephemerides (1800–2050), orbital paths, date selection, forward/reverse time, camera tracking and real/enlarged radii. See [model and limits](docs/solar-system.md). Native OpenSpace integration is unchanged.
@@ -35,3 +35,6 @@ Run `python scripts/tiles.py` after catalog generation and open stream.html. Opt
 
 ## Procedural worlds v0.5
 Open planet.html. Four synthetic world types, reproducible seeds, cube-sphere quadtree terrain, orbit-to-low-altitude zoom, patch-local geometry and selectable detail budget. See [terrain design and limitations](docs/terrain.md). Real catalog objects are not assigned invented surfaces.
+
+## Running the latest build (0.5.1)
+Download the web artifact (universal-atlas-web-<run>-<attempt>, or universal-atlas-gaia-<run>-<attempt>) from the latest successful run on main. Extract to a new folder. In the directory containing index.html run `python -m http.server 8000`, then open http://localhost:8000. Do not double-click index.html; ES modules and fetch require HTTP. Check the version and short commit displayed in the atlas. build-info.json records the exact CI commit. OpenSpace artifacts are data only, not the web application. Pages publishes the main web build (HYG; Gaia remains separate). For stale Pages, select GitHub Actions in Settings → Pages and re-run Build Universal Atlas on main, then hard refresh. A successful build alone does not prove a successful deployment.

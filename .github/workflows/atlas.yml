@@ -8,6 +8,9 @@ on:
     - cron: '17 4 * * 1'
 permissions:
   contents: read
+concurrency:
+  group: atlas-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,29 +32,34 @@ jobs:
       - run: python scripts/catalog.py
       - run: python scripts/tiles.py
       - run: python scripts/export_openspace.py
+      - run: python scripts/stamp_build.py
       - uses: actions/upload-artifact@v4
         with:
           name: universal-atlas-openspace
           path: build/universal_atlas/
       - uses: actions/upload-artifact@v4
         with:
-          name: universal-atlas
+          name: universal-atlas-web-${{ github.run_id }}-${{ github.run_attempt }}
           path: site/
+          include-hidden-files: true
       - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/main' && vars.ENABLE_PAGES == 'true'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           path: site/
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ENABLE_PAGES == 'true'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Verify Pages is enabled
+        uses: actions/configure-pages@v5
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
