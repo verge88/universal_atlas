@@ -22,3 +22,7 @@ Open http://localhost:8000. Without downloading catalogs, the application uses a
 CI checks the application and catalog pipeline; a scheduled/manual build downloads source catalogs and prepares a static site artifact. For automatic Pages deployment, set Settings → Pages → Source → GitHub Actions.
 
 This is an initial implementation, not a feature-complete replacement for SpaceEngine.
+
+## Native simulator (experimental)
+OpenSpace is the selected native integration target; see [engine decision](docs/engine-decision.md).
+Run `python scripts/export_openspace.py` after generating the catalog, or use `--catalog site/seed.json` offline. See [installation](native/openspace/README.md). GitHub Actions produces a separate OpenSpace asset package. For Pages deployment, enable Pages with GitHub Actions as source and set repository Actions variable ENABLE_PAGES to true. No native runtime validation yet.

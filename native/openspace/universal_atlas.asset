@@ -1,0 +1,31 @@
+-- Universal Atlas: independent point-cloud layers, physical distances in parsecs.
+local layers = {
+  { id = "UniversalAtlasStars", title = "Catalog stars", file = "stars.csv", color = {0.65, 0.8, 1.0} },
+  { id = "UniversalAtlasExoplanets", title = "Exoplanet host positions", file = "exoplanets.csv", color = {0.2, 1.0, 0.7} },
+  { id = "UniversalAtlasGalaxies", title = "Nearby galaxies (approximate)", file = "galaxies.csv", color = {1.0, 0.5, 0.8} }
+}
+local nodes = {}
+for _, layer in ipairs(layers) do
+  nodes[#nodes + 1] = {
+    Identifier = layer.id,
+    Renderable = {
+      Type = "RenderablePointCloud",
+      File = asset.resource(layer.file),
+      Unit = "pc",
+      UseCaching = false,
+      DataMapping = { Name = "name" },
+      Coloring = { FixedColor = layer.color }
+    },
+    GUI = { Name = layer.title, Path = "/Universal Atlas" }
+  }
+end
+asset.onInitialize(function()
+  for _, node in ipairs(nodes) do
+    openspace.addSceneGraphNode(node)
+  end
+end)
+asset.onDeinitialize(function()
+  for i = #nodes, 1, -1 do
+    openspace.removeSceneGraphNode(nodes[i])
+  end
+end)
