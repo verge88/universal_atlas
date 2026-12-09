@@ -1,5 +1,6 @@
 #pragma once
 #include "atlas/terrain.hpp"
+#include "atlas/terrain_worker.hpp"
 #include "atlas/planet_shaders.hpp"
 #include "raylib.h"
 #include <unordered_map>
@@ -15,6 +16,9 @@ class TerrainGpu {
  double radius_{};
  std::uint64_t frame_{};
  std::size_t active_{};
+ TerrainWorker worker_;
+ std::vector<Tile> activeTiles_;
+ void upload(std::uint64_t id,const SurfaceMesh& data);
  public:
  TerrainGpu()=default;
  ~TerrainGpu();

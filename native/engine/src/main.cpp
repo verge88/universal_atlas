@@ -4,6 +4,7 @@
 #include "atlas/universe.hpp"
 #include "atlas/deep_gpu.hpp"
 #include "atlas/black_hole_gpu.hpp"
+#include "atlas/settings.hpp"
 #include "raylib.h"
 #include <algorithm>
 #include <chrono>
@@ -12,6 +13,13 @@
 #include <filesystem>
 #include <fstream>
 using namespace ua;
+static Rectangle menuButton(int w,int i){return {float(w-154),float(42+i*29),142,25};}
+static bool button(Rectangle rect,const char* text){
+ bool hover=CheckCollisionPointRec(GetMousePosition(),rect);
+ DrawRectangleRec(rect,hover?Color{42,75,105,255}:Color{17,34,53,245});DrawRectangleLinesEx(rect,1,Color{62,91,120,255});
+ DrawText(text,int(rect.x)+8,int(rect.y)+6,13,RAYWHITE);
+ return hover&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+}
 static std::string units(double pc){
  if(pc<.001)return TextFormat("%.4g AU",pc*pcAu);
  if(pc>=1e6)return TextFormat("%.4g Mpc",pc/1e6);
@@ -28,7 +36,7 @@ int main(int argc,char** argv){
   if(check)return 0;
   const SpatialIndex spatial(objects);const bool gaiaAvailable=std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_MSAA_4X_HINT);InitWindow(smoke>0?720:1280,smoke>0?480:800,"Universal Atlas Native 0.8.0");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_MSAA_4X_HINT);InitWindow(smoke>0?720:1280,smoke>0?480:800,"Universal Atlas Native 0.9.0");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   {
    Renderer renderer;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
@@ -60,9 +68,17 @@ int main(int argc,char** argv){
     deep=false;black=true;flight.cancel();renderer.clearHits();notice.clear();blackView=BlackHoleView{};
    };
    preset(2,true);
+   const auto configPath=settingsPath();int quality=1;bool autoQuality=false;QualityController adaptive;
+   auto applyQuality=[&]{budget=quality==0?8192:quality==1?32768:65536;patchBudget=quality==0?48:quality==1?96:180;raySteps=quality==0?24:quality==1?48:80;blackView.quality=quality;modelCount=budget;};
+   auto save=[&]{Settings s;s.camera=terrain?savedCamera:cam;s.jd=jd;s.quality=quality;s.automatic=autoQuality;s.gaia=gaia;s.physical=physical;s.hud=hud;return saveSettings(configPath,s);};
+   auto restore=[&]{auto s=loadSettings(configPath);if(!s)return false;terrain=deep=black=false;flight.cancel();renderer.clearHits();selected=-1;filter=0;cam=s->camera;jd=s->jd;quality=s->quality;autoQuality=s->automatic;gaia=s->gaia&&gaiaAvailable;physical=s->physical;hud=s->hud;applyQuality();return true;};
+   if(!smoke)restore();
    while(!WindowShouldClose()){
     float dt=GetFrameTime();int w=GetScreenWidth(),h=GetScreenHeight();
     if(smoke>0&&frames>0&&frames%smoke==0){int stage=frames/smoke;if(stage==1)preset(3,true);else if(stage==2)preset(4,true);else if(stage==3)preset(1,true);else if(stage==4)enterTerrain();else if(stage==5){surface.position=surface.radial()*(surface.radiusM*(1+(surface.ocean?std::max(0.,terrainHeight(surface.radial(),surface.seed)):terrainHeight(surface.radial(),surface.seed)))+2);surface.pitch=-.18;}else if(stage==6){enterDeep();deepKind=DeepKind::spiral;}else if(stage==7){deepKind=DeepKind::elliptical;}else if(stage==8){deepKind=DeepKind::irregular;}else if(stage==9){deepKind=DeepKind::cluster;}else if(stage==10){deepKind=DeepKind::nebula;deepCamera.position={0,0,.4};deepCamera.lookAt({0,0,0});}else if(stage==11){enterBlack();blackView.quality=0;blackView.motion=false;}else if(stage==12){blackView.lensing=false;}else break;}
+    if(!smoke&&IsKeyPressed(KEY_F5))notice=save()?"Settings saved":"Settings save failed";
+    if(!smoke&&IsKeyPressed(KEY_F9))notice=restore()?"Settings restored":"No valid saved settings";
+    if(!smoke){int next=adaptive.update(dt,quality,autoQuality);if(next!=quality){quality=next;applyQuality();}}
     if(IsKeyPressed(KEY_ESCAPE)){if(searching)searching=false;else break;}
     if(IsKeyPressed(KEY_F11))ToggleFullscreen();
     if(IsKeyPressed(KEY_B)&&!searching){if(black){black=false;renderer.clearHits();}else if(deep){deep=false;renderer.clearHits();}else leaveTerrain();}
@@ -83,7 +99,7 @@ int main(int argc,char** argv){
      if(IsKeyPressed(KEY_H))hud=!hud;if(IsKeyPressed(KEY_F))target();if(IsKeyPressed(KEY_HOME))preset(2);
      if(IsKeyPressed(KEY_TAB)){filter=(filter+1)%4;selected=-1;renderer.clearHits();}
      if(IsKeyPressed(KEY_G)&&gaiaAvailable&&!terrain&&!deep&&!black){gaia=!gaia;selected=-1;renderer.clearHits();}
-     if(IsKeyPressed(KEY_L)){if(black)blackView.quality=(blackView.quality+1)%3;else if(deep)raySteps=raySteps==24?48:raySteps==48?80:24;else if(terrain)patchBudget=patchBudget==48?96:patchBudget==96?180:48;else budget=budget==8192?32768:budget==32768?65536:8192;}
+     if(IsKeyPressed(KEY_L)){quality=(quality+1)%3;autoQuality=false;applyQuality();}
      if(IsKeyPressed(KEY_SPACE)&&!black)rate=rate==0?30:0;if(IsKeyPressed(KEY_LEFT_BRACKET))rate=rate==0?-1:rate-30;if(IsKeyPressed(KEY_RIGHT_BRACKET))rate=rate==0?1:rate+30;rate=std::clamp(rate,-365.,365.);
      if(IsKeyPressed(KEY_R))physical=!physical;
      auto delta=GetMouseDelta();float wheel=GetMouseWheelMove();
@@ -129,7 +145,7 @@ int main(int argc,char** argv){
       if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))cam.turn(delta.x,delta.y);
       cam.speed=std::clamp(cam.speed*std::exp(wheel*.25),1e-10,1e11);
       cam.move(f,r,u,dt,IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));
-      if(IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){auto p=GetMousePosition();if(!hud||p.x>370||p.y>300){auto hit=renderer.pick(p.x,p.y);if(hit)selected=int(*hit);}}
+      if(IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){auto p=GetMousePosition();if((!hud||p.x>370||p.y>320)&&(!hud||p.x<w-160||p.y>42+12*29)){auto hit=renderer.pick(p.x,p.y);if(hit)selected=int(*hit);}}
      }
     }
     jd=std::clamp(jd+rate*dt,minJD,maxJD);if(!terrain&&!deep&&!black)flight.advance(cam,dt);
@@ -143,7 +159,7 @@ int main(int argc,char** argv){
      if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset));
     }
     if(hud){
-     DrawRectangle(12,12,358,282,Color{11,20,37,235});DrawText("UNIVERSAL ATLAS NATIVE 0.8",24,24,20,RAYWHITE);
+     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});DrawText("UNIVERSAL ATLAS NATIVE 0.9",24,24,20,RAYWHITE);
      DrawText(black?"Schwarzschild black hole":deep?deepName(deepKind):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
      DrawText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);DrawText("5 Terrain  6 Deep  7 Black hole  / Search",24,99,15,LIGHTGRAY);
      DrawText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);DrawText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);
@@ -184,10 +200,25 @@ int main(int argc,char** argv){
       else{const auto& o=objects[std::size_t(selected)];DrawText(o.name.c_str(),24,h-102,20,RAYWHITE);DrawText((o.id+" | "+o.source).c_str(),24,h-76,15,LIGHTGRAY);DrawText(("Sun distance: "+units(o.distancePc)+(o.kind==Kind::exoplanet?" | host position":o.kind==Kind::galaxy?" | check distance convention":"")).c_str(),24,h-51,15,SKYBLUE);}
      }
     }
-    if(searching||!notice.empty()){DrawRectangle(12,300,w-24,48,Color{11,20,37,255});DrawText((searching?"Search: "+search+"_ [Enter]":notice).c_str(),24,315,18,RAYWHITE);}
+    if(searching||!notice.empty()){DrawRectangle(12,338,std::min(w-24,358),48,Color{11,20,37,255});DrawText((searching?"Search: "+search+"_ [Enter]":notice).c_str(),24,353,15,RAYWHITE);}
+    if(hud&&!searching){
+     const char* labels[]={"Solar system","Nearby stars","Stellar atlas","Galaxy survey","Planet terrain","Deep space","Black hole","Quality","Auto quality","Save position","Load position","Back to atlas"};
+     for(int i=0;i<12;++i){
+      std::string label=labels[i];if(i==7)label+=quality==0?": Low":quality==1?": Medium":": High";if(i==8)label+=autoQuality?": On":": Off";
+      if(button(menuButton(w,i),label.c_str())){
+       if(i<4)preset(i+1);else if(i==4)enterTerrain();else if(i==5)enterDeep();else if(i==6)enterBlack();
+       else if(i==7){quality=(quality+1)%3;autoQuality=false;applyQuality();}
+       else if(i==8)autoQuality=!autoQuality;
+       else if(i==9&&!smoke)notice=save()?"Settings saved":"Settings save failed";
+       else if(i==10&&!smoke)notice=restore()?"Settings restored":"No valid saved settings";
+       else if(i==11){if(terrain)leaveTerrain();deep=black=false;renderer.clearHits();}
+      }
+     }
+    }
     EndDrawing();++frames;
     if(smoke>0&&frames%smoke==0){const int stages[]={1,2,3,0,4,5,6,7,8,9,10,11,12};TakeScreenshot(TextFormat("native-smoke-%d.png",stages[frames/smoke-1]));}
    }
+   if(!smoke&&!save())std::cerr<<"Could not save settings\\n";
   }
   CloseWindow();return 0;
  }catch(const std::exception& e){std::cerr<<"Universal Atlas: "<<e.what()<<"\n";return 1;}

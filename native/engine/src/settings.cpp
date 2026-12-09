@@ -1,0 +1,50 @@
+#include "atlas/settings.hpp"
+#include "atlas/solar.hpp"
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
+#include <locale>
+namespace ua {
+bool validSettings(const Settings& s){
+ const auto& c=s.camera;
+ return std::isfinite(c.position.length())&&c.position.length()<=1e13&&std::isfinite(c.yaw)&&std::abs(c.yaw)<=pi+1e-8&&std::isfinite(c.pitch)&&std::abs(c.pitch)<=pi/2&&std::isfinite(c.speed)&&c.speed>=1e-10&&c.speed<=1e11&&std::isfinite(s.jd)&&s.jd>=minJD&&s.jd<=maxJD&&s.quality>=0&&s.quality<=2;
+}
+std::optional<Settings> loadSettings(const std::filesystem::path& path){
+ std::ifstream f(path);f.imbue(std::locale::classic());std::string magic;Settings s;int a,g,p,h;
+ if(!(f>>magic)||magic!="UA_SETTINGS_1")return {};
+ if(!(f>>s.camera.position.x>>s.camera.position.y>>s.camera.position.z>>s.camera.yaw>>s.camera.pitch>>s.camera.speed>>s.jd>>s.quality>>a>>g>>p>>h))return {};
+ for(int v:{a,g,p,h})if(v!=0&&v!=1)return {};
+ s.automatic=a;s.gaia=g;s.physical=p;s.hud=h;
+ f>>std::ws;if(!f.eof()||!validSettings(s))return {};return s;
+}
+bool saveSettings(const std::filesystem::path& path,const Settings& s){
+ if(!validSettings(s))return false;
+ std::error_code ec;if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path(),ec);if(ec)return false;
+ auto tmp=path;tmp+=".tmp";
+ {std::ofstream f(tmp,std::ios::trunc);f.imbue(std::locale::classic());auto c=s.camera;
+ f<<"UA_SETTINGS_1\n"<<std::setprecision(17)<<c.position.x<<' '<<c.position.y<<' '<<c.position.z<<' '<<c.yaw<<' '<<c.pitch<<' '<<c.speed<<' '<<s.jd<<' '<<s.quality<<' '<<s.automatic<<' '<<s.gaia<<' '<<s.physical<<' '<<s.hud<<'\n';f.close();if(!f)return false;}
+ std::filesystem::rename(tmp,path,ec);if(!ec)return true;
+ // Preserve existing settings if replacement fails (e.g. permissions).
+ std::filesystem::remove(tmp,ec);return false;
+}
+std::filesystem::path settingsPath(){
+#ifdef _WIN32
+ if(const char* p=std::getenv("LOCALAPPDATA"))return std::filesystem::path(p)/"UniversalAtlas"/"settings.txt";
+#elif defined(__APPLE__)
+ if(const char* p=std::getenv("HOME"))return std::filesystem::path(p)/"Library"/"Application Support"/"UniversalAtlas"/"settings.txt";
+#else
+ if(const char* p=std::getenv("XDG_CONFIG_HOME"))return std::filesystem::path(p)/"universal-atlas"/"settings.txt";
+ if(const char* p=std::getenv("HOME"))return std::filesystem::path(p)/".config"/"universal-atlas"/"settings.txt";
+#endif
+ return "universal-atlas-settings.txt";
+}
+int QualityController::update(double dt,int level,bool enabled){
+ if(!enabled){elapsed=0;average=1./60;return level;}
+ dt=std::clamp(dt,.001,1.);average+=.035*(dt-average);elapsed+=dt;
+ if(elapsed<4)return level;elapsed=0;
+ if(average>1./32&&level>0)return level-1;
+ if(average<1./58&&level<2)return level+1;
+ return level;
+}
+}
