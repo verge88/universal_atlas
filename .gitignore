@@ -6,3 +6,10 @@ build/
 
 site/galaxies.json
 site/galaxies.tmp
+
+node_modules/
+site/vendor/
+site/build-info.json
+site/.nojekyll
+desktop/site/
+desktop/dist/

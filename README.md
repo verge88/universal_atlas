@@ -47,3 +47,6 @@ Open deep.html for a bounded observed SDSS galaxy map (run `python scripts/galax
 
 ## Black holes v0.8.0
 Open blackhole.html for experimental Schwarzschild null-geodesic rendering, thin accretion disk, lensing comparison and mass/observer controls. See [physics and limitations](docs/black-holes.md).
+
+## Unified viewer and desktop v0.9.0
+Shared view navigation, fullscreen and free-flight controls in the atlas. CI vendors Three.js, exercises the six WebGL views in Chromium and packages the same validated web artifact for Windows, Linux and macOS. See [desktop and browser validation](docs/desktop.md). Unsigned desktop builds, no native engine replacement. Gaia remains a separate artifact.

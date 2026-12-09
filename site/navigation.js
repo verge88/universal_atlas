@@ -1,0 +1,10 @@
+const pages=[['index.html','Атлас'],['solar.html','Солнечная система'],['stream.html','Звёздный каталог'],['planet.html','Планеты'],['deep.html','Глубокий космос'],['blackhole.html','Чёрные дыры']];
+const current=location.pathname.split('/').pop()||'index.html';
+const nav=document.createElement('nav');nav.id='atlas-navigation';nav.setAttribute('aria-label','Разделы симулятора');
+const version=document.createElement('span');version.textContent='UA 0.9.0';nav.append(version);
+const select=document.createElement('select');select.setAttribute('aria-label','Раздел');for(const [path,name] of pages)select.add(new Option(name,path));select.value=pages.some(([p])=>p===current)?current:'index.html';select.onchange=()=>location.assign('./'+select.value);nav.append(select);
+const hide=document.createElement('button');hide.textContent='Скрыть UI';hide.title='H — скрыть или показать панель';hide.onclick=()=>{const v=document.body.classList.toggle('atlas-hide-ui');hide.textContent=v?'Показать UI':'Скрыть UI';hide.setAttribute('aria-pressed',String(v))};nav.append(hide);
+const full=document.createElement('button');full.textContent='⛶';full.setAttribute('aria-label','Полноэкранный режим');full.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch(e){console.warn(e.message)}};nav.append(full);
+document.body.append(nav);
+addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||/INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement?.tagName||''))return;if(e.code==='KeyH')hide.click()});
+fetch('./build-info.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(b=>{if(b){version.textContent='UA '+b.version;version.title=b.commit}}).catch(()=>{});

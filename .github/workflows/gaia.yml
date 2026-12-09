@@ -31,8 +31,14 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         run: python scripts/galaxies.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run vendor
       - run: python scripts/stamp_build.py
       - uses: actions/upload-artifact@v4
         with:
           name: universal-atlas-gaia-${{ github.run_id }}-${{ github.run_attempt }}
           path: site/
+          include-hidden-files: true
