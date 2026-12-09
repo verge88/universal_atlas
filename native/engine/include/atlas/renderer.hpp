@@ -3,13 +3,15 @@
 #include "atlas/spatial.hpp"
 #include "atlas/star_gpu.hpp"
 #include "atlas/terrain_gpu.hpp"
+#include "atlas/body_gpu.hpp"
 #include "raylib.h"
 #include <vector>
 namespace ua {
-struct Hit {std::size_t index;double x,y;};
+struct Hit {std::size_t index;double x,y;double radius=12;};
 class Renderer {
  std::vector<Hit> hits_;
  StarGpu stars_;
+ BodyGpu globes_;
  const std::vector<Object>* pickObjects_{};
  std::vector<std::size_t> pickIds_;
  Camera pickCamera_;

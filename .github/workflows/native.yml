@@ -5,6 +5,7 @@ on:
     paths:
       - 'native/engine/**'
       - 'scripts/export_native.py'
+      - 'scripts/fetch_planet_textures.py'
       - 'scripts/catalog.py'
       - 'scripts/galaxies.py'
       - 'scripts/gaia.py'
@@ -13,6 +14,7 @@ on:
     paths:
       - 'native/engine/**'
       - 'scripts/export_native.py'
+      - 'scripts/fetch_planet_textures.py'
       - '.github/workflows/native.yml'
   workflow_dispatch:
 permissions:
@@ -82,6 +84,15 @@ jobs:
           echo "$status" >> "$GITHUB_STEP_SUMMARY"
           printf 'Gaia data included: ' >> "$GITHUB_STEP_SUMMARY"
           if [ -f build/gaia.json ]; then echo yes >> "$GITHUB_STEP_SUMMARY"; else echo no >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/cache@v4
+        with:
+          path: build/native-data/textures
+          key: native-planet-maps-v1-${{ hashFiles('native/engine/assets/planet-textures.json') }}
+      - name: Fetch and validate planet maps
+        timeout-minutes: 5
+        run: |
+          python -m pip install Pillow
+          python scripts/fetch_planet_textures.py --strict
       - uses: actions/upload-artifact@v4
         with:
           name: native-catalog-${{ github.run_id }}
@@ -123,13 +134,15 @@ jobs:
           set -o pipefail
           timeout 240s xvfb-run -a ./UniversalAtlas --smoke 5 2>&1 | tee native-smoke.log
           if grep -Ei 'shader.*(failed|error)|GL_INVALID|OpenGL error' native-smoke.log; then exit 1; fi
+          grep -q 'Planet map loaded: earth_daymap' native-smoke.log
+          grep -q 'Planet map loaded: mars' native-smoke.log
           test -f native-smoke-0.png
           test -f native-smoke-1.png
           test -f native-smoke-2.png
           test -f native-smoke-3.png
           test -f native-smoke-4.png
           test -f native-smoke-5.png
-          for i in 6 7 8 9 10 11 12 13 14 15 16; do test -f native-smoke-$i.png; done
+          for i in 6 7 8 9 10 11 12 13 14 15 16 17 18; do test -f native-smoke-$i.png; done
       - name: Real keyboard regression test
         if: runner.os == 'Linux'
         working-directory: dist

@@ -1,0 +1,67 @@
+"""Fetch licensed, observation-derived globe maps; never generate placeholder photos."""
+import argparse
+import concurrent.futures
+import hashlib
+import io
+import json
+from pathlib import Path
+import time
+import urllib.request
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / "native/engine/assets/planet-textures.json"
+
+def validated(data):
+    with Image.open(io.BytesIO(data)) as im:
+        if im.format != "JPEG" or im.width < 1024 or im.width != 2 * im.height or im.width > 4096:
+            raise ValueError(f"Unexpected map format: {im.format} {im.size}")
+        im.load()
+        return im.size
+
+def fetch(item, dest):
+    path = dest / item["file"]
+    for attempt in range(3):
+        try:
+            if path.exists():
+                try:
+                    data = path.read_bytes()
+                    size = validated(data)
+                    return {**item, "size": size, "sha256": hashlib.sha256(data).hexdigest()}
+                except (OSError, ValueError):
+                    path.unlink()
+            req = urllib.request.Request(item["url"], headers={"User-Agent": "UniversalAtlas/0.9.4 (CC BY 4.0 planet maps)"})
+            with urllib.request.urlopen(req, timeout=30) as response:
+                data = response.read(16 * 1024 * 1024 + 1)
+            if len(data) > 16 * 1024 * 1024:
+                raise ValueError("Map too large")
+            size = validated(data)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            tmp.replace(path)
+            return {**item, "size": size, "sha256": hashlib.sha256(data).hexdigest()}
+        except (OSError, ValueError) as exc:
+            print(f"{item['file']}: attempt {attempt+1}: {exc}", flush=True)
+            if attempt < 2:
+                time.sleep(2**attempt)
+    return {**item, "missing": True}
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", type=Path, default=ROOT / "build/native-data/textures")
+    parser.add_argument("--strict", action="store_true")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda item: fetch(item, args.out), manifest["maps"]))
+    manifest["maps"] = results
+    (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (args.out / "CREDITS.txt").write_text("Planet textures: Solar System Scope (https://www.solarsystemscope.com/textures/). CC BY 4.0: https://creativecommons.org/licenses/by/4.0/. Based on NASA imagery and elevation data; adjusted colors and fictional gap filling. Original JPEGs preserved.\n", encoding="utf-8")
+    count = sum(not r.get("missing") for r in results)
+    print(f"Planet maps: {count}/{len(results)} validated")
+    if args.strict and count != len(results):
+        raise SystemExit(1)
+
+if __name__ == "__main__":
+    main()

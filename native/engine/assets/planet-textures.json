@@ -1,0 +1,69 @@
+{
+  "source": "Solar System Scope",
+  "homepage": "https://www.solarsystemscope.com/textures/",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "notes": "Derived from NASA imagery/elevation data; color adjustments and fictional gap filling. Venus atmosphere and giant planet maps depict cloud tops; Venus surface is separate radar-derived visualization. Not calibrated albedo or elevation.",
+  "maps": [
+    {
+      "file": "sun.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_sun.jpg",
+      "projection": "equirectangular",
+      "kind": "illustrative solar photosphere"
+    },
+    {
+      "file": "mercury.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_mercury.jpg",
+      "projection": "equirectangular",
+      "kind": "surface color"
+    },
+    {
+      "file": "venus_atmosphere.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_venus_atmosphere.jpg",
+      "projection": "equirectangular",
+      "kind": "cloud tops"
+    },
+    {
+      "file": "earth_daymap.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_earth_daymap.jpg",
+      "projection": "equirectangular",
+      "kind": "surface color"
+    },
+    {
+      "file": "mars.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_mars.jpg",
+      "projection": "equirectangular",
+      "kind": "surface color"
+    },
+    {
+      "file": "jupiter.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_jupiter.jpg",
+      "projection": "equirectangular",
+      "kind": "cloud tops"
+    },
+    {
+      "file": "saturn.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_saturn.jpg",
+      "projection": "equirectangular",
+      "kind": "cloud tops"
+    },
+    {
+      "file": "uranus.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_uranus.jpg",
+      "projection": "equirectangular",
+      "kind": "cloud tops"
+    },
+    {
+      "file": "neptune.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_neptune.jpg",
+      "projection": "equirectangular",
+      "kind": "cloud tops"
+    },
+    {
+      "file": "venus_surface.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_venus_surface.jpg",
+      "projection": "equirectangular",
+      "kind": "radar-derived visualization"
+    }
+  ]
+}
