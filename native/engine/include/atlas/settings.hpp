@@ -1,11 +1,19 @@
 #pragma once
 #include "atlas/core.hpp"
 namespace ua {
+struct Preferences {
+ int fps=60,windowSize=1;
+ bool vsync=false,fullscreen=false,invertY=false,showFps=true,showProvenance=true;
+ double sensitivity=1,movement=1,timeRate=30;
+ bool atmosphere=true,clouds=true,ocean=true,dust=true,modelStars=true,lensing=true,disk=true,shift=true,diskMotion=true;
+};
+bool validPreferences(const Preferences& p);
 struct Settings {
  Camera camera;
  double jd=2451545.;
  int quality=1;
  bool automatic=false,gaia=false,physical=false,hud=true;
+ Preferences prefs;
 };
 bool validSettings(const Settings& s);
 std::optional<Settings> loadSettings(const std::filesystem::path& path);

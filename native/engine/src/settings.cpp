@@ -6,16 +6,29 @@
 #include <iomanip>
 #include <locale>
 namespace ua {
+bool validPreferences(const Preferences& p){
+ return (p.fps==0||p.fps==30||p.fps==60||p.fps==120)&&p.windowSize>=0&&p.windowSize<=3
+  &&std::isfinite(p.sensitivity)&&p.sensitivity>=.25&&p.sensitivity<=3
+  &&std::isfinite(p.movement)&&p.movement>=.25&&p.movement<=3
+  &&std::isfinite(p.timeRate)&&p.timeRate>=1&&p.timeRate<=365;
+}
 bool validSettings(const Settings& s){
  const auto& c=s.camera;
- return std::isfinite(c.position.length())&&c.position.length()<=1e13&&std::isfinite(c.yaw)&&std::abs(c.yaw)<=pi+1e-8&&std::isfinite(c.pitch)&&std::abs(c.pitch)<=pi/2&&std::isfinite(c.speed)&&c.speed>=1e-10&&c.speed<=1e11&&std::isfinite(s.jd)&&s.jd>=minJD&&s.jd<=maxJD&&s.quality>=0&&s.quality<=2;
+ return validPreferences(s.prefs)&&std::isfinite(c.position.length())&&c.position.length()<=1e13&&std::isfinite(c.yaw)&&std::abs(c.yaw)<=pi+1e-8&&std::isfinite(c.pitch)&&std::abs(c.pitch)<=pi/2&&std::isfinite(c.speed)&&c.speed>=1e-10&&c.speed<=1e11&&std::isfinite(s.jd)&&s.jd>=minJD&&s.jd<=maxJD&&s.quality>=0&&s.quality<=2;
 }
 std::optional<Settings> loadSettings(const std::filesystem::path& path){
  std::ifstream f(path);f.imbue(std::locale::classic());std::string magic;Settings s;int a,g,p,h;
- if(!(f>>magic)||magic!="UA_SETTINGS_1")return {};
+ if(!(f>>magic)||(magic!="UA_SETTINGS_1"&&magic!="UA_SETTINGS_2"))return {};
  if(!(f>>s.camera.position.x>>s.camera.position.y>>s.camera.position.z>>s.camera.yaw>>s.camera.pitch>>s.camera.speed>>s.jd>>s.quality>>a>>g>>p>>h))return {};
  for(int v:{a,g,p,h})if(v!=0&&v!=1)return {};
  s.automatic=a;s.gaia=g;s.physical=p;s.hud=h;
+ if(magic=="UA_SETTINGS_2"){
+  auto& v=s.prefs;int vs,full,inv,fps,prov,air,cloud,sea,dust,stars,lens,disk,shift,motion;
+  if(!(f>>v.fps>>v.windowSize>>vs>>full>>inv>>fps>>prov>>v.sensitivity>>v.movement>>v.timeRate>>air>>cloud>>sea>>dust>>stars>>lens>>disk>>shift>>motion))return {};
+  for(int x:{vs,full,inv,fps,prov,air,cloud,sea,dust,stars,lens,disk,shift,motion})if(x!=0&&x!=1)return {};
+  v.vsync=vs;v.fullscreen=full;v.invertY=inv;v.showFps=fps;v.showProvenance=prov;
+  v.atmosphere=air;v.clouds=cloud;v.ocean=sea;v.dust=dust;v.modelStars=stars;v.lensing=lens;v.disk=disk;v.shift=shift;v.diskMotion=motion;
+ }
  f>>std::ws;if(!f.eof()||!validSettings(s))return {};return s;
 }
 bool saveSettings(const std::filesystem::path& path,const Settings& s){
@@ -23,7 +36,8 @@ bool saveSettings(const std::filesystem::path& path,const Settings& s){
  std::error_code ec;if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path(),ec);if(ec)return false;
  auto tmp=path;tmp+=".tmp";
  {std::ofstream f(tmp,std::ios::trunc);f.imbue(std::locale::classic());auto c=s.camera;
- f<<"UA_SETTINGS_1\n"<<std::setprecision(17)<<c.position.x<<' '<<c.position.y<<' '<<c.position.z<<' '<<c.yaw<<' '<<c.pitch<<' '<<c.speed<<' '<<s.jd<<' '<<s.quality<<' '<<s.automatic<<' '<<s.gaia<<' '<<s.physical<<' '<<s.hud<<'\n';f.close();if(!f)return false;}
+ f<<"UA_SETTINGS_2\n"<<std::setprecision(17)<<c.position.x<<' '<<c.position.y<<' '<<c.position.z<<' '<<c.yaw<<' '<<c.pitch<<' '<<c.speed<<' '<<s.jd<<' '<<s.quality<<' '<<s.automatic<<' '<<s.gaia<<' '<<s.physical<<' '<<s.hud<<'\n';
+ const auto& p=s.prefs;f<<p.fps<<' '<<p.windowSize<<' '<<p.vsync<<' '<<p.fullscreen<<' '<<p.invertY<<' '<<p.showFps<<' '<<p.showProvenance<<' '<<p.sensitivity<<' '<<p.movement<<' '<<p.timeRate<<' '<<p.atmosphere<<' '<<p.clouds<<' '<<p.ocean<<' '<<p.dust<<' '<<p.modelStars<<' '<<p.lensing<<' '<<p.disk<<' '<<p.shift<<' '<<p.diskMotion<<'\n';f.close();if(!f)return false;}
  std::filesystem::rename(tmp,path,ec);if(!ec)return true;
  // Preserve existing settings if replacement fails (e.g. permissions).
  std::filesystem::remove(tmp,ec);return false;
