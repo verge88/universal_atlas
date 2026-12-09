@@ -12,7 +12,7 @@ struct SpatialSelection {
 };
 class SpatialIndex {
  struct Node {
-  Vec center;
+  Vec center,boundsCenter,boundsHalf;
   double half{};
   std::array<int,8> children{};
   std::vector<std::size_t> sample;

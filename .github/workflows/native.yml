@@ -85,7 +85,9 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
-          timeout 90s xvfb-run -a ./UniversalAtlas --smoke 15
+          set -o pipefail
+          timeout 90s xvfb-run -a ./UniversalAtlas --smoke 15 2>&1 | tee native-smoke.log
+          if grep -Ei 'shader.*(failed|error)|GL_INVALID|OpenGL error' native-smoke.log; then exit 1; fi
           test -f native-smoke-0.png
           test -f native-smoke-1.png
           test -f native-smoke-2.png
@@ -95,12 +97,14 @@ jobs:
         if: runner.os == 'Linux' && always()
         with:
           name: native-render-smoke-${{ github.run_id }}
-          path: dist/native-smoke-*.png
+          path: |
+            dist/native-smoke-*.png
+            dist/native-smoke.log
           if-no-files-found: ignore
       - name: Package native app
         shell: bash
         run: |
-          rm -f dist/native-smoke-*.png
+          rm -f dist/native-smoke-*.png dist/native-smoke.log
           python -c "import shutil; shutil.make_archive('UniversalAtlasNative-${{ runner.os }}-${{ runner.arch }}','zip','dist')"
       - uses: actions/upload-artifact@v4
         with:

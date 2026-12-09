@@ -1,12 +1,18 @@
 #pragma once
 #include "atlas/core.hpp"
 #include "atlas/spatial.hpp"
+#include "atlas/star_gpu.hpp"
 #include "raylib.h"
 #include <vector>
 namespace ua {
 struct Hit {std::size_t index;double x,y;};
 class Renderer {
  std::vector<Hit> hits_;
+ StarGpu stars_;
+ const std::vector<Object>* pickObjects_{};
+ std::vector<std::size_t> pickIds_;
+ Camera pickCamera_;
+ int pickWidth_{},pickHeight_{};
  Mesh planetMesh_{};
  Material planetMaterial_{};
  bool terrainReady_=false;
@@ -17,10 +23,10 @@ class Renderer {
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;
  void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget);
- void clearHits(){hits_.clear();}
+ void clearHits(){hits_.clear();pickObjects_=nullptr;pickIds_.clear();}
  std::size_t candidates()const{return candidates_;}
  std::size_t tiles()const{return tiles_;}
- std::size_t drawn()const{return hits_.size();}
+ std::size_t uploads()const{return stars_.uploads();}
  void solar(const Camera& camera,double jd,int selected,int w,int h,bool physical);
  std::optional<std::size_t> pick(float x,float y)const;
  void rebuildTerrain(unsigned seed);

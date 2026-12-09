@@ -6,7 +6,6 @@
 #include <limits>
 namespace ua {
 static Color rgba(unsigned rgb){return {static_cast<unsigned char>(rgb>>16),static_cast<unsigned char>(rgb>>8),static_cast<unsigned char>(rgb),255};}
-static Color color(Kind k){return k==Kind::star?Color{190,211,255,255}:k==Kind::exoplanet?Color{57,225,182,255}:Color{243,150,224,255};}
 static bool onscreen(const ScreenPoint& p,int w,int h){return p.x>=0&&p.x<w&&p.y>=0&&p.y<h;}
 static Vector2 point(ScreenPoint p){return {float(p.x),float(p.y)};}
 Renderer::~Renderer(){if(terrainReady_){UnloadMesh(planetMesh_);UnloadMaterial(planetMaterial_);}}
@@ -14,20 +13,17 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  hits_.clear();auto selection=spatial.select(cam,mode,gaia,filter,w,h,budget);tiles_=selection.tiles;
  if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)&&std::find(selection.indices.begin(),selection.indices.end(),std::size_t(selected))==selection.indices.end()&&budget){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(std::size_t(selected));}
  candidates_=selection.indices.size();hits_.reserve(candidates_);
- // Double precision subtraction and camera transform are performed before converting to screen floats.
- const Vec forward=cam.forward(),right=cam.right(),up=cam.up();const double k=h/(2*std::tan(pi/6));
- for(auto i:selection.indices){
-  const auto& o=objects[i];
-  Vec d=o.position-cam.position;double z=d.dot(forward);if(z<=1e-12)continue;
-  ScreenPoint p{w*.5+k*d.dot(right)/z,h*.5-k*d.dot(up)/z,z};if(!onscreen(p,w,h))continue;
-  const bool active=int(i)==selected;const int size=active?7:o.kind==Kind::star?2:o.kind==Kind::galaxy?3:4;
-  DrawRectangle(int(p.x)-size/2,int(p.y)-size/2,size,size,color(o.kind));
-  if(active){DrawCircleLines(int(p.x),int(p.y),12,SKYBLUE);DrawText(o.name.c_str(),int(p.x)+14,int(p.y)-7,14,RAYWHITE);}
-  hits_.push_back({i,p.x,p.y});
+ // The GPU receives stable high/low coordinates; only selected labels and click picking use CPU projection.
+ stars_.draw(objects,selection.indices,cam,w,h);
+ pickObjects_=&objects;pickIds_=std::move(selection.indices);pickCamera_=cam;pickWidth_=w;pickHeight_=h;
+ if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)){
+  const auto& o=objects[std::size_t(selected)];auto p=cam.project(o.position,w,h);
+  if(p&&onscreen(*p,w,h)){DrawCircleLines(int(p->x),int(p->y),12,SKYBLUE);DrawText(o.name.c_str(),int(p->x)+14,int(p->y)-7,14,RAYWHITE);}
  }
+
 }
 void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool physical){
- hits_.clear();
+ clearHits();
  for(std::size_t i=0;i<planets.size();++i){
   auto prev=cam.project(orbitPoint(planets[i],jd,0),w,h);
   for(int s=1;s<=180;++s){
@@ -50,6 +46,7 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
 }
 std::optional<std::size_t> Renderer::pick(float x,float y)const{
  double best=144;std::optional<std::size_t> index;
+ if(pickObjects_){for(auto i:pickIds_){auto p=pickCamera_.project((*pickObjects_)[i].position,pickWidth_,pickHeight_);if(!p||!onscreen(*p,pickWidth_,pickHeight_))continue;double d=(p->x-x)*(p->x-x)+(p->y-y)*(p->y-y);if(d<=best){best=d;index=i;}}return index;}
  for(auto h:hits_){double d=(h.x-x)*(h.x-x)+(h.y-y)*(h.y-y);if(d<=best){best=d;index=h.index;}}return index;
 }
 void Renderer::rebuildTerrain(unsigned seed){

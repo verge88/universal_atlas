@@ -42,6 +42,9 @@ SpatialIndex::SpatialIndex(const std::vector<Object>& objects){
 int SpatialIndex::build(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,Vec center,double half,int depth){
  const int idx=int(nodes_.size());nodes_.emplace_back();
  nodes_[idx].center=center;nodes_[idx].half=half;
+ Vec lo=objects[ids[0]].position,hi=lo;
+ for(auto id:ids){Vec p=objects[id].position;lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};}
+ nodes_[idx].boundsCenter=(lo+hi)*.5;nodes_[idx].boundsHalf=(hi-lo)*.5;
  nodes_[idx].sample.assign(ids.begin(),ids.begin()+std::min(ids.size(),leafCapacity));
  if(ids.size()<=leafCapacity||depth>=maxDepth)return idx;
  std::array<std::vector<std::size_t>,8> buckets;
@@ -58,11 +61,12 @@ SpatialSelection SpatialIndex::select(const Camera& cam,Mode mode,bool gaia,int 
  SpatialSelection result;if(w<=0||h<=0||budget==0)return result;
  const Vec f=cam.forward(),r=cam.right(),u=cam.up();
  const double ty=std::tan(pi/6),tx=ty*double(w)/h,k=h/(2*ty);
- auto radius=[](const Node& n){return std::sqrt(3.)*n.half;};
- auto intersects=[&](const Node& n){Vec d=n.center-cam.position;double z=d.dot(f),s=radius(n);
-  return z+s>1e-12&&std::abs(d.dot(r))<=z*tx+s*std::hypot(1.,tx)&&std::abs(d.dot(u))<=z*ty+s*std::hypot(1.,ty);
+ auto radius=[](const Node& n){return n.boundsHalf.length();};
+ auto intersects=[&](const Node& n){Vec d=n.boundsCenter-cam.position;
+  auto inside=[&](Vec plane,double limit){double support=std::abs(plane.x)*n.boundsHalf.x+std::abs(plane.y)*n.boundsHalf.y+std::abs(plane.z)*n.boundsHalf.z;return d.dot(plane)+support>=limit;};
+  return inside(f,1e-12)&&inside(f*tx+r,0)&&inside(f*tx-r,0)&&inside(f*ty+u,0)&&inside(f*ty-u,0);
  };
- auto score=[&](const Node& n){return radius(n)*k/std::max(1e-12,(n.center-cam.position).length()-radius(n));};
+ auto score=[&](const Node& n){return radius(n)*k/std::max(1e-12,(n.boundsCenter-cam.position).length()-radius(n));};
  struct Entry{int id;bool blocked;};std::vector<Entry> frontier;
  std::size_t count=0;
  auto addRoot=[&](int g){int id=roots_[g];if(id<0)return;if(!intersects(nodes_[id])){++result.culled;return;}frontier.push_back({id,false});count+=nodes_[id].sample.size();};

@@ -27,7 +27,7 @@ int main(int argc,char** argv){
   const SpatialIndex spatial(objects);
   const bool gaiaAvailable=std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_MSAA_4X_HINT);InitWindow(1280,800,"Universal Atlas Native 0.2.0");if(!IsWindowReady())return 3;SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_MSAA_4X_HINT);InitWindow(1280,800,"Universal Atlas Native 0.3.0");if(!IsWindowReady())return 3;SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   {
    Renderer renderer;Mode mode=Mode::local;ua::Camera cam;reset(cam,mode);int selected=-1,filter=0;bool searching=false,hud=true,physical=false,gaia=false;std::size_t budget=32768;std::string search;
    double jd=std::clamp(2440587.5+std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()/86400,minJD,maxJD),rate=0;
@@ -71,7 +71,7 @@ int main(int argc,char** argv){
      DrawText("1 Solar   2 Local   3 Stars",24,78,15,LIGHTGRAY);DrawText("4 Galaxies   5 Terrain   / Search",24,98,15,LIGHTGRAY);DrawText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);DrawText("Wheel speed | F focus | Home reset",24,140,14,LIGHTGRAY);DrawText("H HUD | F11 fullscreen | Tab filter",24,160,14,LIGHTGRAY);
      if(mode==Mode::solar){DrawText(TextFormat("JD %.2f | %.0f days/sec",jd,rate),24,187,14,SKYBLUE);DrawText("Space time | [ ] rate | R physical sizes",24,208,13,LIGHTGRAY);}
      else if(mode==Mode::terrain){DrawText(TextFormat("Synthetic seed %u | height %.0f km",seed,(radius-1)*6371),24,187,14,SKYBLUE);DrawText("RMB orbit | Wheel zoom | N new seed",24,208,13,LIGHTGRAY);}
-     else{DrawText(TextFormat("Catalog: %zu records | speed %.3g pc/s",objects.size(),cam.speed),24,187,14,SKYBLUE);DrawText(filter==0?"All types":filter==1?"Stars only":filter==2?"Exoplanet hosts only":"Galaxies only",24,208,13,LIGHTGRAY);DrawText(TextFormat("%zu drawn / %zu sampled | %zu tiles",renderer.drawn(),renderer.candidates(),renderer.tiles()),24,228,13,SKYBLUE);DrawText(TextFormat("G %s | L %zu point budget",gaia?"Gaia":gaiaAvailable?"HYG":"HYG (no Gaia)",budget),24,248,13,LIGHTGRAY);}
+     else{DrawText(TextFormat("Catalog: %zu records | speed %.3g pc/s",objects.size(),cam.speed),24,187,14,SKYBLUE);DrawText(filter==0?"All types":filter==1?"Stars only":filter==2?"Exoplanet hosts only":"Galaxies only",24,208,13,LIGHTGRAY);DrawText(TextFormat("%zu GPU points | %zu tiles | %zu uploads",renderer.candidates(),renderer.tiles(),renderer.uploads()),24,228,13,SKYBLUE);DrawText(TextFormat("G %s | L %zu point budget",gaia?"Gaia":gaiaAvailable?"HYG":"HYG (no Gaia)",budget),24,248,13,LIGHTGRAY);}
      DrawFPS(w-95,12);
      if(selected>=0&&mode!=Mode::terrain){DrawRectangle(12,h-112,w-24,100,Color{11,20,37,235});
       if(mode==Mode::solar){const char* name=selected==0?"Sun":planets[std::size_t(selected-1)].name;DrawText(name,24,h-101,20,RAYWHITE);DrawText("JPL approximate ephemerides (1800-2050)",24,h-72,14,LIGHTGRAY);}
