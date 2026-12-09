@@ -2,11 +2,16 @@
 import argparse
 import json
 import math
+import gzip
+import time
+import http.cookiejar
+from urllib.request import build_opener, HTTPCookieProcessor, Request
+from urllib.error import HTTPError, URLError
 from pathlib import Path
 from urllib.parse import urlencode
 from scripts.catalog import download, rows, record
 ROOT = Path(__file__).resolve().parents[1]
-TAP = "https://gea.esac.esa.int/tap-server/tap/sync"
+TAP = "https://gea.esac.esa.int/tap-server/tap/async"
 def query(limit):
     if not 1 <= limit <= 100000:
         raise ValueError("limit must be 1..100000")
@@ -35,11 +40,48 @@ def convert(row):
         return obj
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
+def async_csv(adql, limit, timeout=600):
+    """Submit an anonymous TAP/UWS job; poll the phase instead of holding a sync connection."""
+    opener = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    def request(url, data=None, method=None):
+        body = urlencode(data).encode() if data is not None else None
+        return opener.open(Request(url, data=body, method=method, headers={"User-Agent":"UniversalAtlas/0.5"}), timeout=60)
+    with request(TAP, dict(REQUEST="doQuery", LANG="ADQL", FORMAT="csv", QUERY=adql, MAXREC=limit, PHASE="RUN")) as r:
+        job = r.geturl().rstrip("/")
+    if not job.startswith(TAP+"/") or job == TAP:
+        raise RuntimeError("TAP did not return a job URL")
+    print("Gaia job: "+job, flush=True)
+    deadline=time.monotonic()+timeout
+    try:
+        while time.monotonic()<deadline:
+            try:
+                with request(job+"/phase") as r:
+                    phase=r.read().decode().strip().upper()
+            except (HTTPError, URLError, TimeoutError) as e:
+                if isinstance(e, HTTPError) and e.code not in (408,429,500,502,503,504):
+                    raise
+                time.sleep(10)
+                continue
+            print("Gaia phase: "+phase, flush=True)
+            if phase=="COMPLETED":
+                with request(job+"/results/result") as r:
+                    data=r.read()
+                return gzip.decompress(data) if data.startswith(b"\x1f\x8b") else data
+            if phase in ("ERROR","ABORTED","UNKNOWN"):
+                raise RuntimeError("Gaia job ended in "+phase)
+            if phase=="PENDING":
+                with request(job+"/phase", {"PHASE":"RUN"}): pass
+            time.sleep(10)
+        raise TimeoutError("Gaia TAP job timed out")
+    finally:
+        try:
+            with request(job, method="DELETE"): pass
+        except (HTTPError, URLError, TimeoutError): pass
+
 def build(limit, output):
     adql = query(limit)
-    params = urlencode(dict(REQUEST="doQuery", LANG="ADQL", FORMAT="csv", QUERY=adql))
     objects = {}
-    for row in rows(download(TAP+"?"+params)):
+    for row in rows(async_csv(adql, limit)):
         obj = convert(row)
         if obj:
             objects[obj["id"]] = obj

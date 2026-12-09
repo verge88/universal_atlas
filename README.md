@@ -32,3 +32,6 @@ Open `site/solar.html` through the local HTTP server or use the link from the at
 
 ## Streaming star atlas v0.4
 Run `python scripts/tiles.py` after catalog generation and open stream.html. Optional Gaia DR3 sample: `python -m scripts.gaia --limit 50000`, then `python scripts/tiles.py --catalog build/gaia.json --output site/gaia-tiles`. The separate Gaia Actions workflow builds both catalog layers. See [streaming architecture and limits](docs/streaming.md).
+
+## Procedural worlds v0.5
+Open planet.html. Four synthetic world types, reproducible seeds, cube-sphere quadtree terrain, orbit-to-low-altitude zoom, patch-local geometry and selectable detail budget. See [terrain design and limitations](docs/terrain.md). Real catalog objects are not assigned invented surfaces.
