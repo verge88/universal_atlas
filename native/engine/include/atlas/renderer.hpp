@@ -22,12 +22,12 @@ class Renderer {
  Renderer()=default;
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;
- void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget);
+ void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun=false);
  void clearHits(){hits_.clear();pickObjects_=nullptr;pickIds_.clear();}
  std::size_t candidates()const{return candidates_;}
  std::size_t tiles()const{return tiles_;}
  std::size_t uploads()const{return stars_.uploads();}
- void solar(const Camera& camera,double jd,int selected,int w,int h,bool physical);
+ void solar(const Camera& camera,double jd,int selected,int w,int h,bool physical,bool world=false,std::size_t idOffset=0);
  std::optional<std::size_t> pick(float x,float y)const;
  void rebuildTerrain(unsigned seed);
  void terrain(double yaw,double pitch,double distance);

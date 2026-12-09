@@ -39,7 +39,7 @@ struct Camera {
  void move(double f,double r,double u,double dt,bool boost);
  std::optional<ScreenPoint> project(Vec p,double width,double height,double fov=60)const;
 };
-enum class Mode {solar,local,galactic,cosmic,terrain};
+enum class Mode {solar,local,galactic,cosmic,terrain,universe};
 bool visible(const Object& o,Mode mode);
 double terrainHeight(Vec direction,unsigned seed);
 Vec terrainPoint(Vec direction,unsigned seed);

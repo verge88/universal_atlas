@@ -49,6 +49,7 @@ std::optional<ScreenPoint> Camera::project(Vec p,double w,double h,double fov)co
  const double k=h/(2*std::tan(fov*pi/360));return ScreenPoint{w*.5+k*d.dot(right())/z,h*.5-k*d.dot(up())/z,z};
 }
 bool visible(const Object& o,Mode m){
+ if(m==Mode::universe)return o.kind==Kind::galaxy||o.distancePc<=100000;
  if(m==Mode::local)return o.kind!=Kind::galaxy&&o.distancePc<=30;
  if(m==Mode::galactic)return o.kind!=Kind::galaxy&&o.distancePc<=100000;
  if(m==Mode::cosmic)return o.kind==Kind::galaxy;

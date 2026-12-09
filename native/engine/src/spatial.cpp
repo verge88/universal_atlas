@@ -70,7 +70,9 @@ SpatialSelection SpatialIndex::select(const Camera& cam,Mode mode,bool gaia,int 
  struct Entry{int id;bool blocked;};std::vector<Entry> frontier;
  std::size_t count=0;
  auto addRoot=[&](int g){int id=roots_[g];if(id<0)return;if(!intersects(nodes_[id])){++result.culled;return;}frontier.push_back({id,false});count+=nodes_[id].sample.size();};
- if(mode==Mode::local||mode==Mode::galactic){
+ if(mode==Mode::universe){
+  if(filter==0||filter==1)addRoot(gaia?4:3);if(filter==0||filter==2)addRoot(5);if(filter==0||filter==3)addRoot(6);
+ }else if(mode==Mode::local||mode==Mode::galactic){
   int offset=mode==Mode::local?0:3;if(filter==0||filter==1)addRoot(offset+(gaia?1:0));if(filter==0||filter==2)addRoot(offset+2);
  }else if(mode==Mode::cosmic&&(filter==0||filter==3))addRoot(6);
  // Refine highest projected-size nodes, replacing parents atomically with visible children.
