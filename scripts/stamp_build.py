@@ -10,7 +10,7 @@ def main():
     version=(ROOT/"VERSION").read_text().strip()
     if not re.fullmatch(r"\d+\.\d+\.\d+",version):
         raise ValueError("Invalid version")
-    required=["index.html","app.js","solar.html","solar.js","stream.html","stream.js","planet.html","planet.js","terrain.mjs","catalog.json","tiles/manifest.json"]
+    required=["index.html","app.js","solar.html","solar.js","stream.html","stream.js","planet.html","planet.js","terrain.mjs","atmosphere.mjs","planet-effects.js","catalog.json","tiles/manifest.json"]
     for path in required:
         if not (site/path).is_file():
             raise FileNotFoundError(path)

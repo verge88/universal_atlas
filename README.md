@@ -36,5 +36,8 @@ Run `python scripts/tiles.py` after catalog generation and open stream.html. Opt
 ## Procedural worlds v0.5
 Open planet.html. Four synthetic world types, reproducible seeds, cube-sphere quadtree terrain, orbit-to-low-altitude zoom, patch-local geometry and selectable detail budget. See [terrain design and limitations](docs/terrain.md). Real catalog objects are not assigned invented surfaces.
 
-## Running the latest build (0.5.1)
+## Running the latest build
 Download the web artifact (universal-atlas-web-<run>-<attempt>, or universal-atlas-gaia-<run>-<attempt>) from the latest successful run on main. Extract to a new folder. In the directory containing index.html run `python -m http.server 8000`, then open http://localhost:8000. Do not double-click index.html; ES modules and fetch require HTTP. Check the version and short commit displayed in the atlas. build-info.json records the exact CI commit. OpenSpace artifacts are data only, not the web application. Pages publishes the main web build (HYG; Gaia remains separate). For stale Pages, select GitHub Actions in Settings → Pages and re-run Build Universal Atlas on main, then hard refresh. A successful build alone does not prove a successful deployment.
+
+## Planet effects v0.6.0
+The procedural world viewer adds approximate single-scattering atmosphere, clouds, optional rings and interactive star direction/color. See [model and limitations](docs/atmospheres.md). These are synthetic illustrations, not observed atmospheres or ephemeris-driven lighting.
