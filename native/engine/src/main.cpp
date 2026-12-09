@@ -8,6 +8,7 @@
 #include <iostream>
 #include <string>
 #include <filesystem>
+#include <fstream>
 using namespace ua;
 static std::string units(double pc){
  if(pc<.001)return TextFormat("%.4g AU",pc*pcAu);
@@ -20,32 +21,33 @@ int main(int argc,char** argv){
  try{
   for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--check-data")check=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--check-data] [--smoke frames]");}
   auto objects=loadCatalog(catalogPath);
+  std::string dataStatus="Catalog provenance: local/unknown";std::ifstream provenance(catalogPath.parent_path()/"catalog-status.txt");if(provenance)std::getline(provenance,dataStatus);
   std::cout<<"Native catalog: "<<objects.size()<<" records\n";
   if(check)return 0;
   const SpatialIndex spatial(objects);const bool gaiaAvailable=std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_MSAA_4X_HINT);InitWindow(1280,800,"Universal Atlas Native 0.5.0");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_MSAA_4X_HINT);InitWindow(smoke>0?720:1280,smoke>0?480:800,"Universal Atlas Native 0.6.0");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   {
    Renderer renderer;ua::Camera cam;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
    int selected=-1,filter=0,frames=0;std::size_t budget=32768;std::string search,notice;
    const int offset=int(objects.size());
    double jd=std::clamp(2440587.5+std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()/86400,minJD,maxJD),rate=0;
-   SurfaceCamera surface;surface.reset(6371000,42);std::size_t patchBudget=96;ua::Camera savedCamera;int savedSelected=-1;std::string surfaceName="Synthetic world";
+   PlanetEffects effects;SurfaceCamera surface;surface.reset(6371000,42);std::size_t patchBudget=96;ua::Camera savedCamera;int savedSelected=-1;std::string surfaceName="Synthetic world";
    auto go=[&](Vec p,double d,bool instant){terrain=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
    auto preset=[&](int p,bool instant=false){selected=-1;filter=0;go({},presetDistance(p),instant);};
    auto target=[&]{if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=i==0?Vec{}:eclipticToWorld(planetPosition(planets.at(std::size_t(i-1)),jd));go(p,(i==0?3.:.35)/pcAu,false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},3/pcAu,false);return;}go(o.position,o.kind==Kind::galaxy?1e6:2.,false);}};
    auto enterTerrain=[&]{
     if(terrain)return;
-    savedCamera=cam;savedSelected=selected;surfaceName="Synthetic world";double radius=6371000;unsigned seed=42;
-    if(selected>offset&&selected<=offset+4){int i=selected-offset-1;radius=planets[std::size_t(i)].radiusKm*1000;seed=unsigned(i+100);surfaceName=std::string(planets[std::size_t(i)].name)+" (synthetic terrain)";}
-    terrain=true;flight.cancel();renderer.clearHits();surface.reset(radius,seed);notice.clear();
+    savedCamera=cam;savedSelected=selected;surfaceName="Synthetic world";double radius=6371000;unsigned seed=42;effects=PlanetEffects{};
+    if(selected>offset&&selected<=offset+4){int i=selected-offset-1;radius=planets[std::size_t(i)].radiusKm*1000;seed=unsigned(i+100);effects.profile=i+1;surfaceName=std::string(planets[std::size_t(i)].name)+" (synthetic terrain)";}
+    terrain=true;flight.cancel();renderer.clearHits();surface.reset(radius,seed);surface.ocean=atmospherePreset(effects.profile).ocean;surface.clampGround();notice.clear();
    };
    auto leaveTerrain=[&]{if(terrain){terrain=false;cam=savedCamera;selected=savedSelected;renderer.clearHits();notice.clear();}};
    preset(2,true);
    while(!WindowShouldClose()){
     float dt=GetFrameTime();int w=GetScreenWidth(),h=GetScreenHeight();
-    if(smoke>0&&frames>0&&frames%smoke==0){int stage=frames/smoke;if(stage==1)preset(3,true);else if(stage==2)preset(4,true);else if(stage==3)preset(1,true);else if(stage==4)enterTerrain();else if(stage==5){surface.position=surface.radial()*(surface.radiusM*(1+terrainHeight(surface.radial(),surface.seed))+2);surface.pitch=-.18;}else break;}
+    if(smoke>0&&frames>0&&frames%smoke==0){int stage=frames/smoke;if(stage==1)preset(3,true);else if(stage==2)preset(4,true);else if(stage==3)preset(1,true);else if(stage==4)enterTerrain();else if(stage==5){surface.position=surface.radial()*(surface.radiusM*(1+(surface.ocean?std::max(0.,terrainHeight(surface.radial(),surface.seed)):terrainHeight(surface.radial(),surface.seed)))+2);surface.pitch=-.18;}else break;}
     if(IsKeyPressed(KEY_ESCAPE)){if(searching)searching=false;else break;}
     if(IsKeyPressed(KEY_F11))ToggleFullscreen();
     if(IsKeyPressed(KEY_B))leaveTerrain();
@@ -75,6 +77,11 @@ int main(int argc,char** argv){
       surface.zoom(wheel);
       if(IsKeyPressed(KEY_N)){++surface.seed;surface.clampGround();}
       if(IsKeyPressed(KEY_P))surface.descending=!surface.descending;
+      if(IsKeyPressed(KEY_T))effects.atmosphere=!effects.atmosphere;
+      if(IsKeyPressed(KEY_C))effects.clouds=!effects.clouds;
+      if(IsKeyPressed(KEY_V)&&atmospherePreset(effects.profile).ocean){surface.ocean=!surface.ocean;surface.clampGround();}
+      effects.sunAngle=std::remainder(effects.sunAngle+(int(IsKeyDown(KEY_K))-int(IsKeyDown(KEY_J)))*dt*.6,2*pi);
+      effects.clock=std::fmod(effects.clock+dt*.015,4096.);
       if(IsKeyPressed(KEY_O))surface.reset(surface.radiusM,surface.seed);
       surface.move(int(IsKeyDown(KEY_W))-int(IsKeyDown(KEY_S)),int(IsKeyDown(KEY_D))-int(IsKeyDown(KEY_A)),int(IsKeyDown(KEY_E))-int(IsKeyDown(KEY_Q)),dt,IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));surface.update(dt);
      }
@@ -90,13 +97,13 @@ int main(int argc,char** argv){
     jd=std::clamp(jd+rate*dt,minJD,maxJD);if(!terrain)flight.advance(cam,dt);
     const bool solar=!terrain&&solarDetail(cam.position)&&(filter==0||filter==1);
     BeginDrawing();ClearBackground(Color{3,6,14,255});
-    if(terrain)renderer.terrain(surface,patchBudget);
+    if(terrain)renderer.terrain(surface,patchBudget,effects);
     else{
      renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar);
      if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset));
     }
     if(hud){
-     DrawRectangle(12,12,358,282,Color{11,20,37,235});DrawText("UNIVERSAL ATLAS NATIVE 0.5",24,24,20,RAYWHITE);
+     DrawRectangle(12,12,358,282,Color{11,20,37,235});DrawText("UNIVERSAL ATLAS NATIVE 0.6",24,24,20,RAYWHITE);
      DrawText(terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
      DrawText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);DrawText("5 Terrain   / Search   F Focus",24,99,15,LIGHTGRAY);
      DrawText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);DrawText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);
@@ -106,7 +113,7 @@ int main(int argc,char** argv){
       DrawText(TextFormat("LOD %zu patches | %zu cached",renderer.terrainTiles(),renderer.terrainCache()),24,204,13,LIGHTGRAY);
       DrawText("P descend | O orbit | B return | N seed",24,225,13,LIGHTGRAY);
       DrawText("WASD tangent | Q/E down/up | L detail",24,246,13,LIGHTGRAY);
-      DrawText(surface.descending?"Assisted descent":surface.altitude()<2.01?"Surface clearance: 2 m":"Procedural terrain, not observed",24,267,13,SKYBLUE);
+      DrawText("T air | C clouds | V ocean | J/K Sun",24,267,13,SKYBLUE);
      }
      else{
       std::string sunDist=units(cam.position.length()),speed=units(cam.speed);
@@ -116,7 +123,7 @@ int main(int argc,char** argv){
       DrawText(TextFormat("JD %.2f | %.0f days/sec",jd,rate),24,246,13,LIGHTGRAY);
       DrawText(flight.active?"In flight (manual input cancels)":solar?"Solar detail | Space [ ] time | R size":"Solar detail appears within 500 AU",24,267,13,SKYBLUE);
      }
-     DrawFPS(w-95,12);
+     DrawFPS(w-95,12);DrawText(dataStatus.c_str(),24,h-16,12,LIGHTGRAY);
      if(selected>=0&&!terrain){DrawRectangle(12,h-112,w-24,100,Color{11,20,37,235});
       if(selected>=offset){int i=selected-offset;const char* name=i==0?"Sun":planets[std::size_t(i-1)].name;DrawText(name,24,h-101,20,RAYWHITE);DrawText("JPL approximate ephemerides (1800-2050)",24,h-72,14,LIGHTGRAY);}
       else{const auto& o=objects[std::size_t(selected)];DrawText(o.name.c_str(),24,h-102,20,RAYWHITE);DrawText((o.id+" | "+o.source).c_str(),24,h-76,15,LIGHTGRAY);DrawText(("Sun distance: "+units(o.distancePc)+(o.kind==Kind::exoplanet?" | host position":o.kind==Kind::galaxy?" | check distance convention":"")).c_str(),24,h-51,15,SKYBLUE);}

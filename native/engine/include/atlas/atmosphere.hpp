@@ -1,0 +1,20 @@
+#pragma once
+#include "atlas/core.hpp"
+#include <array>
+namespace ua {
+struct Atmosphere {
+ Vec rayleigh;
+ double mie{},scaleR{},scaleM{},height{};
+ bool clouds{},ocean{};
+};
+Atmosphere atmospherePreset(int kind);
+Vec sunDirection(double angle);
+double rayleighPhase(double mu);
+double miePhase(double mu,double g=.76);
+std::optional<std::array<double,2>> raySphere(Vec origin,Vec direction,double radius);
+struct PlanetEffects {
+ int profile=0;
+ bool atmosphere=true,clouds=true;
+ double sunAngle=.7,clock=0;
+};
+}

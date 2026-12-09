@@ -14,14 +14,14 @@ struct SurfaceMesh {
  std::vector<unsigned short> indices;
 };
 Vec cubeDirection(int face,double u,double v);
-std::vector<Tile> terrainTiles(Vec observerRadius,std::size_t budget=96,double threshold=.28,int maxDepth=19);
-SurfaceMesh buildPatch(const Tile& tile,double radiusM,unsigned seed,int resolution=12);
+std::vector<Tile> terrainTiles(Vec observerRadius,std::size_t budget=96,double threshold=.28,int maxDepth=19,unsigned seed=42,bool ocean=false);
+SurfaceMesh buildPatch(const Tile& tile,double radiusM,unsigned seed,int resolution=12,bool ocean=false);
 struct SurfaceCamera {
  double radiusM=6371000;
  unsigned seed=42;
  Vec position{};
  double yaw{},pitch=-pi/2+.03;
- bool descending=false;
+ bool descending=false,ocean=false;
  void reset(double radius,unsigned newSeed);
  double altitude()const;
  Vec radial()const;

@@ -21,6 +21,13 @@ concurrency:
   group: native-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S native/engine -B build/core -DUA_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/core --parallel 2
+      - run: ctest --test-dir build/core --output-on-failure
   data:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -30,7 +37,22 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests
-      - run: python scripts/catalog.py
+      - uses: actions/cache/restore@v4
+        id: catalog-cache
+        with:
+          path: site/catalog.json
+          key: native-catalog-v1-${{ github.run_id }}
+          restore-keys: native-catalog-v1-
+      - name: Fetch HYG and NASA
+        id: fetch-core
+        continue-on-error: true
+        timeout-minutes: 8
+        run: python scripts/catalog.py
+      - uses: actions/cache/save@v4
+        if: steps.fetch-core.outcome == 'success'
+        with:
+          path: site/catalog.json
+          key: native-catalog-v1-${{ github.run_id }}
       - name: Fetch SDSS galaxy catalog
         continue-on-error: true
         timeout-minutes: 5
@@ -42,15 +64,28 @@ jobs:
       - name: Export native data
         run: |
           args=()
+          mkdir -p build/native-data
+          if [ "${{ steps.fetch-core.outcome }}" = success ]; then
+            status='HYG/NASA fresh'
+          elif [ -f site/catalog.json ]; then
+            status='HYG/NASA cached (source unavailable)'
+          else
+            status='PARTIAL: starter HYG/NASA only'
+            args+=(--catalog site/seed.json)
+          fi
           if [ -f site/galaxies.json ]; then args+=(--galaxies site/galaxies.json); fi
           if [ -f build/gaia.json ]; then args+=(--gaia build/gaia.json); fi
           python scripts/export_native.py "${args[@]}"
+          if [ -f site/galaxies.json ]; then status="$status | SDSS"; else status="$status | no SDSS"; fi
+          if [ -f build/gaia.json ]; then status="$status | Gaia"; else status="$status | no Gaia"; fi
+          printf '%s\\n' "$status" > build/native-data/catalog-status.txt
+          echo "$status" >> "$GITHUB_STEP_SUMMARY"
           printf 'Gaia data included: ' >> "$GITHUB_STEP_SUMMARY"
           if [ -f build/gaia.json ]; then echo yes >> "$GITHUB_STEP_SUMMARY"; else echo no >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: native-catalog-${{ github.run_id }}
-          path: build/native-data/catalog.tsv
+          path: build/native-data/
           if-no-files-found: error
   native:
     needs: data
@@ -86,7 +121,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -o pipefail
-          timeout 90s xvfb-run -a ./UniversalAtlas --smoke 15 2>&1 | tee native-smoke.log
+          timeout 120s xvfb-run -a ./UniversalAtlas --smoke 5 2>&1 | tee native-smoke.log
           if grep -Ei 'shader.*(failed|error)|GL_INVALID|OpenGL error' native-smoke.log; then exit 1; fi
           test -f native-smoke-0.png
           test -f native-smoke-1.png

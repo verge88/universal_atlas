@@ -1,12 +1,20 @@
 """Download observed catalog data; fail rather than silently fabricate records."""
-import csv, gzip, io, json, math, pathlib, urllib.request, urllib.parse
+import csv, gzip, io, json, math, pathlib, urllib.request, urllib.parse, urllib.error, time
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 HYG = "https://raw.githubusercontent.com/astronexus/HYG-Database/main/hyg/CURRENT/hygdata_v41.csv"
 NASA = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
 def download(url):
     req = urllib.request.Request(url, headers={"User-Agent":"UniversalAtlas/0.1"})
-    with urllib.request.urlopen(req, timeout=180) as response:
-        data = response.read()
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=90) as response:
+                data = response.read()
+            break
+        except (urllib.error.URLError, TimeoutError) as error:
+            if isinstance(error, urllib.error.HTTPError) and error.code not in (408, 429, 500, 502, 503, 504): raise
+            if attempt == 2: raise
+            print(f'Catalog source retry {attempt+1}: {error}', flush=True)
+            time.sleep(2**attempt)
     return gzip.decompress(data) if data.startswith(b"\x1f\x8b") else data
 def rows(data):
     return csv.DictReader(io.StringIO(data.decode("utf-8-sig")))
@@ -42,7 +50,9 @@ def build():
     assert len(stars)>10000 and len(planets)>1000, "Catalog unexpectedly small"
     objects=[o for o in seed["objects"] if o["kind"]=="galaxy" or o["id"]=="Sun"]+stars+planets
     target=ROOT/"site/catalog.json"
-    target.write_text(json.dumps({"label":"HYG v4.1 + NASA + curated galaxies","objects":objects},ensure_ascii=False,separators=(",",":"),allow_nan=False),encoding="utf-8")
+    temporary=target.with_suffix('.tmp')
+    temporary.write_text(json.dumps({"label":"HYG v4.1 + NASA + curated galaxies","objects":objects},ensure_ascii=False,separators=(",",":"),allow_nan=False),encoding="utf-8")
+    temporary.replace(target)
     print(f"Generated {len(objects)} records ({len(stars)} stars, {len(planets)} planets)")
 if __name__=="__main__":
     build()

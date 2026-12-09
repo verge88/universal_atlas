@@ -7,7 +7,7 @@ namespace {
 constexpr std::array<Vec,6> normals={Vec{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
 constexpr std::array<Vec,6> axesU={Vec{0,0,-1},{0,0,1},{1,0,0},{1,0,0},{1,0,0},{-1,0,0}};
 constexpr std::array<Vec,6> axesV={Vec{0,1,0},{0,1,0},{0,0,-1},{0,0,1},{0,1,0},{0,1,0}};
-double surfaceRadius(Vec d,double r,unsigned seed){return r*(1+terrainHeight(d,seed));}
+double surfaceRadius(Vec d,double r,unsigned seed,bool ocean=false){double h=terrainHeight(d,seed);return r*(1+(ocean?std::max(0.,h):h));}
 Vec normalAt(Vec d,unsigned seed){
  Vec a=(std::abs(d.y)<.9?Vec{0,1,0}:Vec{1,0,0}).cross(d).unit(),b=d.cross(a);
  constexpr double eps=2e-6;
@@ -16,14 +16,14 @@ Vec normalAt(Vec d,unsigned seed){
 }
 }
 Vec cubeDirection(int face,double u,double v){if(face<0||face>5)throw std::range_error("Cube face");return (normals[face]+axesU[face]*u+axesV[face]*v).unit();}
-std::vector<Tile> terrainTiles(Vec observer,std::size_t budget,double threshold,int maxDepth){
+std::vector<Tile> terrainTiles(Vec observer,std::size_t budget,double threshold,int maxDepth,unsigned seed,bool ocean){
  budget=std::clamp<std::size_t>(budget,6,240);maxDepth=std::clamp(maxDepth,0,19);
  std::vector<Tile> tiles;for(int f=0;f<6;++f)tiles.push_back({f,0,-1,-1,2,std::uint64_t(f+1)});
  while(tiles.size()+3<=budget){
   std::size_t best=tiles.size();double score=threshold;
   for(std::size_t i=0;i<tiles.size();++i){auto t=tiles[i];if(t.depth>=maxDepth)continue;
    Vec center=cubeDirection(t.face,t.u+t.size*.5,t.v+t.size*.5);
-   double s=t.size/std::max(1e-8,(center-observer).length());
+   center=center*surfaceRadius(center,1,seed,ocean);double s=t.size/std::max(1e-8,(center-observer).length());
    if(s>score){best=i;score=s;}
   }
   if(best==tiles.size())break;
@@ -32,18 +32,17 @@ std::vector<Tile> terrainTiles(Vec observer,std::size_t budget,double threshold,
  }
  return tiles;
 }
-SurfaceMesh buildPatch(const Tile& t,double radiusM,unsigned seed,int n){
+SurfaceMesh buildPatch(const Tile& t,double radiusM,unsigned seed,int n,bool ocean){
  if(n<2||n>64||!(radiusM>0))throw std::range_error("Invalid terrain patch");
  SurfaceMesh m;
- m.origin=terrainPoint(cubeDirection(t.face,t.u+t.size*.5,t.v+t.size*.5),seed)*radiusM;
+ Vec center=cubeDirection(t.face,t.u+t.size*.5,t.v+t.size*.5);m.origin=center*surfaceRadius(center,radiusM,seed,ocean);
  auto add=[&](int x,int y,double drop){
-  Vec d=cubeDirection(t.face,t.u+t.size*x/n,t.v+t.size*y/n),p=d*(surfaceRadius(d,radiusM,seed)-drop)-m.origin;
-  Vec normal=normalAt(d,seed);double h=terrainHeight(d,seed);
-  double light=.23+.77*std::max(0.,normal.dot(Vec{.7,.4,.6}.unit()));
+  Vec d=cubeDirection(t.face,t.u+t.size*x/n,t.v+t.size*y/n),p=d*(surfaceRadius(d,radiusM,seed,ocean)-drop)-m.origin;
+  double h=terrainHeight(d,seed);bool water=ocean&&h<0;Vec normal=water?d:normalAt(d,seed);
   std::array<int,3> c=h<-.001?std::array<int,3>{48,91,130}:h>.002?std::array<int,3>{208,215,223}:std::array<int,3>{102,140,83};
   for(double a:{p.x,p.y,p.z})m.positions.push_back(float(a));
   for(double a:{normal.x,normal.y,normal.z})m.normals.push_back(float(a));
-  for(int a:c)m.colors.push_back(static_cast<unsigned char>(a*light));m.colors.push_back(255);
+  for(int a:c)m.colors.push_back(static_cast<unsigned char>(a));m.colors.push_back(water?0:255);
  };
  const int stride=n+1;
  for(int y=0;y<=n;++y)for(int x=0;x<=n;++x)add(x,y,0);
@@ -65,8 +64,8 @@ Vec SurfaceCamera::north()const{Vec n=Vec{0,1,0}-radial()*radial().y;if(n.length
 Vec SurfaceCamera::forward()const{Vec n=north(),e=n.cross(radial()).unit();return (n*std::cos(yaw)+e*std::sin(yaw))*std::cos(pitch)+radial()*std::sin(pitch);}
 Vec SurfaceCamera::viewUp()const{Vec n=north(),e=n.cross(radial()).unit();Vec h=n*std::cos(yaw)+e*std::sin(yaw);return radial()*std::cos(pitch)-h*std::sin(pitch);}
 void SurfaceCamera::reset(double r,unsigned s){if(!(r>0))throw std::range_error("Planet radius");radiusM=r;seed=s;position=Vec{.7,.4,.6}.unit()*(r*3);yaw=0;pitch=-pi/2+.03;descending=false;}
-double SurfaceCamera::altitude()const{return position.length()-surfaceRadius(radial(),radiusM,seed);}
-void SurfaceCamera::clampGround(){Vec d=radial();double floor=surfaceRadius(d,radiusM,seed)+2.;if(position.length()<floor)position=d*floor;}
+double SurfaceCamera::altitude()const{return position.length()-surfaceRadius(radial(),radiusM,seed,ocean);}
+void SurfaceCamera::clampGround(){Vec d=radial();double floor=surfaceRadius(d,radiusM,seed,ocean)+2.;if(position.length()<floor)position=d*floor;}
 void SurfaceCamera::turn(double dx,double dy){yaw=std::remainder(yaw-dx*.003,2*pi);pitch=std::clamp(pitch-dy*.003,-pi/2+.003,pi/2-.003);}
 void SurfaceCamera::move(double f,double r,double vertical,double dt,bool boost){
  if(!f&&!r&&!vertical)return;descending=false;
@@ -75,11 +74,11 @@ void SurfaceCamera::move(double f,double r,double vertical,double dt,bool boost)
  double speed=std::clamp(std::max(0.,altitude())*.4,4.,radiusM*.3)*(boost?5.:1.);
  position=position+d.unit()*speed*std::clamp(dt,0.,.1);clampGround();
 }
-void SurfaceCamera::zoom(double wheel){if(!wheel)return;descending=false;Vec d=radial();double a=std::clamp(std::max(2.,altitude())*std::exp(-wheel*.3),2.,radiusM*7.);position=d*(surfaceRadius(d,radiusM,seed)+a);clampGround();}
+void SurfaceCamera::zoom(double wheel){if(!wheel)return;descending=false;Vec d=radial();double a=std::clamp(std::max(2.,altitude())*std::exp(-wheel*.3),2.,radiusM*7.);position=d*(surfaceRadius(d,radiusM,seed,ocean)+a);clampGround();}
 void SurfaceCamera::update(double dt){
  if(!descending){clampGround();return;}
  Vec d=radial();double a=std::max(2.,altitude()),step=std::max(8.,a*1.6)*std::clamp(dt,0.,.1);
- a=std::max(2.,a-step);position=d*(surfaceRadius(d,radiusM,seed)+a);
+ a=std::max(2.,a-step);position=d*(surfaceRadius(d,radiusM,seed,ocean)+a);
  if(a<=2.00001){descending=false;pitch=-.18;}
 }
 }
