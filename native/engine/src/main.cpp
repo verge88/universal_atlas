@@ -62,13 +62,14 @@ int main(int argc,char** argv){
     if(selected>=0&&selected<offset&&objects[std::size_t(selected)].kind==Kind::galaxy){const auto& o=objects[std::size_t(selected)];modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;}
     deepCamera.position={.4,1.3,2.4};deepCamera.lookAt({});deepCamera.speed=.6;
    };
+   int quality=1;bool autoQuality=false;QualityController adaptive;
    auto enterBlack=[&]{
     if(black)return;
     if(terrain)leaveTerrain();
-    deep=false;black=true;flight.cancel();renderer.clearHits();notice.clear();blackView=BlackHoleView{};
+    deep=false;black=true;flight.cancel();renderer.clearHits();notice.clear();blackView=BlackHoleView{};blackView.quality=quality;
    };
    preset(2,true);
-   const auto configPath=settingsPath();int quality=1;bool autoQuality=false;QualityController adaptive;
+   const auto configPath=settingsPath();
    auto applyQuality=[&]{budget=quality==0?8192:quality==1?32768:65536;patchBudget=quality==0?48:quality==1?96:180;raySteps=quality==0?24:quality==1?48:80;blackView.quality=quality;modelCount=budget;};
    auto save=[&]{Settings s;s.camera=terrain?savedCamera:cam;s.jd=jd;s.quality=quality;s.automatic=autoQuality;s.gaia=gaia;s.physical=physical;s.hud=hud;return saveSettings(configPath,s);};
    auto restore=[&]{auto s=loadSettings(configPath);if(!s)return false;terrain=deep=black=false;flight.cancel();renderer.clearHits();selected=-1;filter=0;cam=s->camera;jd=s->jd;quality=s->quality;autoQuality=s->automatic;gaia=s->gaia&&gaiaAvailable;physical=s->physical;hud=s->hud;applyQuality();return true;};
@@ -109,7 +110,7 @@ int main(int argc,char** argv){
       if(IsKeyPressed(KEY_C))blackView.disk=!blackView.disk;
       if(IsKeyPressed(KEY_V))blackView.shift=!blackView.shift;
       if(IsKeyPressed(KEY_SPACE))blackView.motion=!blackView.motion;
-      if(IsKeyPressed(KEY_O))blackView=BlackHoleView{};
+      if(IsKeyPressed(KEY_O)){blackView=BlackHoleView{};blackView.quality=quality;}
       blackView.radius=std::clamp(blackView.radius*std::exp(-wheel*.12),24.,100.);
       if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))blackView.inclination=std::clamp(blackView.inclination-delta.y*.006,0.,85*pi/180);
       blackView.inclination=std::clamp(blackView.inclination+(int(IsKeyDown(KEY_K))-int(IsKeyDown(KEY_J)))*dt*.6,0.,85*pi/180);
@@ -218,7 +219,7 @@ int main(int argc,char** argv){
     EndDrawing();++frames;
     if(smoke>0&&frames%smoke==0){const int stages[]={1,2,3,0,4,5,6,7,8,9,10,11,12};TakeScreenshot(TextFormat("native-smoke-%d.png",stages[frames/smoke-1]));}
    }
-   if(!smoke&&!save())std::cerr<<"Could not save settings\\n";
+   if(!smoke&&!save())std::cerr<<"Could not save settings\n";
   }
   CloseWindow();return 0;
  }catch(const std::exception& e){std::cerr<<"Universal Atlas: "<<e.what()<<"\n";return 1;}
