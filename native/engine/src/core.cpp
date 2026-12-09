@@ -64,6 +64,6 @@ static double noise(Vec p,unsigned seed){
  auto s=[](double t){return t*t*(3-2*t);};double a=s(p.x-x),b=s(p.y-y),c=s(p.z-z);
  double n=0;for(int i=0;i<2;++i)for(int j=0;j<2;++j)for(int k=0;k<2;++k)n+=(i?a:1-a)*(j?b:1-b)*(k?c:1-c)*(double(hash(x+i,y+j,z+k,seed))/4294967295.*2-1);return n;
 }
-double terrainHeight(Vec d,unsigned seed){d=d.unit();double sum=0,a=1,f=3,n=0;for(int i=0;i<7;++i){sum+=a*noise(d*f,seed+unsigned(i)*997u);n+=a;f*=2.03;a*=.5;}return .006*sum/n;}
+double terrainHeight(Vec d,unsigned seed){d=d.unit();double sum=0,a=1,f=3,n=0;for(int i=0;i<7;++i){sum+=a*noise(d*f,seed+unsigned(i)*997u);n+=a;f*=2.03;a*=.5;}double detail=0,weight=0;f=400;a=1;for(int i=0;i<9;++i){detail+=a*noise(d*f,seed+unsigned(i)*31337u+17u);weight+=a;f*=2.;a*=.5;}return .0058*sum/n+.0002*detail/weight;}
 Vec terrainPoint(Vec d,unsigned seed){d=d.unit();return d*(1+terrainHeight(d,seed));}
 }

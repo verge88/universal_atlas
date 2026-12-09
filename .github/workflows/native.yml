@@ -93,6 +93,7 @@ jobs:
           test -f native-smoke-2.png
           test -f native-smoke-3.png
           test -f native-smoke-4.png
+          test -f native-smoke-5.png
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux' && always()
         with:

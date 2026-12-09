@@ -1,0 +1,25 @@
+#pragma once
+#include "atlas/terrain.hpp"
+#include "raylib.h"
+#include <unordered_map>
+namespace ua {
+class TerrainGpu {
+ struct Patch {Mesh mesh{};Vec origin;std::uint64_t used{};};
+ std::unordered_map<std::uint64_t,Patch> cache_;
+ Material material_{};
+ bool ready_{};
+ unsigned seed_{};
+ double radius_{};
+ std::uint64_t frame_{};
+ std::size_t active_{};
+ public:
+ TerrainGpu()=default;
+ ~TerrainGpu();
+ TerrainGpu(const TerrainGpu&)=delete;
+ TerrainGpu& operator=(const TerrainGpu&)=delete;
+ void reset();
+ void draw(const SurfaceCamera& camera,std::size_t budget=96);
+ std::size_t active()const{return active_;}
+ std::size_t cached()const{return cache_.size();}
+};
+}

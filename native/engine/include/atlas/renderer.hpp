@@ -2,6 +2,7 @@
 #include "atlas/core.hpp"
 #include "atlas/spatial.hpp"
 #include "atlas/star_gpu.hpp"
+#include "atlas/terrain_gpu.hpp"
 #include "raylib.h"
 #include <vector>
 namespace ua {
@@ -13,9 +14,7 @@ class Renderer {
  std::vector<std::size_t> pickIds_;
  Camera pickCamera_;
  int pickWidth_{},pickHeight_{};
- Mesh planetMesh_{};
- Material planetMaterial_{};
- bool terrainReady_=false;
+ TerrainGpu terrain_;
  std::size_t candidates_{},tiles_{};
  public:
  ~Renderer();
@@ -29,7 +28,8 @@ class Renderer {
  std::size_t uploads()const{return stars_.uploads();}
  void solar(const Camera& camera,double jd,int selected,int w,int h,bool physical,bool world=false,std::size_t idOffset=0);
  std::optional<std::size_t> pick(float x,float y)const;
- void rebuildTerrain(unsigned seed);
- void terrain(double yaw,double pitch,double distance);
+ void terrain(const SurfaceCamera& camera,std::size_t budget){terrain_.draw(camera,budget);}
+ std::size_t terrainTiles()const{return terrain_.active();}
+ std::size_t terrainCache()const{return terrain_.cached();}
 };
 }
