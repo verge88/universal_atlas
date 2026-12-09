@@ -25,5 +25,13 @@ int main(){try{
  c.move(0,0,1,.1,true);check(c.altitude()>2,"ascend");
  check(std::abs(c.forward().dot(c.viewUp()))<1e-12,"orthogonal camera");
  c.zoom(100);check(c.altitude()>=1.999999,"zoom collision");
+ auto dem=std::make_shared<const ElevationGrid>(4,2,std::vector<std::int16_t>{100,200,300,400,100,200,300,400});
+ check(std::abs(dem->sample({1,0,0})-250)<1e-9,"DEM longitude wrap");
+ Vec east{std::cos(pi/4),0,-std::sin(pi/4)};
+ check(std::abs(dem->sample(east)-100)<1e-9,"DEM east longitude");
+ SurfaceCamera mapped;mapped.reset(100000,42);mapped.dem=dem;mapped.position=east*100000;mapped.clampGround();
+ check(std::abs(mapped.altitude()-2)<1e-8&&std::abs(mapped.groundRadius()-100100)<1e-8,"DEM collision");
+ auto mappedMesh=buildPatch(terrainTiles({0,0,30},6)[0],100000,42,12,false,dem.get());
+ check(!mappedMesh.positions.empty(),"DEM mesh");
  std::cout<<"Terrain tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

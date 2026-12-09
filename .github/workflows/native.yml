@@ -6,6 +6,7 @@ on:
       - 'native/engine/**'
       - 'scripts/export_native.py'
       - 'scripts/fetch_planet_textures.py'
+      - 'scripts/fetch_mola.py'
       - 'scripts/catalog.py'
       - 'scripts/galaxies.py'
       - 'scripts/gaia.py'
@@ -15,6 +16,7 @@ on:
       - 'native/engine/**'
       - 'scripts/export_native.py'
       - 'scripts/fetch_planet_textures.py'
+      - 'scripts/fetch_mola.py'
       - '.github/workflows/native.yml'
   workflow_dispatch:
 permissions:
@@ -93,6 +95,14 @@ jobs:
         run: |
           python -m pip install Pillow
           python scripts/fetch_planet_textures.py --strict
+      - uses: actions/cache@v4
+        with:
+          path: build/native-data/elevation
+          key: native-mola-meg016-v1
+      - name: Fetch Mars MOLA elevation
+        timeout-minutes: 5
+        continue-on-error: true
+        run: python scripts/fetch_mola.py
       - uses: actions/upload-artifact@v4
         with:
           name: native-catalog-${{ github.run_id }}
@@ -137,6 +147,7 @@ jobs:
           grep -q 'Planet map loaded: earth_daymap' native-smoke.log
           grep -q 'Planet map loaded: mars' native-smoke.log
           grep -q 'Terrain map loaded: mars' native-smoke.log
+          if [ -f data/elevation/mars-mola.img ]; then grep -q 'MOLA Mars elevation loaded' native-smoke.log; fi
           for body in venus_atmosphere jupiter neptune; do grep -q "Planet map loaded: $body" native-smoke.log; done
           test -f native-smoke-0.png
           test -f native-smoke-1.png
