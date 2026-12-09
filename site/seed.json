@@ -1,0 +1,158 @@
+{
+  "label": "Starter / approximate",
+  "objects": [
+    {
+      "id": "Sun",
+      "name": "Sun",
+      "kind": "star",
+      "ra": 0,
+      "dec": 0,
+      "distance": 0,
+      "source": "SIMBAD / HYG (rounded values)"
+    },
+    {
+      "id": "Proxima Centauri",
+      "name": "Proxima Centauri",
+      "kind": "star",
+      "ra": 217.429,
+      "dec": -62.679,
+      "distance": 1.301,
+      "source": "SIMBAD / HYG (rounded values)"
+    },
+    {
+      "id": "Alpha Centauri A",
+      "name": "Alpha Centauri A",
+      "kind": "star",
+      "ra": 219.902,
+      "dec": -60.834,
+      "distance": 1.338,
+      "source": "SIMBAD / HYG (rounded values)"
+    },
+    {
+      "id": "Sirius",
+      "name": "Sirius",
+      "kind": "star",
+      "ra": 101.287,
+      "dec": -16.716,
+      "distance": 2.637,
+      "source": "SIMBAD / HYG (rounded values)"
+    },
+    {
+      "id": "Barnard's Star",
+      "name": "Barnard's Star",
+      "kind": "star",
+      "ra": 269.452,
+      "dec": 4.693,
+      "distance": 1.83,
+      "source": "SIMBAD / HYG (rounded values)"
+    },
+    {
+      "id": "Vega",
+      "name": "Vega",
+      "kind": "star",
+      "ra": 279.235,
+      "dec": 38.784,
+      "distance": 7.68,
+      "source": "SIMBAD / HYG (rounded values)"
+    },
+    {
+      "id": "Betelgeuse",
+      "name": "Betelgeuse",
+      "kind": "star",
+      "ra": 88.793,
+      "dec": 7.407,
+      "distance": 168,
+      "source": "SIMBAD / HYG (rounded values)"
+    },
+    {
+      "id": "Polaris",
+      "name": "Polaris",
+      "kind": "star",
+      "ra": 37.955,
+      "dec": 89.264,
+      "distance": 132,
+      "source": "SIMBAD / HYG (rounded values)"
+    },
+    {
+      "id": "Proxima Centauri b",
+      "name": "Proxima Centauri b",
+      "kind": "planet",
+      "ra": 217.429,
+      "dec": -62.679,
+      "distance": 1.301,
+      "source": "NASA Exoplanet Archive (rounded host coordinates)"
+    },
+    {
+      "id": "TRAPPIST-1 e",
+      "name": "TRAPPIST-1 e",
+      "kind": "planet",
+      "ra": 346.622,
+      "dec": -5.042,
+      "distance": 12.43,
+      "source": "NASA Exoplanet Archive (rounded host coordinates)"
+    },
+    {
+      "id": "Andromeda (M31)",
+      "name": "Andromeda (M31)",
+      "kind": "galaxy",
+      "ra": 10.685,
+      "dec": 41.269,
+      "distance": 780000,
+      "source": "SIMBAD / NASA NED (curated approximate values)"
+    },
+    {
+      "id": "Triangulum (M33)",
+      "name": "Triangulum (M33)",
+      "kind": "galaxy",
+      "ra": 23.462,
+      "dec": 30.66,
+      "distance": 840000,
+      "source": "SIMBAD / NASA NED (curated approximate values)"
+    },
+    {
+      "id": "Large Magellanic Cloud",
+      "name": "Large Magellanic Cloud",
+      "kind": "galaxy",
+      "ra": 80.894,
+      "dec": -69.756,
+      "distance": 50000,
+      "source": "SIMBAD / NASA NED (curated approximate values)"
+    },
+    {
+      "id": "Small Magellanic Cloud",
+      "name": "Small Magellanic Cloud",
+      "kind": "galaxy",
+      "ra": 13.187,
+      "dec": -72.829,
+      "distance": 62000,
+      "source": "SIMBAD / NASA NED (curated approximate values)"
+    },
+    {
+      "id": "M87",
+      "name": "M87",
+      "kind": "galaxy",
+      "ra": 187.706,
+      "dec": 12.391,
+      "distance": 16800000,
+      "source": "SIMBAD / NASA NED (curated approximate values)"
+    },
+    {
+      "id": "Centaurus A",
+      "name": "Centaurus A",
+      "kind": "galaxy",
+      "ra": 201.365,
+      "dec": -43.019,
+      "distance": 3800000,
+      "source": "SIMBAD / NASA NED (curated approximate values)"
+    },
+    {
+      "id": "M81",
+      "name": "M81",
+      "kind": "galaxy",
+      "ra": 148.888,
+      "dec": 69.065,
+      "distance": 3600000,
+      "source": "SIMBAD / NASA NED (curated approximate values)"
+    }
+  ]
+}
