@@ -44,3 +44,6 @@ The procedural world viewer adds approximate single-scattering atmosphere, cloud
 
 ## Deep space v0.7.0
 Open deep.html for a bounded observed SDSS galaxy map (run `python scripts/galaxies.py` to fetch; seed-only fallback is labeled) and separate synthetic galaxy/nebula models. See [model, sources and limitations](docs/deep-space.md).
+
+## Black holes v0.8.0
+Open blackhole.html for experimental Schwarzschild null-geodesic rendering, thin accretion disk, lensing comparison and mass/observer controls. See [physics and limitations](docs/black-holes.md).
