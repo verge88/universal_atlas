@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {PLANETS,MIN_TIME,MAX_TIME,DAY_MS,julianDate,elements,position,orbit,solveKepler,advanceTime} from '../site/ephemeris.mjs';
+const epoch=Date.UTC(2000,0,1,12);
+test('J2000 Julian date',()=>assert.equal(julianDate(epoch),2451545));
+test('Kepler residual',()=>{for(const e of [0,.02,.2,.9])for(const m of [-3,-1,0,1,3]){const E=solveKepler(m,e);assert.ok(Math.abs(E-e*Math.sin(E)-m)<1e-11)}});
+test('all eight objects are in orbital bounds',()=>{assert.equal(PLANETS.length,8);for(const t of [MIN_TIME,epoch,MAX_TIME])for(const p of PLANETS){const {a,e}=elements(p,t),r=Math.hypot(...position(p,t));assert.ok(r>=a*(1-e)-1e-10&&r<=a*(1+e)+1e-10)}});
+test('Earth barycenter J2000 reference sign and scale',()=>{const [x,y,z]=position(PLANETS[2],epoch);assert.ok(Math.abs(x+.17717)<.0001);assert.ok(Math.abs(y-.96721)<.0001);assert.ok(Math.abs(z)<.00001)});
+test('closed and noncircular Mercury orbit',()=>{const pts=orbit(PLANETS[0],epoch);assert.ok(Math.hypot(...pts[0].map((x,i)=>x-pts.at(-1)[i]))<1e-12);assert.ok(Math.hypot(...pts[90])>Math.hypot(...pts[0])*1.4)});
+test('time bounds and reverse',()=>{assert.throws(()=>position(PLANETS[0],MIN_TIME-1),RangeError);assert.equal(advanceTime(epoch,2,-1),epoch-2*DAY_MS);assert.equal(advanceTime(MAX_TIME,1,365),MAX_TIME)});

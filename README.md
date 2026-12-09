@@ -15,7 +15,7 @@ Open http://localhost:8000. Without downloading catalogs, the application uses a
 - HYG v4.1 (David Nash / Astronexus), Hipparcos/Yale/Gliese compilation; derived star data under CC BY-SA 4.0, https://github.com/astronexus/HYG-Database. Unknown/dubious distances excluded.
 - NASA Exoplanet Archive PSCompPars, https://exoplanetarchive.ipac.caltech.edu/; planet markers are at host-system positions, not orbital positions.
 - Nearby galaxies: curated approximate distances and sky coordinates; see seed data. No claim of complete coverage.
-- Equatorial coordinates, Sun-centered distances in parsecs. Logarithmic overview compresses distance; local modes preserve relative Cartesian scale. No relativistic cosmology, planetary terrain or time-dependent ephemerides.
+- Equatorial coordinates, Sun-centered distances in parsecs. Logarithmic overview compresses distance; local modes preserve relative Cartesian scale. No relativistic cosmology or planetary terrain in the atlas. A separate Solar System view supports approximate time-dependent planetary positions.
 - Planet radii, star sprites and galaxy markers are symbolic, not physical sizes.
 
 ## GitHub Actions
@@ -26,3 +26,6 @@ This is an initial implementation, not a feature-complete replacement for SpaceE
 ## Native simulator (experimental)
 OpenSpace is the selected native integration target; see [engine decision](docs/engine-decision.md).
 Run `python scripts/export_openspace.py` after generating the catalog, or use `--catalog site/seed.json` offline. See [installation](native/openspace/README.md). GitHub Actions produces a separate OpenSpace asset package. For Pages deployment, enable Pages with GitHub Actions as source and set repository Actions variable ENABLE_PAGES to true. No native runtime validation yet.
+
+## Solar System v0.3
+Open `site/solar.html` through the local HTTP server or use the link from the atlas. Eight planets, JPL approximate ephemerides (1800–2050), orbital paths, date selection, forward/reverse time, camera tracking and real/enlarged radii. See [model and limits](docs/solar-system.md). Native OpenSpace integration is unchanged.

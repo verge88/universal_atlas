@@ -20,8 +20,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/geometry.test.mjs
+      - run: node --test tests/*.test.mjs
       - run: node --input-type=module --check < site/app.js
+      - run: node --input-type=module --check < site/solar.js
       - run: python -m unittest discover -s tests
       - run: python scripts/catalog.py
       - run: python scripts/export_openspace.py
