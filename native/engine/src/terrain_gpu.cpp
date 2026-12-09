@@ -15,7 +15,7 @@ void TerrainGpu::upload(std::uint64_t id,const SurfaceMesh& data){
  UploadMesh(&mesh,false);cache_.emplace(id,Patch{mesh,data.origin,frame_});
 }
 void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEffects& effects){
- if(!ready_||cam.seed!=seed_||cam.radiusM!=radius_||cam.ocean!=ocean_){reset();seed_=cam.seed;radius_=cam.radiusM;ocean_=cam.ocean;shaders_.init();material_=LoadMaterialDefault();material_.shader=shaders_.ground();ready_=true;}
+ if(!ready_||cam.seed!=seed_||cam.radiusM!=radius_||cam.ocean!=ocean_){reset();seed_=cam.seed;radius_=cam.radiusM;ocean_=cam.ocean;material_=LoadMaterialDefault();ready_=true;}
  ++frame_;
  auto tiles=terrainTiles(cam.position/cam.radiusM,budget,.28,19,cam.seed,cam.ocean);
  // The six roots are generated once synchronously, providing a complete fallback.
@@ -39,7 +39,7 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  auto f=cam.forward(),up=cam.viewUp();
  Camera3D c{};c.position={0,0,0};c.target={float(f.x),float(f.y),float(f.z)};c.up={float(up.x),float(up.y),float(up.z)};c.fovy=60;c.projection=CAMERA_PERSPECTIVE;
  const double nearPlane=std::max(.05,alt*scale*.0005),farPlane=(cam.position.length()+radius_*1.01)*scale;
- shaders_.update(cam,effects);shaders_.sky();
+ shaders_.update(cam,effects);material_.shader=shaders_.ground();shaders_.sky();
  rlSetClipPlanes(nearPlane,farPlane);
  BeginMode3D(c);
  for(const auto& t:activeTiles_){const auto& p=cache_.at(t.id);Vec d=(p.origin-cam.position)*scale;

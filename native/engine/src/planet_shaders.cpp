@@ -191,6 +191,25 @@ void main(){
  finalColor=vec4(finishColor(color*tr*(1.-cl.a)+cl.rgb*tr+air),1.);
 }
 )GLSL";
+constexpr const char* safeVS=R"GLSL(#version 330 core
+in vec3 vertexPosition,vertexNormal;
+in vec4 vertexColor;
+uniform mat4 mvp;
+out vec3 normal;
+out vec4 albedo;
+void main(){normal=vertexNormal;albedo=vertexColor;gl_Position=mvp*vec4(vertexPosition,1.);}
+)GLSL";
+constexpr const char* safeFS=R"GLSL(#version 330 core
+in vec3 normal;
+in vec4 albedo;
+uniform vec3 sun;
+out vec4 finalColor;
+void main(){
+ float light=.16+.84*max(0.,dot(normalize(normal),sun));
+ vec3 base=albedo.a<.5?vec3(.07,.22,.38):albedo.rgb;
+ finalColor=vec4(base*light,1.);
+}
+)GLSL";
 void setVec(Shader s,const char* name,Vec p){const float a[]={float(p.x),float(p.y),float(p.z)};int l=GetShaderLocation(s,name);if(l>=0)SetShaderValue(s,l,a,SHADER_UNIFORM_VEC3);}
 void setFloat(Shader s,const char* name,double x){float v=float(x);int l=GetShaderLocation(s,name);if(l>=0)SetShaderValue(s,l,&v,SHADER_UNIFORM_FLOAT);}
 Shader compile(const char* vs,const char* body){
@@ -200,10 +219,23 @@ Shader compile(const char* vs,const char* body){
  return s;
 }
 }
-PlanetShaders::~PlanetShaders(){if(sky_.id)UnloadShader(sky_);if(ground_.id)UnloadShader(ground_);}
-void PlanetShaders::init(){if(!sky_.id)sky_=compile(nullptr,skyBody);if(!ground_.id)ground_=compile(groundVS,groundBody);}
+PlanetShaders::~PlanetShaders(){if(sky_.id)UnloadShader(sky_);if(ground_.id)UnloadShader(ground_);if(safeGround_.id&&safeGround_.id!=rlGetShaderIdDefault())UnloadShader(safeGround_);}
+void PlanetShaders::init(bool compatibility){
+ safe_=compatibility||advancedFailed_;
+ if(!safe_){
+  try{if(!sky_.id)sky_=compile(nullptr,skyBody);if(!ground_.id)ground_=compile(groundVS,groundBody);}
+  catch(const std::exception& e){TraceLog(LOG_WARNING,"Advanced planet shader failed: %s; compatibility fallback",e.what());advancedFailed_=true;safe_=true;}
+ }
+ if(safe_&&!safeGround_.id){
+  safeGround_=LoadShaderFromMemory(safeVS,safeFS);
+  if(!safeGround_.id||safeGround_.id==rlGetShaderIdDefault()){
+   safeGround_={rlGetShaderIdDefault(),rlGetShaderLocsDefault()};
+   TraceLog(LOG_WARNING,"Compatibility planet shader failed; default material fallback");
+  }
+ }
+}
 void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
- init();auto p=atmospherePreset(e.profile);
+ init(e.compatibility);if(safe_){if(safeGround_.id!=rlGetShaderIdDefault())setVec(safeGround_,"sun",sunDirection(e.sunAngle));return;}auto p=atmospherePreset(e.profile);
  for(auto s:{sky_,ground_}){
   setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",sunDirection(e.sunAngle));setVec(s,"betaR",e.atmosphere?p.rayleigh:Vec{});
   setFloat(s,"betaM",e.atmosphere?p.mie:0);setFloat(s,"scaleR",p.scaleR);setFloat(s,"scaleM",p.scaleM);setFloat(s,"outerRadius",1+p.height);
@@ -213,8 +245,9 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
  Vec f=c.forward(),up=c.viewUp();setVec(sky_,"viewForward",f);setVec(sky_,"viewUp",up);setVec(sky_,"viewRight",f.cross(up).unit());
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(sky_,GetShaderLocation(sky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
 }
-void PlanetShaders::sky(){BeginShaderMode(sky_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();}
+void PlanetShaders::sky(){if(safe_)return;BeginShaderMode(sky_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();}
 void PlanetShaders::patch(Vec origin,Vec observer,double radius){
+ if(safe_)return;
  setVec(ground_,"patchOrigin",origin/radius);setVec(ground_,"patchRelative",(origin-observer)/radius);
  // Meter-space material coordinates; derivative filter suppresses subpixel detail.
  setVec(ground_,"detailOrigin",origin);

@@ -65,7 +65,7 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable){
  case 4:r.toggle("Atmospheric scattering",p.atmosphere);r.toggle("Clouds",p.clouds);r.toggle("Oceans (supported worlds)",p.ocean);text("Synthetic surfaces and approximate atmospheres.",x,r.y+10,13,muted);break;
  case 5:r.toggle("Interstellar dust",p.dust);r.toggle("Synthetic star particles",p.modelStars);text("Model illustrations, not observed internal structure.",x,r.y+10,13,muted);break;
  case 6:r.toggle("Gravitational lensing",p.lensing);r.toggle("Accretion disk",p.disk);r.toggle("Relativistic brightness",p.shift);r.toggle("Disk texture animation",p.diskMotion);break;
- case 8:r.toggle("HDR planet framebuffer",p.hdr);r.slider("Exposure (EV)",p.exposure,-3,3,.1);r.toggle("Bloom (HDR only)",p.bloom);r.toggle("Terrain microdetail",p.materialDetail);text("Planet rendering only. Filmic output.",x,r.y+10,13,muted);break;
+ case 8:r.toggle("Compatibility mode",p.compatibility);r.toggle("HDR planet framebuffer",p.hdr,!p.compatibility);r.slider("Exposure (EV)",p.exposure,-3,3,.1);r.toggle("Bloom (HDR only)",p.bloom,!p.compatibility);r.toggle("Terrain microdetail",p.materialDetail,!p.compatibility);text(p.compatibility?"Safe planet rendering; advanced effects disabled.":"Experimental PBR/HDR; compatibility mode if unstable.",x,r.y+3,12,muted);break;
  case 7:r.toggle("HUD / navigation menu",draft_.hud);r.toggle("FPS counter",p.showFps);r.toggle("Catalog provenance",p.showProvenance);text("F10 opens settings even when HUD is hidden.",x,r.y+10,13,muted);break;
  }
  DrawLine(left,h-65,w-20,h-65,line);

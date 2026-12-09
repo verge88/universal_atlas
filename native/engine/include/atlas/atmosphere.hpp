@@ -16,6 +16,6 @@ struct PlanetEffects {
  int profile=0;
  bool atmosphere=true,clouds=true;
  double sunAngle=.7,clock=0,exposure=0;
- bool bloom=true,materialDetail=true,hdr=true;
+ bool bloom=true,materialDetail=true,hdr=true,compatibility=true;
 };
 }

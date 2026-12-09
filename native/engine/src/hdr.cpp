@@ -33,7 +33,7 @@ PlanetHdr::~PlanetHdr(){if(target_.id)UnloadRenderTexture(target_);if(post_.id)U
 bool PlanetHdr::begin(int w,int h){
  if(!supported_)return false;
  w=std::max(1,w);h=std::max(1,h);
- if(!post_.id){post_=LoadShaderFromMemory(nullptr,post);if(!post_.id||post_.id==rlGetShaderIdDefault()){post_={};throw std::runtime_error("HDR display shader compilation failed");}}
+ if(!post_.id){post_=LoadShaderFromMemory(nullptr,post);if(!post_.id||post_.id==rlGetShaderIdDefault()){post_={};supported_=false;TraceLog(LOG_WARNING,"HDR display shader failed; using direct rendering");return false;}}
  if(!target_.id||width_!=w||height_!=h){
   if(target_.id)UnloadRenderTexture(target_);
   target_={};target_.id=rlLoadFramebuffer();
@@ -45,7 +45,7 @@ bool PlanetHdr::begin(int w,int h){
    rlFramebufferAttach(target_.id,target_.depth.id,RL_ATTACHMENT_DEPTH,RL_ATTACHMENT_RENDERBUFFER,0);
    bool complete=target_.texture.id&&target_.depth.id&&rlFramebufferComplete(target_.id);
    rlDisableFramebuffer();
-   if(!complete){UnloadRenderTexture(target_);target_={};}
+   if(!complete){if(target_.texture.id)rlUnloadTexture(target_.texture.id);rlUnloadFramebuffer(target_.id);target_={};}
   }
   if(!target_.id){supported_=false;TraceLog(LOG_WARNING,"Planet HDR unavailable; using direct display transform");return false;}
   SetTextureFilter(target_.texture,TEXTURE_FILTER_BILINEAR);SetTextureWrap(target_.texture,TEXTURE_WRAP_CLAMP);

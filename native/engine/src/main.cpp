@@ -14,7 +14,15 @@
 #include <string>
 #include <filesystem>
 #include <fstream>
+#include <cstdio>
+#include <cstdarg>
+#include <mutex>
 using namespace ua;
+static std::ofstream diagnostic;
+static std::mutex diagnosticMutex;
+static void logMessage(int level,const char* format,va_list args){
+ char buf[4096];std::vsnprintf(buf,sizeof(buf),format,args);std::lock_guard<std::mutex> lock(diagnosticMutex);std::cerr<<level<<": "<<buf<<'\n';if(diagnostic){diagnostic<<level<<": "<<buf<<'\n';diagnostic.flush();}
+}
 static Rectangle menuButton(int w,int i){return {float(w-154),float(42+i*29),142,25};}
 static bool button(Rectangle rect,const char* text){
  bool hover=CheckCollisionPointRec(GetMousePosition(),rect);
@@ -29,16 +37,17 @@ static std::string units(double pc){
 }
 int main(int argc,char** argv){
  std::filesystem::path catalogPath=std::filesystem::path(GetApplicationDirectory())/"data"/"catalog.tsv";
- bool check=false;int smoke=0;
+ bool check=false,safeLaunch=false,inputTest=false;int smoke=0;
  try{
-  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--check-data")check=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--check-data] [--smoke frames]");}
+  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--check-data] [--smoke frames]");}
+  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.9.3 startup");}
   auto objects=loadCatalog(catalogPath);
   std::string dataStatus="Catalog provenance: local/unknown";std::ifstream provenance(catalogPath.parent_path()/"catalog-status.txt");if(provenance)std::getline(provenance,dataStatus);
   std::cout<<"Native catalog: "<<objects.size()<<" records\n";
   if(check)return 0;
   const SpatialIndex spatial(objects);const bool gaiaAvailable=std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE|FLAG_MSAA_4X_HINT);InitWindow(smoke>0?720:1280,smoke>0?480:800,"Universal Atlas Native 0.9.2");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest?720:1280,smoke>0||inputTest?480:800,"Universal Atlas Native 0.9.3");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   {
    Renderer renderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
@@ -55,7 +64,7 @@ int main(int argc,char** argv){
     deep=false;black=false;
     savedCamera=cam;savedSelected=selected;surfaceName="Synthetic world";double radius=6371000;unsigned seed=42;effects=PlanetEffects{};
     if(selected>offset&&selected<=offset+4){int i=selected-offset-1;radius=planets[std::size_t(i)].radiusKm*1000;seed=unsigned(i+100);effects.profile=i+1;surfaceName=std::string(planets[std::size_t(i)].name)+" (synthetic terrain)";}
-    terrain=true;flight.cancel();renderer.clearHits();surface.reset(radius,seed);effects.atmosphere=prefs.atmosphere;effects.clouds=prefs.clouds;surface.ocean=prefs.ocean&&atmospherePreset(effects.profile).ocean;surface.clampGround();notice.clear();
+    TraceLog(LOG_INFO,"Planet entry: compatibility=%d",int(prefs.compatibility));terrain=true;flight.cancel();renderer.clearHits();surface.reset(radius,seed);effects.atmosphere=prefs.atmosphere;effects.clouds=prefs.clouds;surface.ocean=prefs.ocean&&atmospherePreset(effects.profile).ocean;surface.clampGround();notice.clear();
    };
    auto leaveTerrain=[&]{if(terrain){terrain=false;cam=savedCamera;selected=savedSelected;renderer.clearHits();notice.clear();}};
    auto enterDeep=[&]{
@@ -89,25 +98,31 @@ int main(int argc,char** argv){
     renderer.clearHits();
    };
    auto restore=[&]{auto s=loadSettings(configPath);if(!s)return false;terrain=deep=black=false;flight.cancel();selected=-1;filter=0;cam=s->camera;jd=s->jd;applySettings(*s);return true;};
-   auto openSettings=[&]{settingsMenu.open(capture());menuOpen=true;searching=false;notice.clear();};
-   if(!smoke)restore();
+   auto openSettings=[&]{settingsMenu.open(capture());menuOpen=true;searching=false;notice.clear();TraceLog(LOG_INFO,"Settings opened");};
+   if(!smoke&&!inputTest&&!safeLaunch)restore();
+   if(safeLaunch){prefs.compatibility=true;prefs.hdr=false;quality=0;applyQuality();}
    while(!WindowShouldClose()){
     float dt=GetFrameTime();int w=GetScreenWidth(),h=GetScreenHeight();
-    if(smoke>0&&frames>0&&frames%smoke==0){int stage=frames/smoke;if(stage==1)preset(3,true);else if(stage==2)preset(4,true);else if(stage==3)preset(1,true);else if(stage==4)enterTerrain();else if(stage==5){surface.position=surface.radial()*(surface.radiusM*(1+(surface.ocean?std::max(0.,terrainHeight(surface.radial(),surface.seed)):terrainHeight(surface.radial(),surface.seed)))+2);surface.pitch=-.18;}else if(stage==6){enterDeep();deepKind=DeepKind::spiral;}else if(stage==7){deepKind=DeepKind::elliptical;}else if(stage==8){deepKind=DeepKind::irregular;}else if(stage==9){deepKind=DeepKind::cluster;}else if(stage==10){deepKind=DeepKind::nebula;deepCamera.position={0,0,.4};deepCamera.lookAt({0,0,0});}else if(stage==11){enterBlack();blackView.quality=0;blackView.motion=false;}else if(stage==12){blackView.lensing=false;}else if(stage==13){openSettings();}else if(stage==14){settingsMenu.tab(2);}else if(stage==15){settingsMenu.tab(6);}else if(stage==16){settingsMenu.tab(8);}else break;}
+    if(smoke>0&&frames>0&&frames%smoke==0){int stage=frames/smoke;if(stage==1)preset(3,true);else if(stage==2)preset(4,true);else if(stage==3)preset(1,true);else if(stage==4){prefs.compatibility=false;enterTerrain();}else if(stage==5){surface.position=surface.radial()*(surface.radiusM*(1+(surface.ocean?std::max(0.,terrainHeight(surface.radial(),surface.seed)):terrainHeight(surface.radial(),surface.seed)))+2);surface.pitch=-.18;}else if(stage==6){enterDeep();deepKind=DeepKind::spiral;}else if(stage==7){deepKind=DeepKind::elliptical;}else if(stage==8){deepKind=DeepKind::irregular;}else if(stage==9){deepKind=DeepKind::cluster;}else if(stage==10){deepKind=DeepKind::nebula;deepCamera.position={0,0,.4};deepCamera.lookAt({0,0,0});}else if(stage==11){enterBlack();blackView.quality=0;blackView.motion=false;}else if(stage==12){blackView.lensing=false;}else if(stage==13){openSettings();}else if(stage==14){settingsMenu.tab(2);}else if(stage==15){settingsMenu.tab(6);}else if(stage==16){settingsMenu.tab(8);}else break;}
     if(!smoke&&(IsKeyPressed(KEY_F10)||IsKeyPressed(KEY_ESCAPE))){
-     if(menuOpen)menuOpen=false;else if(searching)searching=false;else openSettings();
+     if(menuOpen){menuOpen=false;TraceLog(LOG_INFO,"Settings closed");}
+     else if(searching)searching=false;else openSettings();
+     // Never continue without EndDrawing: raylib polls input at frame end.
+     BeginDrawing();ClearBackground(Color{8,14,25,255});DrawText(menuOpen?"Opening settings...":"Returning to simulator...",24,24,20,RAYWHITE);EndDrawing();++frames;
      continue;
     }
     if(menuOpen){
      BeginDrawing();auto action=settingsMenu.draw(gaiaAvailable);EndDrawing();++frames;
+     if(inputTest&&frames%30==0)TraceLog(LOG_INFO,"INPUT heartbeat settings");
      if(smoke>0&&frames%smoke==0)TakeScreenshot(TextFormat("native-smoke-%d.png",frames/smoke-1));
-     if(action==MenuAction::apply||action==MenuAction::accept){applySettings(settingsMenu.draft());if(!smoke&&!save())notice="Settings save failed";if(action==MenuAction::accept)menuOpen=false;}
-     if(action==MenuAction::cancel)menuOpen=false;
+     if(action==MenuAction::apply||action==MenuAction::accept){applySettings(settingsMenu.draft());if(!smoke&&!inputTest&&!safeLaunch&&!save())notice="Settings save failed";if(action==MenuAction::accept){menuOpen=false;TraceLog(LOG_INFO,"Settings closed");}}
+     if(action==MenuAction::cancel){menuOpen=false;TraceLog(LOG_INFO,"Settings closed");}
      if(action==MenuAction::quit)break;
+     if(inputTest&&frames>3600)break;
      continue;
     }
-    if(!smoke&&IsKeyPressed(KEY_F5))notice=save()?"Settings saved":"Settings save failed";
-    if(!smoke&&IsKeyPressed(KEY_F9))notice=restore()?"Settings restored":"No valid saved settings";
+    if(!smoke&&!inputTest&&!safeLaunch&&IsKeyPressed(KEY_F5))notice=save()?"Settings saved":"Settings save failed";
+    if(!smoke&&!inputTest&&!safeLaunch&&IsKeyPressed(KEY_F9))notice=restore()?"Settings restored":"No valid saved settings";
     if(!smoke){int next=adaptive.update(dt,quality,autoQuality);if(next!=quality){quality=next;applyQuality();}}
     if(IsKeyPressed(KEY_ESCAPE)){if(searching)searching=false;else break;}
     if(IsKeyPressed(KEY_F11)){ToggleFullscreen();prefs.fullscreen=IsWindowFullscreen();}
@@ -185,8 +200,14 @@ int main(int argc,char** argv){
     else if(deep)deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars);
     else if(terrain){
      auto renderEffects=effects;renderEffects.exposure=prefs.exposure;renderEffects.bloom=prefs.bloom;renderEffects.materialDetail=prefs.materialDetail;
-     const bool hdr=prefs.hdr&&planetHdr.begin(GetScreenWidth(),GetScreenHeight());
-     renderEffects.hdr=hdr;renderer.terrain(surface,patchBudget,renderEffects);
+     renderEffects.compatibility=prefs.compatibility;
+     const bool hdr=!prefs.compatibility&&prefs.hdr&&planetHdr.begin(std::min(GetScreenWidth(),1280),std::min(GetScreenHeight(),800));
+     renderEffects.hdr=hdr;
+     try{renderer.terrain(surface,prefs.compatibility?std::min<std::size_t>(patchBudget,48):patchBudget,renderEffects);}
+     catch(const std::exception& e){
+      TraceLog(LOG_WARNING,"Planet render exception: %s",e.what());
+      prefs.compatibility=true;prefs.hdr=false;leaveTerrain();notice="Planet render failed. Press 5 to retry in safe mode.";
+     }
      if(hdr)planetHdr.end(prefs.exposure,prefs.bloom);
     }
     else{
@@ -194,7 +215,7 @@ int main(int argc,char** argv){
      if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset));
     }
     if(hud){
-     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});DrawText("UNIVERSAL ATLAS NATIVE 0.9.2",24,24,20,RAYWHITE);
+     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});DrawText("UNIVERSAL ATLAS NATIVE 0.9.3",24,24,20,RAYWHITE);
      DrawText(black?"Schwarzschild black hole":deep?deepName(deepKind):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
      DrawText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);DrawText("5 Terrain  6 Deep  7 Black hole  / Search",24,99,15,LIGHTGRAY);
      DrawText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);DrawText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);
@@ -244,17 +265,18 @@ int main(int argc,char** argv){
        if(i<4)preset(i+1);else if(i==4)enterTerrain();else if(i==5)enterDeep();else if(i==6)enterBlack();
        else if(i==7)openSettings();
        else if(i==8)autoQuality=!autoQuality;
-       else if(i==9&&!smoke)notice=save()?"Settings saved":"Settings save failed";
-       else if(i==10&&!smoke)notice=restore()?"Settings restored":"No valid saved settings";
+       else if(i==9&&!smoke&&!inputTest&&!safeLaunch)notice=save()?"Settings saved":"Settings save failed";
+       else if(i==10&&!smoke&&!inputTest&&!safeLaunch)notice=restore()?"Settings restored":"No valid saved settings";
        else if(i==11){if(terrain)leaveTerrain();deep=black=false;renderer.clearHits();}
       }
      }
     }
     EndDrawing();++frames;
+    if(inputTest&&frames%30==0)TraceLog(LOG_INFO,"INPUT heartbeat %s",terrain?"planet":"atlas");
     if(smoke>0&&frames%smoke==0){const int stages[]={1,2,3,0,4,5,6,7,8,9,10,11,12};TakeScreenshot(TextFormat("native-smoke-%d.png",stages[frames/smoke-1]));}
    }
    if(!smoke&&!save())std::cerr<<"Could not save settings\n";
   }
   CloseWindow();return 0;
- }catch(const std::exception& e){std::cerr<<"Universal Atlas: "<<e.what()<<"\n";return 1;}
+ }catch(const std::exception& e){TraceLog(LOG_ERROR,"Universal Atlas: %s",e.what());return 1;}
 }

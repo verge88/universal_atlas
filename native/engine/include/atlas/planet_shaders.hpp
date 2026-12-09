@@ -4,16 +4,18 @@
 #include "raylib.h"
 namespace ua {
 class PlanetShaders {
- Shader sky_{},ground_{};
+ Shader sky_{},ground_{},safeGround_{};
+ bool safe_=true,advancedFailed_=false;
  public:
  ~PlanetShaders();
  PlanetShaders()=default;
  PlanetShaders(const PlanetShaders&)=delete;
  PlanetShaders& operator=(const PlanetShaders&)=delete;
- void init();
+ void init(bool compatibility);
  void update(const SurfaceCamera& camera,const PlanetEffects& effects);
  void sky();
- Shader ground()const{return ground_;}
+ Shader ground()const{return safe_?safeGround_:ground_;}
+ bool compatibility()const{return safe_;}
  void patch(Vec origin,Vec observer,double radius);
 };
 }
