@@ -14,11 +14,15 @@ wait_for(){
 }
 wait_for 'INPUT heartbeat atlas' 1
 win=$(xdotool search --name 'Universal Atlas Native' | head -n1)
-xdotool windowfocus "$win"
+xdotool windowfocus --sync "$win"
+sleep 1
 step(){
  local key="$1" expected="$2" start
  start=$(( $(wc -l < native-input.log)+1 ))
- xdotool key --clearmodifiers "$key"
+ echo "Sending $key, expecting $expected"
+ xdotool keydown "$key"
+ sleep .35
+ xdotool keyup "$key"
  wait_for "INPUT heartbeat $expected" "$start"
 }
 step F10 settings

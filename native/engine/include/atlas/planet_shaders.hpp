@@ -6,6 +6,9 @@ namespace ua {
 class PlanetShaders {
  Shader sky_{},ground_{},safeGround_{};
  bool safe_=true,advancedFailed_=false;
+ Texture2D surfaceMap_{};
+ int loadedProfile_=-1;
+ void loadSurface(int profile);
  public:
  ~PlanetShaders();
  PlanetShaders()=default;
@@ -16,6 +19,7 @@ class PlanetShaders {
  void sky();
  Shader ground()const{return safe_?safeGround_:ground_;}
  bool compatibility()const{return safe_;}
+ Texture2D surfaceMap()const{return surfaceMap_;}
  void patch(Vec origin,Vec observer,double radius);
 };
 }

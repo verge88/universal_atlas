@@ -31,7 +31,7 @@ void main(){
 }
 )GLSL";
 constexpr const char* names[]={"sun","mercury","venus_atmosphere","earth_daymap","mars","jupiter","saturn","uranus","neptune"};
-constexpr double periods[]={25.38,58.646,-243.025,.99726968,1.025957,.41354,.444,-.718,.671};
+
 void vec(Shader s,const char* name,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};SetShaderValue(s,GetShaderLocation(s,name),a,SHADER_UNIFORM_VEC3);}
 void scalar(Shader s,const char* name,double x){float v=float(x);SetShaderValue(s,GetShaderLocation(s,name),&v,SHADER_UNIFORM_FLOAT);}
 }
@@ -54,7 +54,7 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  vec(shader_,"center",c/radius);vec(shader_,"axisRight",axis(r));vec(shader_,"axisUp",axis(u));vec(shader_,"axisForward",axis(f));vec(shader_,"sun",axis(position*-1));
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};
  SetShaderValue(shader_,GetShaderLocation(shader_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
- scalar(shader_,"spin",std::remainder((jd-2451545.)/periods[id],1.));scalar(shader_,"emissive",id==0?1:0);
+ scalar(shader_,"spin",bodySpin(id,jd));scalar(shader_,"emissive",id==0?1:0);
  BeginShaderMode(shader_);
  DrawTexturePro(t,{0,0,float(t.width),float(t.height)},{float(bounds->x0),float(bounds->y0),float(bounds->x1-bounds->x0),float(bounds->y1-bounds->y0)},{0,0},0,WHITE);
  EndShaderMode();return true;

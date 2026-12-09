@@ -7,6 +7,9 @@ namespace {
 constexpr const char* common=R"GLSL(
 uniform vec3 observer,sun,betaR;
 uniform float betaM,scaleR,scaleM,outerRadius,cloudOn,cloudClock,exposure,linearOutput,materialDetail,planetProfile;
+uniform sampler2D texture0;
+uniform float mapOn;
+vec2 mapUV(vec3 p){p=normalize(p);return vec2(fract(.5-atan(p.z,p.x)/6.283185307),.5-asin(clamp(p.y,-1.,1.))/3.141592654);}
 
 const float PI=3.14159265359;
 vec2 hit(vec3 o,vec3 d,float r){
@@ -148,7 +151,7 @@ void main(){
  float latitude=abs(radial.y),climate=noise3(radial*19.);
  vec3 base=pow(albedo.rgb,vec3(2.2));
  float rough=.82;vec3 f0=vec3(.04);
- bool water=albedo.a<.5;
+ bool water=mapOn<.5&&albedo.a<.5;
  if(water){
   base=vec3(.003,.018,.028);rough=.13;f0=vec3(.0204);
   vec3 p=worldPos*1800.;
@@ -165,6 +168,7 @@ void main(){
   }else if(planetProfile>3.5)base=mix(vec3(.17,.045,.018),vec3(.36,.14,.057),climate);
   else if(planetProfile>1.5)base=mix(vec3(.12,.077,.032),vec3(.32,.23,.12),climate);
   else base=rock;
+  if(mapOn>.5)base=pow(texture(texture0,mapUV(radial)).rgb,vec3(2.2));
   if(materialDetail>.5){
    // Continuous meter-scale 3D pattern; suppress frequencies below the pixel footprint.
    float footprint=max(length(dFdx(detailPos)),length(dFdy(detailPos)));
@@ -195,18 +199,23 @@ constexpr const char* safeVS=R"GLSL(#version 330 core
 in vec3 vertexPosition,vertexNormal;
 in vec4 vertexColor;
 uniform mat4 mvp;
-out vec3 normal;
+uniform vec3 patchOrigin;
+uniform float invRadius;
+out vec3 normal,worldPos;
 out vec4 albedo;
-void main(){normal=vertexNormal;albedo=vertexColor;gl_Position=mvp*vec4(vertexPosition,1.);}
+void main(){normal=vertexNormal;worldPos=patchOrigin+vertexPosition*invRadius;albedo=vertexColor;gl_Position=mvp*vec4(vertexPosition,1.);}
 )GLSL";
 constexpr const char* safeFS=R"GLSL(#version 330 core
-in vec3 normal;
+in vec3 normal,worldPos;
 in vec4 albedo;
 uniform vec3 sun;
+uniform sampler2D texture0;
+uniform float mapOn;
 out vec4 finalColor;
 void main(){
  float light=.16+.84*max(0.,dot(normalize(normal),sun));
  vec3 base=albedo.a<.5?vec3(.07,.22,.38):albedo.rgb;
+ if(mapOn>.5){vec3 p=normalize(worldPos);vec2 uv=vec2(fract(.5-atan(p.z,p.x)/6.283185307),.5-asin(clamp(p.y,-1.,1.))/3.141592654);base=texture(texture0,uv).rgb;}
  finalColor=vec4(base*light,1.);
 }
 )GLSL";
@@ -219,7 +228,7 @@ Shader compile(const char* vs,const char* body){
  return s;
 }
 }
-PlanetShaders::~PlanetShaders(){if(sky_.id)UnloadShader(sky_);if(ground_.id)UnloadShader(ground_);if(safeGround_.id&&safeGround_.id!=rlGetShaderIdDefault())UnloadShader(safeGround_);}
+PlanetShaders::~PlanetShaders(){if(surfaceMap_.id)UnloadTexture(surfaceMap_);if(sky_.id)UnloadShader(sky_);if(ground_.id)UnloadShader(ground_);if(safeGround_.id&&safeGround_.id!=rlGetShaderIdDefault())UnloadShader(safeGround_);}
 void PlanetShaders::init(bool compatibility){
  safe_=compatibility||advancedFailed_;
  if(!safe_){
@@ -234,10 +243,24 @@ void PlanetShaders::init(bool compatibility){
   }
  }
 }
+void PlanetShaders::loadSurface(int profile){
+ if(loadedProfile_==profile)return;
+ if(surfaceMap_.id)UnloadTexture(surfaceMap_);
+ surfaceMap_={};loadedProfile_=profile;
+ constexpr const char* names[]={"","mercury","venus_surface","earth_daymap","mars"};
+ if(profile<=0||profile>4)return;
+ auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/(std::string(names[profile])+".jpg");
+ std::error_code ec;
+ if(std::filesystem::exists(path,ec)){surfaceMap_=LoadTexture(path.string().c_str());if(surfaceMap_.id){GenTextureMipmaps(&surfaceMap_);SetTextureFilter(surfaceMap_,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(surfaceMap_,TEXTURE_WRAP_CLAMP);TraceLog(LOG_INFO,"Terrain map loaded: %s",names[profile]);}}
+ if(!surfaceMap_.id)TraceLog(LOG_WARNING,"Terrain map unavailable: %s",names[profile]);
+}
 void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
- init(e.compatibility);if(safe_){if(safeGround_.id!=rlGetShaderIdDefault())setVec(safeGround_,"sun",sunDirection(e.sunAngle));return;}auto p=atmospherePreset(e.profile);
+ init(e.compatibility);loadSurface(e.profile);
+ Vec light=e.actualSun.length()>0?e.actualSun.unit():sunDirection(e.sunAngle);
+ if(safe_){if(safeGround_.id!=rlGetShaderIdDefault()){setVec(safeGround_,"sun",light);setFloat(safeGround_,"mapOn",surfaceMap_.id?1:0);}return;}
+ auto p=atmospherePreset(e.profile);setFloat(ground_,"mapOn",surfaceMap_.id?1:0);
  for(auto s:{sky_,ground_}){
-  setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",sunDirection(e.sunAngle));setVec(s,"betaR",e.atmosphere?p.rayleigh:Vec{});
+  setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"betaR",e.atmosphere?p.rayleigh:Vec{});
   setFloat(s,"betaM",e.atmosphere?p.mie:0);setFloat(s,"scaleR",p.scaleR);setFloat(s,"scaleM",p.scaleM);setFloat(s,"outerRadius",1+p.height);
   setFloat(s,"cloudOn",e.clouds&&p.clouds?1:0);setFloat(s,"cloudClock",e.clock);
   setFloat(s,"exposure",e.exposure);setFloat(s,"linearOutput",e.hdr?1:0);setFloat(s,"materialDetail",e.materialDetail?1:0);setFloat(s,"planetProfile",e.profile);
@@ -247,7 +270,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
 }
 void PlanetShaders::sky(){if(safe_)return;BeginShaderMode(sky_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();}
 void PlanetShaders::patch(Vec origin,Vec observer,double radius){
- if(safe_)return;
+ if(safe_){if(safeGround_.id!=rlGetShaderIdDefault()){setVec(safeGround_,"patchOrigin",origin/radius);setFloat(safeGround_,"invRadius",1/radius);}return;}
  setVec(ground_,"patchOrigin",origin/radius);setVec(ground_,"patchRelative",(origin-observer)/radius);
  // Meter-space material coordinates; derivative filter suppresses subpixel detail.
  setVec(ground_,"detailOrigin",origin);

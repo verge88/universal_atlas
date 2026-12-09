@@ -7,7 +7,7 @@
 #include <type_traits>
 namespace ua {
 TerrainGpu::~TerrainGpu(){try{worker_.drain();}catch(...){}reset();}
-void TerrainGpu::reset(){worker_.drain();activeTiles_.clear();for(auto& [id,p]:cache_)UnloadMesh(p.mesh);cache_.clear();if(ready_){material_.shader.id=rlGetShaderIdDefault();material_.shader.locs=rlGetShaderLocsDefault();UnloadMaterial(material_);}ready_=false;active_=0;}
+void TerrainGpu::reset(){worker_.drain();activeTiles_.clear();for(auto& [id,p]:cache_)UnloadMesh(p.mesh);cache_.clear();if(ready_){material_.maps[MATERIAL_MAP_ALBEDO].texture.id=rlGetTextureIdDefault();material_.shader.id=rlGetShaderIdDefault();material_.shader.locs=rlGetShaderLocsDefault();UnloadMaterial(material_);}ready_=false;active_=0;}
 void TerrainGpu::upload(std::uint64_t id,const SurfaceMesh& data){
  Mesh mesh{};mesh.vertexCount=int(data.positions.size()/3);mesh.triangleCount=int(data.indices.size()/3);
  auto copy=[](const auto& a){using T=typename std::decay_t<decltype(a)>::value_type;auto* p=static_cast<T*>(MemAlloc(a.size()*sizeof(T)));std::memcpy(p,a.data(),a.size()*sizeof(T));return p;};
@@ -39,7 +39,10 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  auto f=cam.forward(),up=cam.viewUp();
  Camera3D c{};c.position={0,0,0};c.target={float(f.x),float(f.y),float(f.z)};c.up={float(up.x),float(up.y),float(up.z)};c.fovy=60;c.projection=CAMERA_PERSPECTIVE;
  const double nearPlane=std::max(.05,alt*scale*.0005),farPlane=(cam.position.length()+radius_*1.01)*scale;
- shaders_.update(cam,effects);material_.shader=shaders_.ground();shaders_.sky();
+ shaders_.update(cam,effects);material_.shader=shaders_.ground();
+ auto map=shaders_.surfaceMap();if(map.id&&material_.shader.id!=rlGetShaderIdDefault())material_.maps[MATERIAL_MAP_ALBEDO].texture=map;
+ else material_.maps[MATERIAL_MAP_ALBEDO].texture={rlGetTextureIdDefault(),1,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+ shaders_.sky();
  rlSetClipPlanes(nearPlane,farPlane);
  BeginMode3D(c);
  for(const auto& t:activeTiles_){const auto& p=cache_.at(t.id);Vec d=(p.origin-cam.position)*scale;

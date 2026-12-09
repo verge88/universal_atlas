@@ -41,33 +41,59 @@ int main(int argc,char** argv){
  bool check=false,safeLaunch=false,inputTest=false;int smoke=0;
  try{
   for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--check-data] [--safe-mode] [--smoke frames]");}
-  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.9.4 startup");}
+  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.9.5 startup");}
   auto objects=loadCatalog(catalogPath);
   std::string dataStatus="Catalog provenance: local/unknown";std::ifstream provenance(catalogPath.parent_path()/"catalog-status.txt");if(provenance)std::getline(provenance,dataStatus);
   std::cout<<"Native catalog: "<<objects.size()<<" records\n";
   if(check)return 0;
   const SpatialIndex spatial(objects);const bool gaiaAvailable=std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest?720:1280,smoke>0||inputTest?480:800,"Universal Atlas Native 0.9.4");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest?720:1280,smoke>0||inputTest?480:800,"Universal Atlas Native 0.9.5");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   {
    Renderer renderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
    int selected=-1,filter=0,frames=0;std::size_t budget=32768;std::string search,notice;
    const int offset=int(objects.size());
    double jd=std::clamp(2440587.5+std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()/86400,minJD,maxJD),rate=0;
-   PlanetEffects effects;SurfaceCamera surface;surface.reset(6371000,42);std::size_t patchBudget=96;ua::Camera savedCamera;int savedSelected=-1;std::string surfaceName="Synthetic world";
+   PlanetEffects effects;SurfaceCamera surface;surface.reset(6371000,42);std::size_t patchBudget=96;ua::Camera savedCamera;int savedSelected=-1;std::string surfaceName="Synthetic world";int linkedBody=0;bool autoLinked=false;
    int quality=1;bool autoQuality=false;QualityController adaptive;Preferences prefs;SettingsMenu settingsMenu;bool menuOpen=false;
-   auto go=[&](Vec p,double d,bool instant){terrain=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
+   auto go=[&](Vec p,double d,bool instant){terrain=false;linkedBody=0;autoLinked=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
    auto preset=[&](int p,bool instant=false){selected=-1;filter=0;go({},presetDistance(p),instant);};
    auto target=[&]{if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=i==0?Vec{}:eclipticToWorld(planetPosition(planets.at(std::size_t(i-1)),jd));go(p,bodyFocusDistance(i==0?695700:planets[std::size_t(i-1)].radiusKm),false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},bodyFocusDistance(695700),false);return;}go(o.position,o.kind==Kind::galaxy?1e6:2.,false);}};
-   auto enterTerrain=[&]{
+   auto bodyCenter=[&](int id){return eclipticToWorld(planetPosition(planets.at(std::size_t(id-1)),jd));};
+   auto enterTerrain=[&](int automaticId=0){
     if(terrain)return;
     deep=false;black=false;
-    savedCamera=cam;savedSelected=selected;surfaceName="Synthetic world";double radius=6371000;unsigned seed=42;effects=PlanetEffects{};
-    if(selected>offset&&selected<=offset+4){int i=selected-offset-1;radius=planets[std::size_t(i)].radiusKm*1000;seed=unsigned(i+100);effects.profile=i+1;surfaceName=std::string(planets[std::size_t(i)].name)+" (synthetic terrain)";}
-    TraceLog(LOG_INFO,"Planet entry: compatibility=%d",int(prefs.compatibility));terrain=true;flight.cancel();renderer.clearHits();surface.reset(radius,seed);effects.atmosphere=prefs.atmosphere;effects.clouds=prefs.clouds;surface.ocean=prefs.ocean&&atmospherePreset(effects.profile).ocean;surface.clampGround();notice.clear();
+    savedCamera=cam;savedSelected=selected;linkedBody=0;autoLinked=automaticId>0;if(automaticId>0)selected=offset+automaticId;surfaceName="Synthetic world";double radius=6371000;unsigned seed=42;effects=PlanetEffects{};
+    if(selected>offset&&selected<=offset+4){int i=selected-offset-1;radius=planets[std::size_t(i)].radiusKm*1000;seed=unsigned(i+100);effects.profile=i+1;linkedBody=i+1;surfaceName=std::string(planets[std::size_t(i)].name)+" / mapped color, synthetic relief";}
+    TraceLog(LOG_INFO,"Planet entry: compatibility=%d",int(prefs.compatibility));terrain=true;flight.cancel();renderer.clearHits();surface.reset(radius,seed);effects.atmosphere=prefs.atmosphere;effects.clouds=prefs.clouds;surface.ocean=linkedBody==0&&prefs.ocean&&atmospherePreset(effects.profile).ocean;
+    if(linkedBody>0){
+     Vec rel=cam.position-bodyCenter(linkedBody);
+     // Keep the entry position and view when already near the real globe.
+     if(automaticId>0||rel.length()*metresPerPc<radius*4){
+      surface.position=worldToBody(rel,linkedBody,jd)*metresPerPc;
+      if(surface.position.length()<radius*.5)surface.position=Vec{1,0,0}*radius;
+      Vec f=worldToBody(cam.forward(),linkedBody,jd).unit(),n=surface.north(),e=n.cross(surface.radial()).unit();
+      surface.pitch=std::clamp(std::asin(std::clamp(f.dot(surface.radial()),-1.,1.)),-pi/2+.003,pi/2-.003);
+      surface.yaw=std::atan2(f.dot(e),f.dot(n));
+     }
+     effects.actualSun=worldToBody(bodyCenter(linkedBody)*-1,linkedBody,jd).unit();
+    }
+    surface.clampGround();notice.clear();
    };
-   auto leaveTerrain=[&]{if(terrain){terrain=false;cam=savedCamera;selected=savedSelected;renderer.clearHits();notice.clear();}};
+   auto globalSurfaceCamera=[&](bool outside){
+    ua::Camera c=savedCamera;if(linkedBody<=0)return c;
+    Vec p=surface.position;
+    if(outside&&p.length()<surface.radiusM*terrainExitRatio)p=surface.radial()*(surface.radiusM*terrainExitRatio);
+    c.position=bodyCenter(linkedBody)+bodyToWorld(p/metresPerPc,linkedBody,jd);
+    Vec direction=bodyToWorld(surface.forward(),linkedBody,jd).unit();
+    c.lookAt(c.position+direction*(surface.radiusM/metresPerPc));
+    c.speed=std::max(1e-10,surface.radiusM/metresPerPc*.1);return c;
+   };
+   auto leaveTerrain=[&]{if(terrain){
+    cam=autoLinked?globalSurfaceCamera(true):savedCamera;selected=autoLinked?offset+linkedBody:savedSelected;
+    terrain=false;linkedBody=0;autoLinked=false;renderer.clearHits();notice.clear();
+   }};
    auto enterDeep=[&]{
     if(deep)return;
     if(terrain)leaveTerrain();
@@ -83,13 +109,13 @@ int main(int argc,char** argv){
    preset(2,true);
    const auto configPath=settingsPath();
    auto applyQuality=[&]{budget=quality==0?8192:quality==1?32768:65536;patchBudget=quality==0?48:quality==1?96:180;raySteps=quality==0?24:quality==1?48:80;blackView.quality=quality;modelCount=budget;};
-   auto capture=[&]{Settings s;s.camera=terrain?savedCamera:cam;s.jd=jd;s.quality=quality;s.automatic=autoQuality;s.gaia=gaia;s.physical=physical;s.hud=hud;s.prefs=prefs;s.prefs.fullscreen=IsWindowFullscreen();return s;};
+   auto capture=[&]{Settings s;s.camera=terrain?(autoLinked?globalSurfaceCamera(false):savedCamera):cam;s.jd=jd;s.quality=quality;s.automatic=autoQuality;s.gaia=gaia;s.physical=physical;s.hud=hud;s.prefs=prefs;s.prefs.fullscreen=IsWindowFullscreen();return s;};
    auto save=[&]{return saveSettings(configPath,capture());};
    auto applySettings=[&](const Settings& s){
     bool resize=prefs.windowSize!=s.prefs.windowSize;
     prefs=s.prefs;quality=s.quality;autoQuality=s.automatic;gaia=s.gaia&&gaiaAvailable;physical=s.physical;hud=s.hud;applyQuality();
     effects.atmosphere=prefs.atmosphere;effects.clouds=prefs.clouds;
-    surface.ocean=prefs.ocean&&atmospherePreset(effects.profile).ocean;surface.clampGround();
+    surface.ocean=linkedBody==0&&prefs.ocean&&atmospherePreset(effects.profile).ocean;surface.clampGround();
     deepDust=prefs.dust;deepStars=prefs.modelStars;blackView.lensing=prefs.lensing;blackView.disk=prefs.disk;blackView.shift=prefs.shift;blackView.motion=prefs.diskMotion;
     if(prefs.vsync)SetWindowState(FLAG_VSYNC_HINT);else ClearWindowState(FLAG_VSYNC_HINT);
     SetTargetFPS(prefs.fps);
@@ -98,13 +124,13 @@ int main(int argc,char** argv){
     if(prefs.fullscreen&&!IsWindowFullscreen())ToggleFullscreen();
     renderer.clearHits();
    };
-   auto restore=[&]{auto s=loadSettings(configPath);if(!s)return false;terrain=deep=black=false;flight.cancel();selected=-1;filter=0;cam=s->camera;jd=s->jd;applySettings(*s);return true;};
+   auto restore=[&]{auto s=loadSettings(configPath);if(!s)return false;terrain=deep=black=false;linkedBody=0;autoLinked=false;flight.cancel();selected=-1;filter=0;cam=s->camera;jd=s->jd;applySettings(*s);return true;};
    auto openSettings=[&]{settingsMenu.open(capture());menuOpen=true;searching=false;notice.clear();TraceLog(LOG_INFO,"Settings opened");};
    if(!smoke&&!inputTest&&!safeLaunch)restore();
    if(safeLaunch){prefs.compatibility=true;prefs.hdr=false;quality=0;applyQuality();}
    while(!WindowShouldClose()){
-    float dt=GetFrameTime();int w=GetScreenWidth(),h=GetScreenHeight();
-    if(smoke>0&&frames>0&&frames%smoke==0){int stage=frames/smoke;if(stage==1)preset(3,true);else if(stage==2)preset(4,true);else if(stage==3)preset(1,true);else if(stage==4){prefs.compatibility=false;enterTerrain();}else if(stage==5){surface.position=surface.radial()*(surface.radiusM*(1+(surface.ocean?std::max(0.,terrainHeight(surface.radial(),surface.seed)):terrainHeight(surface.radial(),surface.seed)))+2);surface.pitch=-.18;}else if(stage==6){enterDeep();deepKind=DeepKind::spiral;}else if(stage==7){deepKind=DeepKind::elliptical;}else if(stage==8){deepKind=DeepKind::irregular;}else if(stage==9){deepKind=DeepKind::cluster;}else if(stage==10){deepKind=DeepKind::nebula;deepCamera.position={0,0,.4};deepCamera.lookAt({0,0,0});}else if(stage==11){enterBlack();blackView.quality=0;blackView.motion=false;}else if(stage==12){blackView.lensing=false;}else if(stage==13){openSettings();}else if(stage==14){settingsMenu.tab(2);}else if(stage==15){settingsMenu.tab(6);}else if(stage==16){settingsMenu.tab(8);}else if(stage==17){menuOpen=false;black=false;deep=false;terrain=false;selected=offset+3;go(eclipticToWorld(planetPosition(planets[2],jd)),bodyFocusDistance(planets[2].radiusKm),true);}else if(stage==18){selected=offset+4;go(eclipticToWorld(planetPosition(planets[3],jd)),bodyFocusDistance(planets[3].radiusKm),true);}else break;}
+    float dt=GetFrameTime();int w=GetScreenWidth(),h=GetScreenHeight();Vec previousPosition=cam.position;bool beganTerrain=terrain;
+    if(smoke>0&&frames>0&&frames%smoke==0){int stage=frames/smoke;if(stage==1)preset(3,true);else if(stage==2)preset(4,true);else if(stage==3)preset(1,true);else if(stage==4){prefs.compatibility=false;enterTerrain();}else if(stage==5){surface.position=surface.radial()*(surface.radiusM*(1+(surface.ocean?std::max(0.,terrainHeight(surface.radial(),surface.seed)):terrainHeight(surface.radial(),surface.seed)))+2);surface.pitch=-.18;}else if(stage==6){enterDeep();deepKind=DeepKind::spiral;}else if(stage==7){deepKind=DeepKind::elliptical;}else if(stage==8){deepKind=DeepKind::irregular;}else if(stage==9){deepKind=DeepKind::cluster;}else if(stage==10){deepKind=DeepKind::nebula;deepCamera.position={0,0,.4};deepCamera.lookAt({0,0,0});}else if(stage==11){enterBlack();blackView.quality=0;blackView.motion=false;}else if(stage==12){blackView.lensing=false;}else if(stage==13){openSettings();}else if(stage==14){settingsMenu.tab(2);}else if(stage==15){settingsMenu.tab(6);}else if(stage==16){settingsMenu.tab(8);}else if(stage==17){menuOpen=false;black=false;deep=false;terrain=false;selected=offset+3;go(eclipticToWorld(planetPosition(planets[2],jd)),bodyFocusDistance(planets[2].radiusKm),true);}else if(stage==18){selected=offset+4;go(eclipticToWorld(planetPosition(planets[3],jd)),bodyFocusDistance(planets[3].radiusKm),true);}else if(stage==19){Vec center=bodyCenter(4);cam.position=center+Vec{.7,.4,.6}.unit()*(planets[3].radiusKm*1000/metresPerPc*terrainEnterRatio);cam.lookAt(center);prefs.compatibility=true;enterTerrain(4);}else if(stage==20){leaveTerrain();}else break;}
     if(!smoke&&(IsKeyPressed(KEY_F10)||IsKeyPressed(KEY_ESCAPE))){
      if(menuOpen){menuOpen=false;TraceLog(LOG_INFO,"Settings closed");}
      else if(searching)searching=false;else openSettings();
@@ -179,10 +205,10 @@ int main(int argc,char** argv){
       if(IsKeyPressed(KEY_P))surface.descending=!surface.descending;
       if(IsKeyPressed(KEY_T))prefs.atmosphere=effects.atmosphere=!effects.atmosphere;
       if(IsKeyPressed(KEY_C))prefs.clouds=effects.clouds=!effects.clouds;
-      if(IsKeyPressed(KEY_V)&&atmospherePreset(effects.profile).ocean){prefs.ocean=surface.ocean=!surface.ocean;surface.clampGround();}
+      if(IsKeyPressed(KEY_V)&&linkedBody==0&&atmospherePreset(effects.profile).ocean){prefs.ocean=surface.ocean=!surface.ocean;surface.clampGround();}
       effects.sunAngle=std::remainder(effects.sunAngle+(int(IsKeyDown(KEY_K))-int(IsKeyDown(KEY_J)))*dt*.6,2*pi);
       effects.clock=std::fmod(effects.clock+dt*.015,4096.);
-      if(IsKeyPressed(KEY_O))surface.reset(surface.radiusM,surface.seed);
+      if(IsKeyPressed(KEY_O)){surface.reset(surface.radiusM,surface.seed);if(autoLinked)leaveTerrain();}
       surface.move(int(IsKeyDown(KEY_W))-int(IsKeyDown(KEY_S)),int(IsKeyDown(KEY_D))-int(IsKeyDown(KEY_A)),int(IsKeyDown(KEY_E))-int(IsKeyDown(KEY_Q)),dt*prefs.movement,IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));surface.update(dt);
      }
      else{
@@ -190,11 +216,27 @@ int main(int argc,char** argv){
       if(f||r||u||wheel||IsMouseButtonDown(MOUSE_BUTTON_RIGHT))flight.cancel();
       if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))cam.turn(delta.x,delta.y);
       cam.speed=std::clamp(cam.speed*std::exp(wheel*.25),1e-10,1e11);
+      if(solarDetail(cam.position))for(int id=1;id<=4;++id){
+       double rad=planets[std::size_t(id-1)].radiusKm*1000/metresPerPc,dist=(cam.position-bodyCenter(id)).length();
+       if(dist<20*rad)cam.speed=std::min(cam.speed,std::max(1e-10,(dist-rad)*.8));
+      }
       cam.move(f,r,u,dt*prefs.movement,IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));
       if(IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){auto p=GetMousePosition();if((!hud||p.x>370||p.y>320)&&(!hud||p.x<w-160||p.y>42+12*29)){auto hit=renderer.pick(p.x,p.y);if(hit)selected=int(*hit);}}
      }
     }
     jd=std::clamp(jd+rate*dt,minJD,maxJD);if(!terrain&&!deep&&!black)flight.advance(cam,dt);
+    if(!smoke&&!beganTerrain&&!terrain&&!deep&&!black&&!searching&&!flight.active&&solarDetail(cam.position)){
+     int nearest=0;double best=2.;
+     for(int id=1;id<=4;++id){
+      Vec center=bodyCenter(id);double rad=planets[std::size_t(id-1)].radiusKm*1000/metresPerPc;
+      if(auto fraction=approachFraction(previousPosition-center,cam.position-center,rad*terrainEnterRatio);fraction&&*fraction<best){best=*fraction;nearest=id;}
+     }
+     if(nearest){cam.position=previousPosition+(cam.position-previousPosition)*best;enterTerrain(nearest);}
+    }
+    if(terrain&&linkedBody>0){
+     effects.actualSun=spinVector(worldToBody(bodyCenter(linkedBody)*-1,linkedBody,jd).unit(),(effects.sunAngle-.7)/(2*pi));
+     if(autoLinked&&surface.position.length()>=surface.radiusM*terrainExitRatio)leaveTerrain();
+    }
     const bool solar=!terrain&&!deep&&!black&&solarDetail(cam.position)&&(filter==0||filter==1);
     BeginDrawing();ClearBackground(Color{3,6,14,255});
     if(black)blackRenderer.draw(blackView);
@@ -216,7 +258,7 @@ int main(int argc,char** argv){
      if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset));
     }
     if(hud){
-     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});DrawText("UNIVERSAL ATLAS NATIVE 0.9.4",24,24,20,RAYWHITE);
+     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});DrawText("UNIVERSAL ATLAS NATIVE 0.9.5",24,24,20,RAYWHITE);
      DrawText(black?"Schwarzschild black hole":deep?deepName(deepKind):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
      DrawText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);DrawText("5 Terrain  6 Deep  7 Black hole  / Search",24,99,15,LIGHTGRAY);
      DrawText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);DrawText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);
@@ -240,7 +282,7 @@ int main(int argc,char** argv){
       DrawText(TextFormat("LOD %zu patches | %zu cached",renderer.terrainTiles(),renderer.terrainCache()),24,204,13,LIGHTGRAY);
       DrawText("P descend | O orbit | B return | N seed",24,225,13,LIGHTGRAY);
       DrawText("WASD tangent | Q/E down/up | L detail",24,246,13,LIGHTGRAY);
-      DrawText(prefs.compatibility?"Compatibility mode | F10 Photographic":"T air | C clouds | V ocean | J/K Sun",24,267,13,SKYBLUE);
+      DrawText(autoLinked?"Ascend to return to atlas automatically":prefs.compatibility?"Compatibility mode | F10 Photographic":"T air | C clouds | V ocean | J/K Sun",24,267,13,SKYBLUE);
      }
      else{
       std::string sunDist=units(cam.position.length()),speed=units(cam.speed);
@@ -274,7 +316,7 @@ int main(int argc,char** argv){
     }
     EndDrawing();++frames;
     if(inputTest&&frames%30==0)TraceLog(LOG_INFO,"INPUT heartbeat %s",terrain?"planet":"atlas");
-    if(smoke>0&&frames%smoke==0){const int stages[]={1,2,3,0,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18};TakeScreenshot(TextFormat("native-smoke-%d.png",stages[frames/smoke-1]));}
+    if(smoke>0&&frames%smoke==0){const int stages[]={1,2,3,0,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20};TakeScreenshot(TextFormat("native-smoke-%d.png",stages[frames/smoke-1]));}
    }
    if(!smoke&&!save())std::cerr<<"Could not save settings\n";
   }
