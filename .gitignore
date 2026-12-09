@@ -3,3 +3,6 @@ site/tiles/
 site/gaia-tiles/
 __pycache__/
 build/
+
+site/galaxies.json
+site/galaxies.tmp

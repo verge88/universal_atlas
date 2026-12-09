@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,10 +29,15 @@ jobs:
       - run: node --input-type=module --check < site/stream.js
       - run: node --input-type=module --check < site/planet.js
       - run: node --input-type=module --check < site/planet-effects.js
+      - run: node --input-type=module --check < site/deep.js
       - run: python -m unittest discover -s tests
       - run: python scripts/catalog.py
       - run: python scripts/tiles.py
       - run: python scripts/export_openspace.py
+      - name: Fetch observed SDSS galaxies
+        continue-on-error: true
+        timeout-minutes: 5
+        run: python scripts/galaxies.py
       - run: python scripts/stamp_build.py
       - uses: actions/upload-artifact@v4
         with:

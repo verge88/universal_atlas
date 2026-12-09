@@ -41,3 +41,6 @@ Download the web artifact (universal-atlas-web-<run>-<attempt>, or universal-atl
 
 ## Planet effects v0.6.0
 The procedural world viewer adds approximate single-scattering atmosphere, clouds, optional rings and interactive star direction/color. See [model and limitations](docs/atmospheres.md). These are synthetic illustrations, not observed atmospheres or ephemeris-driven lighting.
+
+## Deep space v0.7.0
+Open deep.html for a bounded observed SDSS galaxy map (run `python scripts/galaxies.py` to fetch; seed-only fallback is labeled) and separate synthetic galaxy/nebula models. See [model, sources and limitations](docs/deep-space.md).
