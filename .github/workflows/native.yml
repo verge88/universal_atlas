@@ -33,6 +33,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate embedded stellar GLSL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools
+          python native/engine/tests/validate_star_glsl.py
       - run: cmake -S native/engine -B build/core -DUA_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build/core --parallel 2
       - run: ctest --test-dir build/core --output-on-failure
@@ -172,6 +177,8 @@ jobs:
           grep -q 'Path tracing day-side pixel validated' native-smoke.log
           grep -q 'Terrain path BVH:' native-smoke.log
           grep -q 'Terrain path day-side pixel validated' native-smoke.log
+          grep -q 'Stellar photographic GLSL ready' native-smoke.log
+          if grep -q 'Stellar compatibility renderer active' native-smoke.log; then exit 1; fi
           for i in 41 42 43; do grep -q "Stellar optical pixels validated: $i" native-smoke.log; done
           test -f native-smoke-0.png
           test -f native-smoke-1.png
@@ -180,6 +187,15 @@ jobs:
           test -f native-smoke-4.png
           test -f native-smoke-5.png
           for i in 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43; do test -f native-smoke-$i.png; done
+      - name: Stellar compatibility smoke test
+        if: runner.os == 'Linux'
+        working-directory: dist
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -o pipefail
+          timeout 45s xvfb-run -a ./UniversalAtlas --star-fallback-test 2>&1 | tee native-star-fallback.log
+          grep -q 'Stellar compatibility pixels validated' native-star-fallback.log
       - name: Real keyboard regression test
         if: runner.os == 'Linux'
         working-directory: dist
@@ -194,11 +210,12 @@ jobs:
             dist/native-smoke-*.png
             dist/native-smoke.log
             dist/native-input.log
+            dist/native-star-fallback.log
           if-no-files-found: ignore
       - name: Package native app
         shell: bash
         run: |
-          rm -f dist/native-smoke-*.png dist/native-smoke.log dist/native-input.log
+          rm -f dist/native-smoke-*.png dist/native-smoke.log dist/native-input.log dist/native-star-fallback.log
           python -c "import shutil; shutil.make_archive('UniversalAtlasNative-${{ runner.os }}-${{ runner.arch }}','zip','dist')"
       - uses: actions/upload-artifact@v4
         with:

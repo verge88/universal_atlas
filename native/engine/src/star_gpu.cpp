@@ -74,7 +74,7 @@ out vec4 outColor;
 const float PI=3.141592653589793;
 float gauss(float r2,float sigma){return exp(-.5*r2/(sigma*sigma))/(2.*PI*sigma*sigma);}
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
-float noise3(vec3 p){
+float uaStellarValueNoise(vec3 p){
  vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
  mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
@@ -96,7 +96,7 @@ void main(){
    float mu=max(0.,-dot(ray,n));
    // Procedural granulation, filtered when the surface is unresolved.
    float fine=1.-smoothstep(.15,.55,length(dFdx(n*90.))+length(dFdy(n*90.)));
-   float coarse=noise3(n*24.),grain=noise3(n*90.);
+   float coarse=uaStellarValueNoise(n*24.),grain=uaStellarValueNoise(n*90.);
    float detail=.77+.34*coarse+.19*(grain-.5)*fine;
    float limb=.42+.58*mu;
    light=rgb*surfaceBrightness*detail*limb;
@@ -121,7 +121,9 @@ void main(){
 )GLSL";
 }
 void StarGpu::init(){
- if(ready_)return;
+ if(ready_||fallback_)return;
+ if(forceCompatibility_){fallback_=true;TraceLog(LOG_INFO,"Stellar compatibility renderer active (requested)");return;}
+ try{
  shader_=rlLoadShaderCode(vs,fs);
  if(!shader_||shader_==rlGetShaderIdDefault()){shader_=0;throw std::runtime_error("Native star GLSL compilation failed");}
  const char* names[]={"cameraHigh","cameraLow","forwardDir","rightDir","upDir","viewport","focal","haloOn","linearOutput","exposure"};
@@ -136,15 +138,23 @@ void StarGpu::init(){
  auto attr=[](int index,int count,int offset){rlSetVertexAttribute(index,count,RL_FLOAT,false,sizeof(Instance),offset);rlEnableVertexAttribute(index);rlSetVertexAttributeDivisor(index,1);};
  attr(1,3,offsetof(Instance,hi));attr(2,3,offsetof(Instance,lo));attr(3,3,offsetof(Instance,color));attr(4,4,offsetof(Instance,properties));
  rlDisableVertexArray();rlDisableVertexBuffer();ready_=true;
+ TraceLog(LOG_INFO,"Stellar photographic GLSL ready");
+ }catch(const std::exception& e){
+  rlDisableVertexArray();rlDisableVertexBuffer();release();fallback_=true;
+  TraceLog(LOG_WARNING,"Stellar compatibility renderer active: %s",e.what());
+ }
 }
-StarGpu::~StarGpu(){
+StarGpu::~StarGpu(){release();}
+void StarGpu::release() noexcept{
  if(vao_)rlUnloadVertexArray(vao_);
  if(quad_)rlUnloadVertexBuffer(quad_);
  if(instances_)rlUnloadVertexBuffer(instances_);
- if(shader_)rlUnloadShaderProgram(shader_);
+ if(shader_&&shader_!=rlGetShaderIdDefault())rlUnloadShaderProgram(shader_);
+ vao_=quad_=instances_=shader_=0;ready_=false;resident_.clear();
 }
 void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure){
- init();if(ids.size()>capacity)throw std::runtime_error("Star GPU capacity exceeded");
+ if(ids.empty()||w<=0||h<=0)return;
+ init();if(fallback_||ids.size()>capacity){drawFallback(objects,ids,cam,w,h,model,linear,halos,exposure);return;}
  if(ids!=resident_||model!=residentModel_){
   std::vector<Instance> data;data.reserve(ids.size());
   for(auto id:ids){const auto& o=objects.at(id);auto p=splitPosition(o.position);
@@ -179,5 +189,35 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
  float halo=halos?1.f:0.f,lin=linear?1.f:0.f,ev=float(exposure);
  rlSetUniform(uniforms_[7],&halo,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[8],&lin,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[9],&ev,RL_SHADER_UNIFORM_FLOAT,1);
  rlEnableVertexArray(vao_);rlDrawVertexArrayInstanced(0,6,int(ids.size()));rlDisableVertexArray();rlDisableShader();EndBlendMode();
+}
+void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure){
+ // No custom GLSL, VAO, or float-buffer requirement. Keep bright cores and
+ // approximate optical wings with raylib's already initialized default shader.
+ const double focal=h/(2*std::tan(pi/6)),scale=std::clamp(h/1080.,.65,2.);
+ const double gain=linear?1.:std::exp2(exposure);
+ auto color=[](Vec c,double energy){
+  auto byte=[&](double v){return static_cast<unsigned char>(std::clamp(v*energy,0.,1.)*255+.5);};
+  return Color{byte(c.x),byte(c.y),byte(c.z),255};
+ };
+ BeginBlendMode(BLEND_ADDITIVE);
+ for(auto id:ids){
+  const auto& o=objects.at(id);auto p=cam.project(o.position,w,h);if(!p)continue;
+  double dist=(o.position-cam.position).length();
+  bool star=o.kind==Kind::star;Vec tint=star?stellarTint(o):o.kind==Kind::galaxy?Vec{.96,.59,.88}:Vec{.22,.88,.72};
+  double mag=star?apparentMagnitudeAt(absoluteDisplayMagnitude(o),dist):10.;
+  if(model)mag=12.+5*std::log10(std::max(.1,dist));
+  double flux=std::clamp(1.6*visualFluxRatio(mag-10)*gain,0.,100000.);
+  double physical=star&&!model?estimatedRadiusPc(o):0.;
+  if(physical>0&&dist<=physical)continue;
+  double disc=physical*focal/p->depth;
+  float radius=float(std::clamp(std::max(.75*scale,disc),.75,2.*std::max(w,h)));
+  float halo=float(std::clamp(2.+std::log2(1.+flux),2.,12.)*scale);
+  if(p->x < -radius-halo||p->x > w+radius+halo||p->y < -radius-halo||p->y > h+radius+halo)continue;
+  Vector2 center{float(p->x),float(p->y)};
+  if(halos&&flux>.5){Color edge=color(tint,0);edge.a=0;Color core=color(tint,std::min(.55,flux*.06));DrawCircleGradient(int(p->x),int(p->y),radius+halo,core,edge);}
+  if(disc>=2.5)DrawCircleGradient(int(p->x),int(p->y),radius,color(tint,1.),color(tint,.55));
+  else DrawCircleV(center,radius,color(tint,std::clamp(flux*.35,.035,1.)));
+ }
+ EndBlendMode();
 }
 }

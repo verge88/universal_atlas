@@ -1,0 +1,22 @@
+"""Check embedded GLSL with a standalone compiler, in addition to Mesa runtime."""
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+source = (Path(__file__).resolve().parents[1] / "src/star_gpu.cpp").read_text(encoding="utf-8")
+with tempfile.TemporaryDirectory() as tmp:
+    shaders = []
+    for name, ext in (("vs", "vert"), ("fs", "frag")):
+        match = re.search(r'constexpr const char\* ' + name + r'=R"GLSL\((.*?)\)GLSL";', source, re.S)
+        if not match:
+            raise RuntimeError(f"Missing embedded {name} shader")
+        shader = match.group(1)
+        # Some permissive drivers accept redeclarations that Intel GLSL rejects.
+        if re.search(r'\b(?:float|vec[234]|int|uint|bool)\s+noise[1234]\s*\(', shader):
+            raise RuntimeError("GLSL reserved built-in noise function redeclaration")
+        path = Path(tmp) / ("stellar." + ext)
+        path.write_text(shader, encoding="utf-8")
+        shaders.append(str(path))
+    subprocess.run(["glslangValidator", "-l", *shaders], check=True)
+print("Stellar GLSL offline validation passed")
