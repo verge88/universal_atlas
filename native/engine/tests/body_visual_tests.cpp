@@ -8,9 +8,9 @@ int main(){try{
  if(planetAtmosphereSamples(0)!=8||planetAtmosphereSamples(2)!=24||planetCloudSamples(2)!=8)throw std::runtime_error("planet quality budgets");
  if(planetUltraMap(200.,1)||planetUltraMap(179.,2)||!planetUltraMap(180.,2))throw std::runtime_error("planet texture LOD");
  auto nearShell=planetRayInterval(2.,0.,1.016,1.);
- if(!nearShell||std::abs(nearShell->near-.984)>1e-12||nearShell->far!=1.)throw std::runtime_error("weather shell clipped at surface");
+ if(!nearShell||std::abs(nearShell->begin-.984)>1e-12||nearShell->end!=1.)throw std::runtime_error("weather shell clipped at surface");
  auto outward=planetRayInterval(-1.005,0.,1.016,100.);
- if(!outward||outward->near!=0.||std::abs(outward->far-.011)>1e-12)throw std::runtime_error("inside atmosphere outward ray");
+ if(!outward||outward->begin!=0.||std::abs(outward->end-.011)>1e-12)throw std::runtime_error("inside atmosphere outward ray");
  if(planetRayInterval(-2.,0.,1.016,100.)||planetRayInterval(2.,2.,1.016,100.))throw std::runtime_error("weather ray misses");
  if(earthCloudVertical(earthCloudBase)!=0.||earthCloudVertical(earthCloudTop)!=0.||earthCloudVertical(.0012)<.99)throw std::runtime_error("cloud density altitude envelope");
  auto b=bodyBounds({0,0,4},1,800,600);

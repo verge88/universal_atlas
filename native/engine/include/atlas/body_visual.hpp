@@ -15,7 +15,7 @@ inline int planetCloudSamples(int quality){return quality<=0?3:quality==1?5:8;}
 inline bool planetUltraMap(double pixelsPerRadius,int quality){return quality>=2&&pixelsPerRadius>=180.;}
 // Positive forward segment of a shell's outer sphere, clipped by the surface.
 // b is ray dot center, impact2 is squared distance to the ray line.
-struct PlanetRayInterval {double near,far;};
+struct PlanetRayInterval {double begin,end;};
 inline std::optional<PlanetRayInterval> planetRayInterval(double b,double impact2,double radius,double limit){
  double h=radius*radius-impact2;
  if(h<0.)return {};

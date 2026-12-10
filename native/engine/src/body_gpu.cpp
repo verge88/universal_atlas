@@ -146,7 +146,7 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
   float aerosol=exp(-alt/(scale*.45))/sqrt(scale);
   float airExt=dens*airDensity;
   vec3 warm=exp(-vec3(.12,.36,.95)*sunPath*.25);
-  vec3 airSource=(airTint*rayleigh+vec3(.8,.71,.58)*mie*.075*aerosol/max(dens,1e-7))*warm*solarFlux*lit;
+  vec3 airSource=airExt>0.? (airTint*rayleigh+vec3(.8,.71,.58)*mie*.075*aerosol/max(dens,1e-7))*warm*solarFlux*lit:vec3(0.);
   float cloudExt=0.;vec3 cloudSource=vec3(0.);
   if(cloudBand&&cloudOn>.5){
    float mask=cloudCoverage(n,resolution);
