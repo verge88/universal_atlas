@@ -30,6 +30,36 @@ inline double surfaceNoise(Vec p,std::uint32_t seed){
  return std::lerp(slice(0),slice(1),w);
 }
 
+// Smooth, seeded magnetic-region geometry in stellar-radius units.
+struct Prominence {Vec radial,tangent;double span,height,pulse;};
+inline Prominence stellarProminence(std::uint32_t seed,int index,double time){
+ auto random=[&](unsigned channel){
+  std::uint32_t h=seed^(std::uint32_t(index+1)*0x9e3779b9u)^(channel*0x85ebca6bu);
+  h=(h^(h>>16))*0x7feb352du;h=(h^(h>>15))*0x846ca68bu;
+  return double(h^(h>>16))/4294967295.;
+ };
+ double latitude=(random(1)-.5)*1.45;
+ double longitude=2*pi*random(2)+.035*time*(1.-.24*std::sin(latitude)*std::sin(latitude));
+ Vec radial{std::cos(latitude)*std::cos(longitude),std::sin(latitude),std::cos(latitude)*std::sin(longitude)};
+ double span=.085+.12*random(3),phase=2*pi*random(4);
+ return {radial,Vec{0,1,0}.cross(radial).unit(),span,
+  span*(.72+.35*smoothUnit(.5+.5*std::sin(time*.55+phase))),
+  .6+.4*smoothUnit(.5+.5*std::sin(time*1.1+phase))};
+}
+inline Vec prominencePoint(const Prominence& loop,double t){
+ double x=loop.span*std::cos(pi*t);
+ return loop.radial*(std::sqrt(std::max(0.,1.-x*x))+loop.height*std::sin(pi*t))+loop.tangent*x;
+}
+// Restrict these illustrative optically thin arcs to the limb, so no loop
+// is painted through an opaque stellar disk. Observer and point are star-relative.
+inline bool prominenceOffLimb(Vec observer,Vec point){
+ Vec delta=point-observer;double distance=delta.length();
+ if(!(distance>0.)||point.length()<1.-1e-10)return false;
+ Vec ray=delta/distance;double along=-observer.dot(ray);
+ if(along<=0.)return true;
+ Vec closest=observer+ray*along;
+ return closest.dot(closest)>1.00001;
+}
 struct PhotosphereSample {double lane,heat,spots,faculae;};
 inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,double time,double fine,double activity){
  double angle=.035*time*(1.-.24*normal.y*normal.y),c=std::cos(angle),ss=std::sin(angle);

@@ -139,10 +139,10 @@ float surfacePattern(vec3 n){
 float prominence(vec3 ray,vec3 p,float b,float time){
  vec3 dir=stellarWorld(ray),closest=stellarWorld(p);
  float sum=0.;
- for(int j=0;j<4;j++){
+ for(int j=0;j<6;j++){
   float id=float(j)+stellarSeed;
   float latitude=(hash(vec3(id,8,23))-.5)*1.5;
-  float longitude=6.2831853*hash(vec3(id,12,4))-time*.035*(1.-.24*sin(latitude)*sin(latitude));
+  float longitude=6.2831853*hash(vec3(id,12,4))+time*.035*(1.-.24*sin(latitude)*sin(latitude))-stellarSeed*.013;
   vec3 radial=vec3(cos(latitude)*cos(longitude),sin(latitude),cos(latitude)*sin(longitude));
   vec3 tangent=normalize(cross(vec3(0,1,0),radial));
   vec3 plane=normalize(cross(radial,tangent));
@@ -151,11 +151,13 @@ float prominence(vec3 ray,vec3 p,float b,float time){
   vec3 hit=closest+dir*delta;
   float x=dot(hit,tangent),y=dot(hit,radial);
   float span=.09+.10*hash(vec3(id,19,7));
-  float height=span*(.75+.25*sin(time*.45+id));
-  if(y<.985||abs(x)>span*1.15||y>1.+height*1.2)continue;
-  float arc=length(vec2(x/span,(y-.99)/height));
-  float distanceToArc=(arc-1.)/.075;
-  float tube=exp(-distanceToArc*distanceToArc);
+  float height=span*(.82+.18*sin(time*.45+id));
+  if(abs(x)>span*1.15||y>1.+height*1.2)continue;
+  float foot=sqrt(max(0.,1.-x*x));if(y<foot)continue;
+  float arc=length(vec2(x/span,(y-foot)/height));
+  float distanceToArc=(arc-1.)/.055;
+  float sheath=(arc-1.)/.16;
+  float tube=.82*exp(-distanceToArc*distanceToArc)+.18*exp(-sheath*sheath);
   sum+=tube*(.65+.35*sin(time*1.4+x*25.+id));
  }
  return sum;
@@ -327,37 +329,80 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
  auto it=std::find_if(fallbackSurfaces_.begin(),fallbackSurfaces_.end(),[&](const auto& c){return c.texture.id&&c.seed==seed;});
  if(it==fallbackSurfaces_.end())it=std::min_element(fallbackSurfaces_.begin(),fallbackSurfaces_.end(),[](const auto& a,const auto& b){return a.used<b.used;});
  auto& cache=*it;cache.used=++fallbackFrame_;
+ const std::array<double,18> view{right.x,right.y,right.z,up.x,up.y,up.z,forward.x,forward.y,forward.z,center.x,center.y,center.z,x0,y0,width,height,double(w),double(h)};
  if(!cache.texture.id||cache.seed!=seed||cache.parameters!=parameters||cache.gain!=gain||cache.linear!=linear||cache.texture.width!=size){
-  std::vector<Color> pixels(std::size_t(size)*size);
   const bool detail=surface_[1]>.5f;
   double warm=smoothUnit((tint.x-tint.z+.05)/.32);
-  // Perspective-correct ray/sphere intersection, rather than a screen-facing
-  // orthographic painted circle. The same star-space point is stable on camera turn.
-  double pixelWidth=std::max(width,height)/size/focal*center.length();
-  for(int row=0;row<size;++row)for(int col=0;col<size;++col){
-   double x=x0+(col+.5)*width/size,y=y0+(row+.5)*height/size;
-   Vec ray=Vec{(x-w*.5)/focal,(h*.5-y)/focal,1}.unit();
-   auto hit=compatibilitySphereHit(center,ray,pixelWidth);if(!hit)continue;
-   auto n=hit->normal;double mu=hit->mu,alpha=hit->coverage;
-   n=right*n.x+up*n.y+forward*n.z;
+  std::size_t count=std::size_t(size)*size;
+  if(cache.view!=view||cache.geometry.size()!=count||cache.parameters[23]!=focal){
+   cache.geometry.assign(count,{});
+   double pixelWidth=std::max(width,height)/size/focal*center.length();
+   for(int row=0;row<size;++row)for(int col=0;col<size;++col){
+    double x=x0+(col+.5)*width/size,y=y0+(row+.5)*height/size;
+    Vec ray=Vec{(x-w*.5)/focal,(h*.5-y)/focal,1}.unit();
+    auto hit=compatibilitySphereHit(center,ray,pixelWidth);if(!hit)continue;
+    auto n=hit->normal;n=right*n.x+up*n.y+forward*n.z;
+    cache.geometry[std::size_t(row)*size+col]={float(n.x),float(n.y),float(n.z),float(.18+.82*std::pow(hit->mu,.55)),float(hit->coverage)};
+   }
+   cache.view=view;
+  }
+  cache.pixels.assign(count,{0,0,0,0});
+  for(std::size_t i=0;i<count;++i){
+   const auto& g=cache.geometry[i];if(g.coverage<=0)continue;
+   Vec n{g.x,g.y,g.z};double alpha=g.coverage,limb=g.limb;
    auto sample=compatibilityPhotosphere(n,seed,time,fine,surface_[3]);
    double lane=sample.lane,heat=sample.heat;
-   double limb=.18+.82*std::pow(mu,.55);
    double energy=limb*(detail?heat*std::min(brightness,.95):(.92+.08*lane)*brightness*1.7);
    double hot=detail?warm*smoothUnit((heat-.55)/.68):0.,dye=detail?warm:0.;
-   pixels[std::size_t(row)*size+col]={displayByte(tint.x*energy,gain,linear),
+   cache.pixels[i]={displayByte(tint.x*energy,gain,linear),
     displayByte(tint.y*energy*(1.-dye*.47+hot*.40),gain,linear),
     displayByte(tint.z*energy*(1.-dye*.76+hot*.56),gain,linear),
     static_cast<unsigned char>(alpha*255.+.5)};
   }
   rlDrawRenderBatchActive();
   if(cache.texture.id&&cache.texture.width!=size){UnloadTexture(cache.texture);cache.texture={};}
-  if(cache.texture.id)UpdateTexture(cache.texture,pixels.data());
-  else{Image image{pixels.data(),size,size,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};cache.texture=LoadTextureFromImage(image);if(!cache.texture.id)return false;SetTextureFilter(cache.texture,TEXTURE_FILTER_BILINEAR);SetTextureWrap(cache.texture,TEXTURE_WRAP_CLAMP);}
+  if(cache.texture.id)UpdateTexture(cache.texture,cache.pixels.data());
+  else{Image image{cache.pixels.data(),size,size,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};cache.texture=LoadTextureFromImage(image);if(!cache.texture.id)return false;SetTextureFilter(cache.texture,TEXTURE_FILTER_BILINEAR);SetTextureWrap(cache.texture,TEXTURE_WRAP_CLAMP);}
   cache.parameters=parameters;cache.seed=seed;cache.gain=gain;cache.linear=linear;
  }
  DrawTexturePro(cache.texture,{0,0,float(size),float(size)},{float(x0),float(y0),float(width),float(height)},{0,0},0,WHITE);
  return true;
+}
+void StarGpu::drawFallbackCorona(const Object& star,const Camera& cam,int w,int h,bool linear,double exposure){
+ double radius=estimatedRadiusPc(star);
+ if(!(radius>0)||surface_[3]<=0)return;
+ Vec observer=(cam.position-star.position)/radius;
+ const Vec forward=cam.forward(),right=cam.right(),up=cam.up();
+ double focal=h/(2*std::tan(pi/6)),depth=-observer.dot(forward);
+ double pixels=focal/std::max(depth,1e-6);
+ if(pixels<40||observer.length()<=1.)return;
+ double scale=std::clamp(pixels/150.,.65,3.);
+ double gain=linear?1.:std::exp2(exposure);
+ auto tint=stellarTint(star);auto seed=stellarSeed(star);
+ double time=surface_[0];
+ // Draw in additive mode, using only segments whose rays miss the disk.
+ auto project=[&](Vec p)->std::optional<Vector2>{
+  if(!prominenceOffLimb(observer,p))return {};
+  Vec d=p-observer;double z=d.dot(forward);if(z<=.001)return {};
+  double x=w*.5+d.dot(right)*focal/z,y=h*.5-d.dot(up)*focal/z;
+  if(x < -64||x>w+64||y < -64||y>h+64)return {};
+  return Vector2{float(x),float(y)};
+ };
+ for(int i=0;i<8;++i){
+  auto loop=stellarProminence(seed,i,time);
+  double energy=.18*loop.pulse*surface_[3];
+  Color core{displayByte(tint.x*energy,gain,linear),displayByte(tint.y*energy*.68,gain,linear),displayByte(tint.z*energy*.46,gain,linear),255};
+  Color glow{core.r,core.g,core.b,50};
+  auto prev=project(prominencePoint(loop,0.));
+  for(int j=1;j<=48;++j){
+   auto p=project(prominencePoint(loop,double(j)/48.));
+   if(prev&&p&&prominenceOffLimb(observer,prominencePoint(loop,(j-.5)/48.))){
+    DrawLineEx(*prev,*p,float(3.2*scale),glow);
+    DrawLineEx(*prev,*p,float(std::max(1.,scale)),core);
+   }
+   prev=p;
+  }
+ }
 }
 void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure){
  // No custom GLSL, VAO, or float-buffer requirement. Keep bright cores and
@@ -405,6 +450,7 @@ void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<
     DrawCircleGradient(int(p->x),int(p->y),radius,color(tint,.88*brightness),color(tint,.23*brightness));
    }
    BeginBlendMode(BLEND_ADDITIVE);
+   if(halos&&surface_[2]>.5f)drawFallbackCorona(o,cam,w,h,linear,exposure);
   }else DrawCircleV(center,radius,color(tint,std::clamp(flux*.35,.035,1.)));
  }
  EndBlendMode();

@@ -15,6 +15,10 @@ class StarGpu {
  struct FallbackSurface {
   Texture2D texture{};
   std::array<double,25> parameters{};
+  std::array<double,18> view{};
+  struct PixelGeometry {float x{},y{},z{},limb{},coverage{};};
+  std::vector<PixelGeometry> geometry;
+  std::vector<Color> pixels;
   std::uint64_t used{};
   std::uint32_t seed{};
   double gain{};
@@ -22,6 +26,7 @@ class StarGpu {
  };
  std::array<FallbackSurface,3> fallbackSurfaces_{};
  std::uint64_t fallbackFrame_{};
+ void drawFallbackCorona(const Object& star,const Camera& cam,int w,int h,bool linear,double exposure);
  bool drawFallbackSurface(const Object& star,const Camera& cam,int w,int h,bool linear,double exposure);
  void release() noexcept;
  void drawFallback(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure);

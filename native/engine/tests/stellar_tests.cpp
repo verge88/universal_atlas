@@ -46,5 +46,19 @@ int main(){try{
  check(!compatibilitySphereHit({0,0,3},{1,0,0},.02),"empty background");
  auto inside=compatibilitySphereHit({0,0,3},Vec{.15,0,1}.unit(),.02);
  check(inside&&inside->coverage==1&&inside->mu<1,"perspective limb");
+ std::size_t visibleArcs=0;
+ for(int k=0;k<8;++k){
+  auto loop=stellarProminence(seed,k,0.),again=stellarProminence(seed,k,0.),later=stellarProminence(seed,k,4.);
+  auto a=prominencePoint(loop,0.),b=prominencePoint(loop,1.),top=prominencePoint(loop,.5);
+  check(std::abs(a.length()-1.)<1e-12&&std::abs(b.length()-1.)<1e-12,"magnetic footpoints");
+  check(top.length()>1.05&&top.length()<1.25,"bounded prominence height");
+  check((top-prominencePoint(again,.5)).length()==0.,"frozen prominence");
+  check((top-prominencePoint(later,.5)).length()>.001,"rotating prominence");
+  for(int j=0;j<=48;++j){auto p=prominencePoint(loop,double(j)/48.);check(p.length()>=1.-1e-12,"arc above surface");visibleArcs+=prominenceOffLimb({0,0,4},p);}
+ }
+ check(visibleArcs>0,"visible coronal arcs");
+ check(!prominenceOffLimb({0,0,4},{0,0,-1.2}),"far arc occulted");
+ check(!prominenceOffLimb({0,0,4},{0,0,1.2}),"no disk overlay");
+ check(prominenceOffLimb({0,0,4},{1.2,0,0}),"off limb emission");
  std::cout<<"Stellar photometry tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
