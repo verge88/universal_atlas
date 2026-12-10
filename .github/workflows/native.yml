@@ -9,6 +9,7 @@ on:
       - 'scripts/fetch_mola.py'
       - 'scripts/fetch_lola.py'
       - 'scripts/fetch_minor.py'
+      - 'scripts/import_gaia_archive.py'
       - 'scripts/fetch_satellite_maps.py'
       - 'scripts/catalog.py'
       - 'scripts/galaxies.py'
@@ -22,6 +23,7 @@ on:
       - 'scripts/fetch_mola.py'
       - 'scripts/fetch_lola.py'
       - 'scripts/fetch_minor.py'
+      - 'scripts/import_gaia_archive.py'
       - 'scripts/fetch_satellite_maps.py'
       - '.github/workflows/native.yml'
   workflow_dispatch:
@@ -98,6 +100,7 @@ jobs:
           if [ -f site/galaxies.json ]; then args+=(--galaxies site/galaxies.json); fi
           if [ -f build/gaia.json ]; then args+=(--gaia build/gaia.json); fi
           python scripts/export_native.py "${args[@]}"
+          cp native/engine/assets/deep-objects.tsv build/native-data/deep-objects.tsv
           if [ -f site/galaxies.json ]; then status="$status | SDSS"; else status="$status | no SDSS"; fi
           if [ -f build/gaia.json ]; then status="$status | Gaia"; else status="$status | no Gaia"; fi
           printf '%s\n' "$status" > build/native-data/catalog-status.txt

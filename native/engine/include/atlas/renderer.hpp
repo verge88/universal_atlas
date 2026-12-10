@@ -11,7 +11,8 @@ namespace ua {
 struct Hit {std::size_t index;double x,y;double radius=12;};
 class Renderer {
  std::vector<Hit> hits_;
- StarGpu stars_;
+ StarGpu stars_,archiveStars_;
+ int archivePage_=-1;
  PlanetHdr stellarHdr_;
  double starExposure_=0;
  bool starHalos_=true,starHdr_=true,sunRendered_=false;
@@ -35,7 +36,7 @@ class Renderer {
  Renderer()=default;
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;
- void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun=false);
+ void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun=false,const std::vector<Object>* archive=nullptr,const std::vector<std::size_t>* archiveIds=nullptr,int archivePage=-1);
  void clearHits(){hits_.clear();pickObjects_=nullptr;pickIds_.clear();}
  std::size_t candidates()const{return candidates_;}
  std::size_t tiles()const{return tiles_;}

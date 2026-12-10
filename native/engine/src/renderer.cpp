@@ -11,7 +11,7 @@ static Color rgba(unsigned rgb){return {static_cast<unsigned char>(rgb>>16),stat
 static bool onscreen(const ScreenPoint& p,int w,int h){return p.x>=0&&p.x<w&&p.y>=0&&p.y<h;}
 static Vector2 point(ScreenPoint p){return {float(p.x),float(p.y)};}
 Renderer::~Renderer()=default;
-void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun){
+void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun,const std::vector<Object>* archive,const std::vector<std::size_t>* archiveIds,int archivePage){
  hits_.clear();auto selection=spatial.select(cam,mode,gaia,filter,w,h,budget);tiles_=selection.tiles;
  if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)&&std::find(selection.indices.begin(),selection.indices.end(),std::size_t(selected))==selection.indices.end()&&budget){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(std::size_t(selected));}
  // The Sun uses the same emissive photosphere/optics as every other star.
@@ -20,9 +20,19 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   if(sunCatalog_!=&objects){sunCatalog_=&objects;sunIndex_.reset();auto it=std::find_if(objects.begin(),objects.end(),[](const auto& o){return o.id=="Sun";});if(it!=objects.end())sunIndex_=std::size_t(it-objects.begin());}
   if(sunIndex_){if(std::find(selection.indices.begin(),selection.indices.end(),*sunIndex_)==selection.indices.end()){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(*sunIndex_);}sunRendered_=true;}
  }
+ if(archive&&archiveIds&&archivePage>=0&&(filter==0||filter==1)){
+  // Do not mix unmatched HYG or Gaia sample stars with the active archival page.
+  std::erase_if(selection.indices,[&](auto id){return objects[id].kind==Kind::star&&objects[id].id!="Sun";});
+ }
  candidates_=selection.indices.size();hits_.reserve(candidates_);
  // The GPU receives stable high/low coordinates; only selected labels and click picking use CPU projection.
  const bool hdr=starHdr_&&stellarHdr_.begin(w,h);
+ if(archive&&archiveIds&&archivePage>=0&&(filter==0||filter==1)){
+  if(archivePage_!=archivePage){archivePage_=archivePage;archiveStars_.invalidate();}
+  // Bound GPU work by the chosen quality budget, while retaining the whole disk page.
+  std::vector<std::size_t> drawIds(archiveIds->begin(),archiveIds->begin()+std::min(budget,archiveIds->size()));
+  archiveStars_.draw(*archive,drawIds,cam,w,h,false,hdr,starHalos_,starExposure_);candidates_+=drawIds.size();
+ }
  stars_.draw(objects,selection.indices,cam,w,h,false,hdr,starHalos_,starExposure_);
  if(hdr)stellarHdr_.end(starExposure_,false);
  pickObjects_=&objects;pickIds_=std::move(selection.indices);pickCamera_=cam;pickWidth_=w;pickHeight_=h;
