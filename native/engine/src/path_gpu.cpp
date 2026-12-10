@@ -262,10 +262,50 @@ vec3 bodyColor(int id,vec3 n,float resolution){
  }
  return mix(base/12.92,pow((base+.055)/1.055,vec3(2.4)),step(vec3(.04045),base));
 }
-float f0(int id,vec3 base){if(id==3&&base.b>base.r*1.35&&base.b>base.g*1.15)return .0204;if(id==11||id==14)return .035;return .04;}
+// Rough dielectric surface response. Material parameters are heuristics,
+// not measured maps; the ocean mask is derived conservatively from albedo.
+float waterMask(int id,vec3 base){
+ if(id!=3)return 0.;
+ return smoothstep(.015,.07,base.b-max(base.r,base.g))*(1.-smoothstep(.10,.30,base.r));
+}
+float rockRoughness(int id){
+ if(id==1||id==9)return .92;
+ if(id==4)return .84;
+ if(id==11||id==14)return .42;
+ if(id==12||id==13)return .67;
+ if(id>=5&&id<=8||id==2)return .80;
+ return .78;
+}
+float ggxD(float nh,float rough){
+ float a=rough*rough,a2=a*a,k=nh*nh*(a2-1.)+1.;
+ return a2/max(1e-8,PI*k*k);
+}
+float ggxG1(float nv,float rough){
+ float a=rough*rough;return 2.*nv/max(1e-6,nv+sqrt(a*a+(1.-a*a)*nv*nv));
+}
+float fresnel(float vh,float f0){return f0+(1.-f0)*pow(1.-clamp(vh,0.,1.),5.);}
+vec3 orbitalBRDF(vec3 n,vec3 v,vec3 l,vec3 base,float rough,float f0){
+ float nv=max(0.,dot(n,v)),nl=max(0.,dot(n,l));
+ if(nv<=0.||nl<=0.)return vec3(0.);
+ vec3 h=normalize(v+l);
+ float F=fresnel(dot(v,h),f0);
+ float spec=F*ggxD(max(0.,dot(n,h)),rough)*ggxG1(nv,rough)*ggxG1(nl,rough)/max(1e-6,4.*nv*nl);
+ return base*(1.-F)/PI+vec3(spec);
+}
+vec3 sampleGGX(vec3 n,vec3 v,float rough){
+ float r=min(.999999,rnd()),a=rough*rough;
+ float c=sqrt((1.-r)/(1.+(a*a-1.)*r));
+ vec3 h=directionAround(n,sqrt(max(0.,1.-c*c)),c,2.*PI*rnd());
+ return reflect(-v,h);
+}
+float specularPDF(vec3 n,vec3 v,vec3 l,float rough){
+ vec3 h=normalize(v+l);
+ float nh=max(0.,dot(n,h));
+ return ggxD(nh,rough)*nh/max(1e-6,4.*abs(dot(v,h)));
+}
 vec3 transport(vec3 ray,out float coverage){
  vec3 radiance=vec3(0.),throughput=vec3(1.);int anchor=-1;
- vec3 offset=vec3(0.);bool previousDiffuse=false;coverage=0.;
+ vec3 offset=vec3(0.);coverage=0.;
  vec3 primaryRay=ray;Hit primary=Hit(-1,1e30,vec3(0.),1.);
  for(int bounce=0;bounce<6;bounce++){
   if(bounce>=maxBounces)break;
@@ -273,13 +313,17 @@ vec3 transport(vec3 ray,out float coverage){
   if(bounce==0)primary=h;
   if(h.id<0)break;
   if(bounce==0)coverage=1.;
-  if(h.id==0){if(!previousDiffuse)radiance+=throughput*SUN;break;}
+  if(h.id==0){if(bounce==0)radiance+=throughput*SUN;break;}
   int id=h.id;vec3 n=h.n;
   float footprint=bounce==0?viewport.y/1.1547005*spheres[id].w/max(h.t,1e-12)*max(0.,dot(n,-ray)):0.;
   vec3 base=bodyColor(id,n,footprint);
   vec3 radial=n;
   if(id==reliefBody)n=displacedNormal(radial,bounce==0?footprint:float(textureSize(reliefMap,0).x)/(2.*PI));
-  float F=f0(id,base);F+= (1.-F)*pow(1.-max(0.,dot(n,-ray)),5.);
+  vec3 v=-ray;
+  if(dot(n,v)<=0.)n=radial;
+  float water=waterMask(id,base);
+  float rough=mix(rockRoughness(id),.15,water),f0=mix(.04,.0204,water);
+  base=mix(base,vec3(.003,.018,.028),water*.75);
   anchor=id;offset=(radial*h.radial+n*.00002)*spheres[id].w;
   // Next-event estimation: uniformly sample the visible solid angle of the Sun.
   vec3 toSun=relativeCenter(0,anchor,offset);
@@ -287,46 +331,46 @@ vec3 transport(vec3 ray,out float coverage){
   if(omega>0.){
    vec3 light=coneSample(toSun,omega);float nl=max(0.,dot(n,light));
    if(nl>0.&&terrainClear(id,offset,light)&&intersectScene(anchor,offset,light).id==0)
-    radiance+=throughput*base*(1.-F)*(nl*omega/PI)*SUN*lightTransmission(id,radial*h.radial,light);
+    radiance+=throughput*orbitalBRDF(n,v,light,base,rough,f0)*(nl*omega)*SUN*lightTransmission(id,radial*h.radial,light);
   }
   // Other catalogued stars are directional, irradiance weighted by known luminosity.
   for(int j=0;j<8;j++){
    if(starDirections[j].w<.5)continue;
    vec3 l=starDirections[j].xyz;float nl=max(0.,dot(n,l));
    if(nl>0.&&terrainClear(id,offset,l)&&intersectScene(anchor,offset,l).id<0)
-    radiance+=throughput*base*(1.-F)*(nl/PI)*starFlux[j]*lightTransmission(id,radial*h.radial,l);
+    radiance+=throughput*orbitalBRDF(n,v,l,base,rough,f0)*nl*starFlux[j]*lightTransmission(id,radial*h.radial,l);
   }
   if(reflectedOn==0||bounce+1>=maxBounces)break;
-  if(rnd()<F){
-   ray=reflect(ray,n);previousDiffuse=false;
-  }else{
-   // Mixture of cosine-weighted BSDF sampling and solid-angle sampling
-   // of other planets/moons. Evaluate the full mixture PDF to avoid bias.
-   float total=0.;float weights[15];
-   for(int j=0;j<15;j++){
-    weights[j]=j==0||j==anchor?0.:solidAngle(spheres[j].w,relativeCenter(j,anchor,offset));
-    total+=weights[j];
-   }
-   float mixP=total>1e-20?.65:0.;
-   if(rnd()<mixP){
-    float pick=rnd()*total;int chosen=-1;
-    for(int j=1;j<15;j++){if(weights[j]>0.){chosen=j;pick-=weights[j];if(pick<=0.)break;}}
-    if(chosen<0)break;
-    ray=coneSample(relativeCenter(chosen,anchor,offset),weights[chosen]);
-   }else ray=cosineSample(n);
-   float cosine=max(0.,dot(n,ray));if(cosine<=0.)break;
-   float pdf=(1.-mixP)*cosine/PI;
-   if(mixP>0.)for(int j=1;j<15;j++){
-    if(weights[j]<=0.)continue;
-    vec3 q=relativeCenter(j,anchor,offset);float dist=length(q);
-    vec3 axis=q/dist;float sr=spheres[j].w/dist;
-    vec3 crossRay=cross(axis,ray);
-    if(dot(axis,ray)>0.&&dot(crossRay,crossRay)<=sr*sr)pdf+=mixP/total;
-   }
-   throughput*=base*(cosine/(PI*max(pdf,1e-20)));
-   previousDiffuse=true;
+  // Three-proposal mixture: diffuse, GGX and the solid angles of other
+  // bodies. Evaluate the full mixture PDF irrespective of the selected lobe.
+  float total=0.;float weights[15];
+  for(int j=0;j<15;j++){
+   weights[j]=j==0||j==anchor?0.:solidAngle(spheres[j].w,relativeCenter(j,anchor,offset));
+   total+=weights[j];
   }
-  if(dot(ray,n)<=0.||!terrainClear(id,offset,ray))break;
+  float specP=clamp(fresnel(max(0.,dot(n,v)),f0),.08,.75);
+  float planetP=total>1e-20?.65*(1.-specP):0.;
+  float diffuseP=1.-specP-planetP;
+  float choose=rnd();
+  if(choose<specP)ray=sampleGGX(n,v,rough);
+  else if(choose<specP+planetP){
+   float pick=rnd()*total;int chosen=-1;
+   for(int j=1;j<15;j++){if(weights[j]>0.){chosen=j;pick-=weights[j];if(pick<=0.)break;}}
+   if(chosen<0)break;
+   ray=coneSample(relativeCenter(chosen,anchor,offset),weights[chosen]);
+  }else ray=cosineSample(n);
+  float cosine=max(0.,dot(n,ray));
+  if(cosine<=0.||!terrainClear(id,offset,ray))break;
+  float pdf=diffuseP*cosine/PI+specP*specularPDF(n,v,ray,rough);
+  if(planetP>0.)for(int j=1;j<15;j++){
+   if(weights[j]<=0.)continue;
+   vec3 q=relativeCenter(j,anchor,offset);float dist=length(q);
+   vec3 axis=q/dist;float sr=spheres[j].w/dist;
+   vec3 crossRay=cross(axis,ray);
+   if(dot(axis,ray)>0.&&dot(crossRay,crossRay)<=sr*sr)pdf+=planetP/total;
+  }
+  if(pdf<=1e-20)break;
+  throughput*=orbitalBRDF(n,v,ray,base,rough,f0)*(cosine/pdf);
   // Russian roulette after two secondary vertices.
   if(bounce>=2){float survive=clamp(max(throughput.r,max(throughput.g,throughput.b)),.05,.95);
    if(rnd()>survive)break;throughput/=survive;}

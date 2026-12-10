@@ -45,5 +45,11 @@ inline double pathAirVisibility(double radius,double mu,double solarAngle){
  double a=std::max(1e-5,solarAngle),x=std::clamp((mu-horizon+a)/(2*a),0.,1.);
  return x*x*(3.-2.*x);
 }
+// The planet cone sampler and the BSDF lobes form one mixture density.
+struct OrbitalProposal {double diffuse,specular,planet;};
+inline OrbitalProposal orbitalProposal(double fresnel,bool planets){
+ double spec=std::clamp(fresnel,.08,.75),planet=planets?.65*(1.-spec):0.;
+ return {1.-spec-planet,spec,planet};
+}
 inline Vec averageSample(Vec previous,Vec sample,unsigned count){return previous+(sample-previous)/double(count+1);}
 }

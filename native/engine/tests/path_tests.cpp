@@ -36,5 +36,11 @@ int main(){try{
   }
   check(std::isfinite(sum)&&sum>0.&&sum<1.,"bounded hemispherical energy");
  }
+ for(double F:{0.,.04,.5,1.})for(bool planets:{false,true}){
+  auto p=orbitalProposal(F,planets);
+  check(p.diffuse>0.&&p.specular>0.&&p.planet>=0.&&std::abs(p.diffuse+p.specular+p.planet-1.)<1e-12,"orbital mixture normalization");
+  if(!planets)check(p.planet==0.,"no unavailable planet proposal");
+ }
+ check(terrainBrdf(n,v,l,.003,.15,.0204)>=0.,"ocean rough dielectric");
  std::cout<<"Path transport math passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
