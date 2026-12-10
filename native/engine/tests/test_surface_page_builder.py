@@ -28,6 +28,19 @@ class SurfacePages(unittest.TestCase):
             for file in files:
                 a=np.frombuffer(file.read_bytes(),dtype=np.uint8).reshape((SIDE,SIDE,4))
                 self.assertTrue(np.all(a==[31,129,211,255]))
+    def test_mirror_urls(self):
+        from scripts.fetch_planet_textures import candidates,validated
+        from io import BytesIO
+        item={"url":"https://www.solarsystemscope.com/textures/download/2k_earth_daymap.jpg"}
+        urls=list(candidates(item))
+        self.assertIn("Solarsystemscope_texture_2k_earth_daymap.jpg",urls[0])
+        self.assertIn(item["url"],urls)
+        self.assertEqual(len(set(urls)),4)
+        with self.assertRaises((ValueError,OSError)):
+            validated(b"<html>not an image</html>")
+        image=BytesIO()
+        Image.new("RGB",(2048,1024)).save(image,format="JPEG")
+        self.assertEqual(validated(image.getvalue()),(2048,1024))
     def test_cube_seam_direction(self):
         # +X left edge and +Z right edge share the same direction.
         src=np.zeros((256,512,3),dtype=np.uint8)
