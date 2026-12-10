@@ -20,7 +20,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   if(sunCatalog_!=&objects){sunCatalog_=&objects;sunIndex_.reset();auto it=std::find_if(objects.begin(),objects.end(),[](const auto& o){return o.id=="Sun";});if(it!=objects.end())sunIndex_=std::size_t(it-objects.begin());}
   if(sunIndex_){if(std::find(selection.indices.begin(),selection.indices.end(),*sunIndex_)==selection.indices.end()){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(*sunIndex_);}sunRendered_=true;}
  }
- if(archive&&archiveIds&&archivePage>=0&&(filter==0||filter==1)){
+ if(archive&&archiveIds&&!archiveIds->empty()&&archivePage>=0&&(filter==0||filter==1)){
   // Do not mix unmatched HYG or Gaia sample stars with the active archival page.
   std::erase_if(selection.indices,[&](auto id){return objects[id].kind==Kind::star&&objects[id].id!="Sun";});
  }
@@ -30,7 +30,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  if(archive&&archiveIds&&archivePage>=0&&(filter==0||filter==1)){
   if(archivePage_!=archivePage){archivePage_=archivePage;archiveStars_.invalidate();}
   // Bound GPU work by the chosen quality budget, while retaining the whole disk page.
-  std::vector<std::size_t> drawIds(archiveIds->begin(),archiveIds->begin()+std::min(budget,archiveIds->size()));
+  std::vector<std::size_t> drawIds(archiveIds->begin(),archiveIds->begin()+std::min(budget>selection.indices.size()?budget-selection.indices.size():std::size_t(0),archiveIds->size()));
   archiveStars_.draw(*archive,drawIds,cam,w,h,false,hdr,starHalos_,starExposure_);candidates_+=drawIds.size();
  }
  stars_.draw(objects,selection.indices,cam,w,h,false,hdr,starHalos_,starExposure_);

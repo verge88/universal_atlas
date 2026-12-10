@@ -4,21 +4,55 @@
 #include <chrono>
 #include <fstream>
 #include <future>
-#include <memory>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_set>
 namespace ua {
-// One bounded page resident; disk reads never block the render loop.
-// The index bounds are in equatorial parsecs, matching the engine.
+// Bounded asynchronous working set. All page bounds are equatorial parsecs.
+// One disk task at a time; the last published draw set remains valid during I/O.
 class GaiaPages {
  struct Page {std::filesystem::path file;std::size_t count;Vec lo,hi;};
+ struct Resident {int index;std::vector<Object> objects;};
  std::vector<Page> pages_;
  std::future<std::vector<Object>> pending_;
+ std::vector<Resident> cache_;
+ std::vector<int> wanted_;
  std::vector<Object> active_;
  std::vector<std::size_t> ids_;
- int current_=-1,requested_=-1;
+ int generation_=-1,requested_=-1;
  std::chrono::steady_clock::time_point next_{};
  std::string error_;
+ std::unordered_set<int> failed_;
+ Camera previous_{};
+ int previousW_{},previousH_{};
+ std::size_t previousBudget_{};
+ bool dirty_=true;
+ static constexpr std::size_t maxResident=8,maxDraw=131072;
+ bool cached(int index)const{return std::any_of(cache_.begin(),cache_.end(),[&](const auto& r){return r.index==index;});}
+ bool wanted(int index)const{return std::find(wanted_.begin(),wanted_.end(),index)!=wanted_.end();}
+ void publish(const Camera& c,int w,int h,std::size_t budget){
+  if(cache_.empty())return;
+  budget=std::min(budget,maxDraw);
+  // Fairly interleave only camera-visible sources from each resident page.
+  std::vector<std::vector<const Object*>> lists;
+  for(int index:wanted_){
+   auto it=std::find_if(cache_.begin(),cache_.end(),[&](const auto& r){return r.index==index;});if(it==cache_.end())continue;
+   std::vector<const Object*> list;list.reserve(it->objects.size());
+   for(const auto& o:it->objects){auto p=c.project(o.position,w,h);if(p&&p->x>=-32&&p->x<=w+32&&p->y>=-32&&p->y<=h+32)list.push_back(&o);}
+   // Bright sources get priority within a page; stable source id breaks ties.
+   std::sort(list.begin(),list.end(),[&](auto a,auto b){
+    auto mag=[&](auto o){return o->apparentMagnitude<90?o->apparentMagnitude+5*std::log10(std::max(1e-12,(o->position-c.position).length())/o->distancePc):99.;};
+    double x=mag(a),y=mag(b);return x==y?a->id<b->id:x<y;
+   });
+   lists.push_back(std::move(list));
+  }
+  std::vector<Object> next;next.reserve(budget);std::unordered_set<std::string> seen;
+  for(std::size_t i=0;next.size()<budget;++i){bool any=false;for(auto& list:lists){if(i>=list.size())continue;any=true;const auto& o=*list[i];if(seen.insert(o.id).second)next.push_back(o);if(next.size()==budget)break;}if(!any)break;}
+  // Avoid invalidating the GPU if the set is unchanged.
+  bool same=next.size()==active_.size()&&std::equal(next.begin(),next.end(),active_.begin(),[](const auto& a,const auto& b){return a.id==b.id;});
+  if(!same||generation_<0){active_=std::move(next);ids_.resize(active_.size());for(std::size_t i=0;i<ids_.size();++i)ids_[i]=i;++generation_;}
+  dirty_=false;previous_=c;previousW_=w;previousH_=h;previousBudget_=budget;
+ }
  public:
  explicit GaiaPages(const std::filesystem::path& dir){
   std::ifstream in(dir/"index.tsv");std::string line;if(!std::getline(in,line)||line!="UA-GAIA-PAGES-1")return;
@@ -29,29 +63,42 @@ class GaiaPages {
  }
  bool available()const{return !pages_.empty();}
  std::size_t pages()const{return pages_.size();}
+ std::size_t residentPages()const{return cache_.size();}
  const std::vector<Object>& objects()const{return active_;}
  const std::vector<std::size_t>& ids()const{return ids_;}
- int page()const{return current_;}
+ int page()const{return generation_;}
  const std::string& error()const{return error_;}
- void update(const Camera& c,int w,int h){
-  if(pending_.valid()){
-   if(pending_.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
-   try{active_=pending_.get();current_=requested_;ids_.resize(active_.size());for(std::size_t i=0;i<ids_.size();++i)ids_[i]=i;error_.clear();}
-   catch(const std::exception& e){error_=e.what();}
+ void update(const Camera& c,int w,int h,std::size_t budget=maxDraw){
+  if(w<=0||h<=0||pages_.empty())return;
+  if(pending_.valid()&&pending_.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+   try{auto data=pending_.get();if(wanted(requested_)){
+     if(cache_.size()>=maxResident){auto it=std::find_if(cache_.begin(),cache_.end(),[&](const auto& r){return !wanted(r.index);});if(it!=cache_.end())cache_.erase(it);else cache_.erase(cache_.begin());}
+     cache_.push_back({requested_,std::move(data)});dirty_=true;
+    }error_.clear();}
+   catch(const std::exception& e){error_=e.what();failed_.insert(requested_);}
+   requested_=-1;
   }
-  auto now=std::chrono::steady_clock::now();if(now<next_||pages_.empty()||w<=0||h<=0)return;next_=now+std::chrono::milliseconds(750);
-  Vec f=c.forward(),r=c.right(),u=c.up();double ty=std::tan(pi/6),tx=ty*w/h;int best=-1;double score=-1;
-  for(std::size_t i=0;i<pages_.size();++i){auto& p=pages_[i];Vec center=(p.lo+p.hi)*.5-c.position,half=(p.hi-p.lo)*.5;
-   auto visible=[&](Vec n){return center.dot(n)+std::abs(n.x)*half.x+std::abs(n.y)*half.y+std::abs(n.z)*half.z>=0;};
-   if(!visible(f)||!visible(f*tx+r)||!visible(f*tx-r)||!visible(f*ty+u)||!visible(f*ty-u))continue;
-   double d=center.length(),radius=half.length(),alignment=d>0?center.dot(f)/d:1.;
-   double q=(.1+std::max(0.,alignment))*std::min(2.,radius/std::max(.01,d-radius));
-   if(int(i)==current_)q*=1.15;
-   if(q>score){score=q;best=int(i);}
+  auto now=std::chrono::steady_clock::now();
+  if(now>=next_){
+   next_=now+std::chrono::milliseconds(500);
+   Vec f=c.forward(),r=c.right(),u=c.up();double ty=std::tan(pi/6),tx=ty*w/h;
+   std::vector<std::pair<double,int>> scores;scores.reserve(pages_.size());
+   for(std::size_t i=0;i<pages_.size();++i){if(failed_.contains(int(i)))continue;auto& p=pages_[i];Vec center=(p.lo+p.hi)*.5-c.position,half=(p.hi-p.lo)*.5;
+    auto visible=[&](Vec n){return center.dot(n)+std::abs(n.x)*half.x+std::abs(n.y)*half.y+std::abs(n.z)*half.z>=0;};
+    if(!visible(f)||!visible(f*tx+r)||!visible(f*tx-r)||!visible(f*ty+u)||!visible(f*ty-u))continue;
+    double d=center.length(),radius=half.length(),alignment=d>0?center.dot(f)/d:1.;
+    double q=(.1+std::max(0.,alignment))*(.01+std::min(2.,radius/std::max(.01,d-radius)));if(cached(int(i)))q*=1.08;
+    scores.emplace_back(q,int(i));
+   }
+   std::size_t count=std::min(maxResident,scores.size());std::partial_sort(scores.begin(),scores.begin()+count,scores.end(),[](auto a,auto b){return a.first==b.first?a.second<b.second:a.first>b.first;});
+   std::vector<int> next;for(std::size_t i=0;i<count;++i)next.push_back(scores[i].second);
+   if(next!=wanted_){wanted_=std::move(next);dirty_=true;}
+   if((c.position-previous_.position).length()>1e-9||c.yaw!=previous_.yaw||c.pitch!=previous_.pitch||w!=previousW_||h!=previousH_||budget!=previousBudget_)dirty_=true;
   }
-  if(best<0||best==current_)return;
-  requested_=best;auto p=pages_[std::size_t(best)];
-  pending_=std::async(std::launch::async,[p]{auto a=loadCatalog(p.file,p.count);if(a.size()!=p.count)throw std::runtime_error("Gaia page count mismatch");for(auto& o:a)if(o.kind!=Kind::star||o.source!="ESA Gaia DR3")throw std::runtime_error("Invalid Gaia page");return a;});
+  if(dirty_)publish(c,w,h,budget);
+  if(!pending_.valid())for(int index:wanted_)if(!cached(index)&&!failed_.contains(index)){
+   requested_=index;auto p=pages_[std::size_t(index)];pending_=std::async(std::launch::async,[p]{auto a=loadCatalog(p.file,p.count);if(a.size()!=p.count)throw std::runtime_error("Gaia page count mismatch");for(auto& o:a)if(o.kind!=Kind::star||o.source!="ESA Gaia DR3"||o.distancePc<=0)throw std::runtime_error("Invalid Gaia page");return a;});break;
+  }
  }
 };
 }
