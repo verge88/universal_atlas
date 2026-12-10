@@ -27,7 +27,7 @@ std::vector<Object> loadCatalog(const std::filesystem::path& path){
   while(true){auto end=line.find('\t',at);f.push_back(line.substr(at,end==std::string::npos?end:end-at));if(end==std::string::npos)break;at=end+1;}
   if(f.size()!=8)throw std::runtime_error("Malformed catalog line");
   Object o;o.id=f[0];o.name=f[1];o.source=f[6];o.note=f[7];
-  if(f[2]=="star")o.kind=Kind::star;else if(f[2]=="planet")o.kind=Kind::exoplanet;else if(f[2]=="galaxy")o.kind=Kind::galaxy;else throw std::runtime_error("Unknown object kind");
+  if(f[2]=="star")o.kind=Kind::star;else if(f[2]=="planet")o.kind=Kind::exoplanet;else if(f[2]=="galaxy")o.kind=Kind::galaxy;else if(f[2]=="nebula")o.kind=Kind::nebula;else if(f[2]=="cluster")o.kind=Kind::cluster;else throw std::runtime_error("Unknown object kind");
   o.ra=number(f[3]);o.dec=number(f[4]);o.distancePc=number(f[5]);
   if(o.id.empty()||o.name.empty()||o.ra<0||o.ra>360||o.dec<-90||o.dec>90||o.distancePc<0||!ids.insert(o.id).second)throw std::runtime_error("Invalid or duplicate catalog object");
   if(o.kind==Kind::star){auto tag=[&](const char* key,double fallback){auto at=o.note.find(key);if(at==std::string::npos)return fallback;at+=std::string(key).size();auto end=o.note.find(';',at);try{return number(o.note.substr(at,end-at));}catch(const std::exception&){return fallback;}};double l=tag("Lsun=",0),bv=tag("B-V=",99);if(l>0&&l<=1e8)o.luminositySolar=l;if(bv>=-.5&&bv<=3)o.colorIndex=bv;

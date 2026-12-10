@@ -1,4 +1,5 @@
 #include "atlas/spatial.hpp"
+#include "atlas/minor.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -21,7 +22,7 @@ SpatialIndex::SpatialIndex(const std::vector<Object>& objects){
  roots_.fill(-1);
  std::array<std::vector<std::size_t>,7> groups;
  for(std::size_t i=0;i<objects.size();++i){
-  const auto& o=objects[i];
+  const auto& o=objects[i];if(isMinor(o.kind)||o.kind==Kind::nebula||o.kind==Kind::cluster)continue;
   if(o.kind==Kind::galaxy){groups[6].push_back(i);continue;}
   if(!visible(o,Mode::galactic))continue;
   if(o.kind==Kind::exoplanet){groups[5].push_back(i);if(visible(o,Mode::local))groups[2].push_back(i);continue;}

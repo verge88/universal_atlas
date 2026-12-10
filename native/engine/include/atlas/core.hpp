@@ -17,7 +17,7 @@ struct Vec {
  double length()const{return std::hypot(x,y,z);}
  Vec unit()const{double n=length();return n>0?*this/n:Vec{};}
 };
-enum class Kind {star,exoplanet,galaxy};
+enum class Kind {star,exoplanet,galaxy,nebula,asteroid,dwarf,comet,cluster};
 struct Object {
  std::string id,name,source,note;
  Kind kind{};
@@ -26,6 +26,7 @@ struct Object {
  double luminositySolar=0; // HYG estimate; zero means unavailable
  double colorIndex=99; // B-V; 99 means unavailable
  double apparentMagnitude=99,absoluteMagnitude=99,gaiaColor=99;
+ double radiusKm=0;
 };
 Vec cartesian(double ra,double dec,double distance);
 std::vector<Object> loadCatalog(const std::filesystem::path& path);

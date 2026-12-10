@@ -191,7 +191,9 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
  auto f=cam.forward(),r=cam.right(),u=cam.up();
  const float forward[]={float(f.x),float(f.y),float(f.z)},right[]={float(r.x),float(r.y),float(r.z)},up[]={float(u.x),float(u.y),float(u.z)};
  const float viewport[]={float(w),float(h)},focal=float(h/(2*std::tan(pi/6)));
- rlDrawRenderBatchActive();rlEnableDepthTest();rlEnableDepthMask();rlDisableColorBlend();rlEnableShader(shader_);
+ bool hasDisc=false;
+ if(!model){const double focalPx=h/(2*std::tan(pi/6));for(auto id:ids){const auto& o=objects[id];if(o.kind!=Kind::star)continue;Vec d=o.position-cam.position;double z=d.dot(cam.forward()),radius=estimatedRadiusPc(o);if(z>0&&d.length()>radius&&radius*focalPx/z>=resolvedStarPixels){hasDisc=true;break;}}}
+ rlDrawRenderBatchActive();if(hasDisc){rlEnableDepthTest();rlEnableDepthMask();}else rlDisableDepthTest();rlDisableColorBlend();rlEnableShader(shader_);
  rlSetUniform(uniforms_[0],c.hi.data(),RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[1],c.lo.data(),RL_SHADER_UNIFORM_VEC3,1);
  rlSetUniform(uniforms_[2],forward,RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[3],right,RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[4],up,RL_SHADER_UNIFORM_VEC3,1);
  rlSetUniform(uniforms_[5],viewport,RL_SHADER_UNIFORM_VEC2,1);rlSetUniform(uniforms_[6],&focal,RL_SHADER_UNIFORM_FLOAT,1);
@@ -199,7 +201,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
  rlSetUniform(uniforms_[7],&halo,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[8],&lin,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[9],&ev,RL_SHADER_UNIFORM_FLOAT,1);
  rlEnableVertexArray(vao_);
  // First establish the opaque stellar surfaces and depth; then add only visible optical wings/points.
- int pass=0;rlSetUniform(uniforms_[10],&pass,RL_SHADER_UNIFORM_INT,1);rlDrawVertexArrayInstanced(0,6,int(ids.size()));
+ int pass=0;if(hasDisc){rlSetUniform(uniforms_[10],&pass,RL_SHADER_UNIFORM_INT,1);rlDrawVertexArrayInstanced(0,6,int(ids.size()));}
  rlDisableDepthMask();rlEnableColorBlend();rlSetBlendMode(BLEND_ADDITIVE);
  pass=1;rlSetUniform(uniforms_[10],&pass,RL_SHADER_UNIFORM_INT,1);rlDrawVertexArrayInstanced(0,6,int(ids.size()));
  rlDisableVertexArray();rlDisableShader();rlSetBlendMode(BLEND_ALPHA);rlEnableDepthMask();rlDisableDepthTest();

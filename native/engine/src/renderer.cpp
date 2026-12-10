@@ -1,5 +1,6 @@
 #include "atlas/renderer.hpp"
 #include "atlas/solar.hpp"
+#include "atlas/minor.hpp"
 #include "atlas/universe.hpp"
 #include "raymath.h"
 #include <algorithm>
@@ -70,6 +71,17 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
   }
  }
 
+}
+void Renderer::additional(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int selected,int filter,int w,int h){
+ for(auto id:ids){const auto& o=objects[id];if(filter&&filter!=int(o.kind)+1)continue;
+  if(isMinor(o.kind)&&!solarDetail(cam.position))continue;
+  auto p=cam.project(o.position,w,h);if(!p||!onscreen(*p,w,h))continue;
+  bool minor=isMinor(o.kind);Color c=o.kind==Kind::nebula?Color{220,116,181,255}:o.kind==Kind::cluster?Color{255,220,150,255}:o.kind==Kind::dwarf?Color{190,170,152,255}:o.kind==Kind::comet?Color{100,220,230,255}:Color{145,139,130,255};
+  float r=minor?float(std::clamp(o.radiusKm/auKm/pcAu*h/(2*std::tan(pi/6)*p->depth),1.5,1200.)):5.f;
+  if(minor&&r>3){DrawCircleGradient(int(p->x),int(p->y),r,c,Color{28,25,24,255});}else if(minor)DrawCircleV(point(*p),r,c);else{DrawCircleLines(int(p->x),int(p->y),r,c);DrawCircleV(point(*p),1,c);}
+  if(int(id)==selected||o.kind==Kind::dwarf||!minor){DrawText(o.name.c_str(),int(p->x+r+4),int(p->y),int(12*labelScale_),c);}
+  hits_.push_back({id,p->x,p->y,std::max(9.,double(r))});
+ }
 }
 std::optional<std::size_t> Renderer::pick(float x,float y)const{
  double best=144;std::optional<std::size_t> index;

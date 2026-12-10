@@ -8,6 +8,7 @@ on:
       - 'scripts/fetch_planet_textures.py'
       - 'scripts/fetch_mola.py'
       - 'scripts/fetch_lola.py'
+      - 'scripts/fetch_minor.py'
       - 'scripts/fetch_satellite_maps.py'
       - 'scripts/catalog.py'
       - 'scripts/galaxies.py'
@@ -20,6 +21,7 @@ on:
       - 'scripts/fetch_planet_textures.py'
       - 'scripts/fetch_mola.py'
       - 'scripts/fetch_lola.py'
+      - 'scripts/fetch_minor.py'
       - 'scripts/fetch_satellite_maps.py'
       - '.github/workflows/native.yml'
   workflow_dispatch:
@@ -73,6 +75,10 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         run: python scripts/galaxies.py
+      - name: Fetch JPL minor bodies
+        continue-on-error: true
+        timeout-minutes: 8
+        run: python scripts/fetch_minor.py
       - name: Fetch Gaia DR3 sample
         continue-on-error: true
         timeout-minutes: 12
