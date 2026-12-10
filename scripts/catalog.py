@@ -39,6 +39,13 @@ def build():
         except (ValueError, TypeError): continue
         item=record("HYG "+row["id"], row.get("proper") or ("HIP "+row["hip"] if row.get("hip") else "HYG "+row["id"]), "star", ra,row["dec"],row["dist"],"HYG v4.1 / Astronexus")
         if item and item["distance"]<100000:
+            for source, field, lo, hi in (("lum","luminosity_solar",0,1e8),("ci","color_index",-.5,3)):
+                try:
+                    value=float(row.get(source,""))
+                    if math.isfinite(value) and lo<=value<=hi:
+                        item[field]=value
+                except (ValueError,TypeError):
+                    pass
             stars.append(item)
     query="select pl_name,hostname,ra,dec,sy_dist,pl_rade,pl_bmasse from pscomppars where sy_dist is not null and ra is not null and dec is not null"
     planets=[]

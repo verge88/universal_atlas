@@ -23,6 +23,8 @@ struct Object {
  Kind kind{};
  double ra{},dec{},distancePc{};
  Vec position{};
+ double luminositySolar=0; // HYG estimate; zero means unavailable
+ double colorIndex=99; // B-V; 99 means unavailable
 };
 Vec cartesian(double ra,double dec,double distance);
 std::vector<Object> loadCatalog(const std::filesystem::path& path);

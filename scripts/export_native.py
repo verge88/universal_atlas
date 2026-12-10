@@ -22,6 +22,11 @@ def export(inputs, output):
                 if kind not in counts or not all(map(math.isfinite,(ra,dec,distance))) or not (0<=ra<=360 and -90<=dec<=90 and distance>=0):
                     raise ValueError(f"Invalid record {id}")
                 note=o.get("note","")
+                if kind=="star":
+                    for field, tag, lo, hi in (("luminosity_solar","Lsun",0,1e8),("color_index","B-V",-.5,3)):
+                        value=o.get(field)
+                        if isinstance(value,(int,float)) and math.isfinite(value) and lo<=value<=hi:
+                            note+=f" {tag}={value:.12g};"
                 if o.get("distance_type"):note+=" Distance convention: "+o["distance_type"]
                 if o.get("parallax_mas") is not None:note+=f" Parallax: {o['parallax_mas']} mas; S/N: {o.get('parallax_snr')}; epoch J2016.0; distance=1000/parallax."
                 f.write("\t".join(map(text,[id,o["name"],kind,format(ra,".17g"),format(dec,".17g"),format(distance,".17g"),o["source"],note]))+"\n")

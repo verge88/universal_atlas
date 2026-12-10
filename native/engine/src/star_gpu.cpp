@@ -3,17 +3,19 @@
 #include "raylib.h"
 #include "rlgl.h"
 #include <cstddef>
+#include <algorithm>
 #include <stdexcept>
 namespace ua {
 namespace {
 constexpr int capacity=65536;
-struct Instance{float hi[3],lo[3],color[3],radius;};
+struct Instance{float hi[3],lo[3],color[3],radius,luminosity;};
 constexpr const char* vs=R"GLSL(#version 330 core
 layout(location=0) in vec2 corner;
 layout(location=1) in vec3 positionHigh;
 layout(location=2) in vec3 positionLow;
 layout(location=3) in vec3 pointColor;
 layout(location=4) in float pointRadius;
+layout(location=5) in float luminosity;
 uniform vec3 cameraHigh,cameraLow,forwardDir,rightDir,upDir;
 uniform vec2 viewport;
 uniform float focal;
@@ -25,7 +27,15 @@ void main(){
  uv=corner;rgb=pointColor;
  if(z<=1e-12){gl_Position=vec4(3.,3.,0.,1.);return;}
  vec2 center=vec2(dot(relative,rightDir),dot(relative,upDir))*focal/z;
- vec2 pixel=center+corner*pointRadius;
+ float radius=pointRadius;
+ if(luminosity>0.){
+  float distance=max(length(relative),1e-8);
+  float mag=4.83-2.5*log(luminosity)/log(10.)+5.*log(distance/10.)/log(10.);
+  // Display mapping preserves atlas visibility, not calibrated telescope photometry.
+  radius=clamp(2.4-.25*mag,1.,7.);
+  rgb*=clamp(.85-.085*mag,.17,1.);
+ }
+ vec2 pixel=center+corner*radius;
  gl_Position=vec4(pixel*2./viewport,0.,1.);
 }
 )GLSL";
@@ -55,7 +65,7 @@ void StarGpu::init(){
  if(!quad_||!instances_)throw std::runtime_error("Cannot allocate native star buffers");
  rlEnableVertexBuffer(instances_);
  auto attr=[](int index,int count,int offset){rlSetVertexAttribute(index,count,RL_FLOAT,false,sizeof(Instance),offset);rlEnableVertexAttribute(index);rlSetVertexAttributeDivisor(index,1);};
- attr(1,3,offsetof(Instance,hi));attr(2,3,offsetof(Instance,lo));attr(3,3,offsetof(Instance,color));attr(4,1,offsetof(Instance,radius));
+ attr(1,3,offsetof(Instance,hi));attr(2,3,offsetof(Instance,lo));attr(3,3,offsetof(Instance,color));attr(4,1,offsetof(Instance,radius));attr(5,1,offsetof(Instance,luminosity));
  rlDisableVertexArray();rlDisableVertexBuffer();ready_=true;
 }
 StarGpu::~StarGpu(){
@@ -72,6 +82,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
    const bool star=o.kind==Kind::star,galaxy=o.kind==Kind::galaxy;
    const std::array<float,3> col=star?std::array<float,3>{.76f,.85f,1.f}:galaxy?std::array<float,3>{.96f,.59f,.88f}:std::array<float,3>{.22f,.88f,.72f};
    Instance a{};for(int k=0;k<3;++k){a.hi[k]=p.hi[k];a.lo[k]=p.lo[k];a.color[k]=col[k];}a.radius=star?2.f:galaxy?3.f:3.5f;
+   if(star&&!model){a.luminosity=float(o.luminositySolar);if(o.colorIndex<90){float t=float(std::clamp((o.colorIndex+.3)/1.8,0.,1.));a.color[0]=.68f+.32f*t;a.color[1]=.78f+.15f*(1.f-t);a.color[2]=1.f-.54f*t;}}
    if(model){float warm=float(std::exp(-o.position.length()*4));a.color[0]=.12f+.25f*warm;a.color[1]=.20f+.08f*warm;a.color[2]=.34f-.14f*warm;a.radius=.95f;}data.push_back(a);
   }
   if(!data.empty())rlUpdateVertexBuffer(instances_,data.data(),int(data.size()*sizeof(Instance)),0);
