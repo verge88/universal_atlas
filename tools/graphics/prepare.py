@@ -88,8 +88,11 @@ def demo_observations(args):
             # Browse images: choose a central or off-sunspot patch, not a map of the full sphere.
             if key=="hmi": cx,cy=w//2,h//2
             else: cx,cy=int(w*.66),int(h*.36)
-            extent=min(w,h)//3
-            patch=image.crop((cx-extent//2,cy-extent//2,cx+extent//2,cy+extent//2)).resize((512,512),Image.Resampling.LANCZOS)
+            # Use the largest safe square around the chosen center, retaining up
+            # to 1024 source samples per side instead of reducing every crop to 512.
+            extent=min(min(w,h)//2,2*min(cx,w-cx,cy,h-cy))
+            extent=max(2,extent//2*2)
+            patch=image.crop((cx-extent//2,cy-extent//2,cx+extent//2,cy+extent//2)).resize((1024,1024),Image.Resampling.LANCZOS)
             data=np.asarray(patch,dtype=np.float32)
         lo,hi=np.percentile(data,[2,98])
         if hi<=lo: raise ValueError("flat observation")
@@ -97,7 +100,8 @@ def demo_observations(args):
         gray=np.concatenate((gray,gray[:,::-1]),axis=1)
         images[key]=np.concatenate((gray,gray[::-1,:]),axis=0)
         metadata[key]={"url":url,"credit":credit,"date":date,"sha256":hashlib.sha256(payload).hexdigest(),
-                       "processing":"grayscale percentile-normalized mirrored browse-image crop"}
+                       "native_image_px":[w,h],"native_crop_px":[extent,extent],"output_tile_px":[2048,2048],
+                       "processing":"grayscale percentile-normalized mirrored crop; interpolation does not create observed detail"}
     rgb=np.stack((images["hinode0"],images["hinode1"],images["hmi"],np.ones_like(images["hmi"])),axis=2).astype(np.float32)
     write_uaf(args.out/"photosphere.uaf",rgb)
     with OpenEXR.File({"compression":OpenEXR.ZIP_COMPRESSION},{"RGBA":rgb}) as exr:

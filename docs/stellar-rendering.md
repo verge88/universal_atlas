@@ -42,3 +42,7 @@ The main executable reads optional UAF1 RGBA32F assets from data/graphics next t
 * HDR adds wide veiling glare and faint chromatic spread; triplanar observed detail blends by projected radius. These changes do not alter physical luminosity or orbital physics.
 
 See tools/graphics/README.md and the separate graphics-assets workflow for preparation and verification. Install the generated UAF files in data/graphics beside the executable and restart. The safe renderer ignores advanced assets. Hardware screenshots and GPU timings remain necessary before judging fidelity.
+
+## High-resolution photosphere
+
+The CPU fallback no longer hard-caps resolved disks at 256 pixels: quality-dependent quantized caches reach 384/768/1024. The modern renderer shades native framebuffer pixels and adds independently resolved 84/168/336/672-frequency layers with pixel-footprint/limb fading, a floor on fine scale for giant stars and quality gating. The observation pack now uses a 2048 atlas (actual source crop dimensions are recorded), repeat wrapping and trilinear mipmaps; older packs still load. The HUD reports the selected renderer and material resolution. The change trades CPU update speed and texture memory for detail; visual comparisons and hardware timings are still required.

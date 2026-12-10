@@ -89,6 +89,10 @@ int main(){try{
  check(stellarDetailWeight(120.,.3,65.,180.)<stellarDetailWeight(120.,1.,65.,180.),"limb suppresses unresolved detail");
  check(stellarFaculaBoost(0.)>stellarFaculaBoost(1.),"limb facula contrast");
  // Third-party isotropic noise and display radiance stay finite and deterministic.
+ check(stellarSurfaceResolution(180.,2)==256&&stellarSurfaceResolution(690.,2)==768,"native-sized CPU photosphere");
+ check(stellarSurfaceResolution(4000.,0)==384&&stellarSurfaceResolution(4000.,1)==768&&stellarSurfaceResolution(4000.,2)==1024,"bounded quality budgets");
+ check(stellarFrequencyWeight(100.,168.,1.)==0.&&stellarFrequencyWeight(800.,168.,1.)==1.,"frequency resolved by pixels");
+ check(stellarFrequencyWeight(600.,168.,.2)<stellarFrequencyWeight(600.,168.,1.),"limb antialiasing");
  check(stellarGranulationContrast(16000.)<stellarGranulationContrast(5772.),"hot star lower surface contrast");
  check(stellarDisplayRadiance(16000.)>stellarDisplayRadiance(5772.),"hot star display radiance");
  for(int i=0;i<64;++i){

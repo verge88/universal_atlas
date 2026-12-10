@@ -671,7 +671,8 @@ int main(int argc,char** argv){
      else{
       std::string sunDist=units(cam.position.length()),speed=units(cam.speed);
       uiText(("Sun distance: "+sunDist+" | "+speed+"/s").c_str(),24,183,14,SKYBLUE);
-      uiText(TextFormat("%zu GPU points | %zu tiles",renderer.candidates(),renderer.tiles()),24,204,13,LIGHTGRAY);
+      if(renderer.stellarFallback())uiText(TextFormat("Stars CPU %d px | %zu objects",renderer.stellarFallbackResolution(),renderer.candidates()),24,204,13,ORANGE);
+      else uiText(TextFormat("Stars GLSL | obs %d px | %zu pts",renderer.stellarObservationResolution(),renderer.candidates()),24,204,13,LIGHTGRAY);
       if(gaia&&gaiaArchive.available())uiText(TextFormat("Gaia: %zu/%zu pages | %zu stars",gaiaArchive.residentPages(),gaiaArchive.pages(),gaiaArchive.objects().size()),24,244,12,SKYBLUE);
       uiText(TextFormat("G %s | L %zu | %s",gaia?(gaiaArchive.page()>=0?"Gaia archive":"Gaia sample"):gaiaAvailable?"HYG":"HYG (no Gaia)",budget,filter==0?"all":filter==1?"stars":filter==2?"hosts":filter==3?"galaxies":filter==4?"nebulae":filter==5?"asteroids":filter==6?"dwarfs":filter==7?"comets":"clusters"),24,225,13,LIGHTGRAY);
       uiText(TextFormat("JD %.2f | %.0f days/sec",jd,rate),24,246,13,LIGHTGRAY);

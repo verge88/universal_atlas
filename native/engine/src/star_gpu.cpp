@@ -12,7 +12,6 @@
 namespace ua {
 namespace {
 constexpr int capacity=131072;
-constexpr int fallbackSurfaceMin=128,fallbackSurfaceMax=256;
 unsigned char displayByte(double light,double gain,bool linear){
  double c=std::max(0.,light*gain);
  if(!linear){
@@ -249,7 +248,9 @@ vec2 cellularGranules(vec3 p,float time){
 float observedGranules(vec3 p){
  vec3 w=pow(abs(normalize(p)),vec3(4.));w/=max(.001,w.x+w.y+w.z);
  vec3 q=p*4.;
- vec3 obs=w.x*texture(observedDetail,fract(q.yz)).rgb+w.y*texture(observedDetail,fract(q.xz)).rgb+w.z*texture(observedDetail,fract(q.xy)).rgb;
+ // Repeat wrap with continuous coordinates preserves mip derivatives across
+ // tile boundaries. The observation atlas already has mirrored edges.
+ vec3 obs=w.x*texture(observedDetail,q.yz).rgb+w.y*texture(observedDetail,q.xz).rgb+w.z*texture(observedDetail,q.xy).rgb;
  // Grayscale FITS assets have identical channels; demo assets hold two
  // Hinode frames plus an HMI crop. This is a visual crossfade, not physical time.
  float phase=.5+.5*sin(surfaceOptions.x*.13);
@@ -262,6 +263,9 @@ float assetDensity(vec3 p){
  vec2 a=(vec2(mod(z,8.),floor(z/8.))*64.+q.xy+.5)/512.;
  vec2 b=(vec2(mod(z1,8.),floor(z1/8.))*64.+q.xy+.5)/512.;
  return mix(texture(plasmaVolume,a).r,texture(plasmaVolume,b).r,fract(q.z));
+}
+float fineWeight(float radiusPixels,float frequency,float mu){
+ return smoothstep(1.6,4.,radiusPixels*clamp(mu,.05,1.)/frequency);
 }
 float surfacePattern(vec3 n,float mu){
  float t=surfaceOptions.x;
@@ -291,7 +295,26 @@ float surfacePattern(vec3 n,float mu){
   sub=(.7*a+.3*b-.5)*.28*micro;
  }
  float facularLimb=.55+1.15*(1.-mu);
- float heat=clamp(.73+.34*lane+.18*core+(-.36*spots+.12*faculae*facularLimb)*surfaceOptions.w*profile.z+pulse+sub,.17,1.55);
+ // Add independent, band-limited microstructure, not a rescaled coarse texture.
+ // Preserve small turbulent cells even on a large supergiant.
+ float fineScale=max(.75,profile.y);
+ float f0=84.*fineScale,f1=168.*fineScale,f2=336.*fineScale,f3=672.*fineScale;
+ float actualRadius=discRadius;
+ float w0=fineWeight(actualRadius,f0,mu),w1=fineWeight(actualRadius,f1,mu);
+ float w2=fineWeight(actualRadius,f2,mu),w3=fineWeight(actualRadius,f3,mu);
+ float sharp=0.;
+ if(w0>0.){
+  vec3 fineP=q*f0+vec3(t*.12,5.,t*.18);
+  // Cellular edge structure, gently distorted with simplex noise.
+  vec2 tiny=cellularGranules(fineP,.30*t);
+  float aa=clamp(f0/max(actualRadius*max(mu,.05),1.),.015,.25);
+  float edge=smoothstep(.02,.15+aa,tiny.y);
+  sharp+=w0*(.24*(edge-.68)+.14*snoise(fineP*1.6));
+ }
+ if(plasmaQuality>0&&w1>0.)sharp+=.13*w1*snoise(q*f1+vec3(t*.19,7.,t*.11));
+ if(plasmaQuality>0&&w2>0.)sharp+=.10*w2*snoise(q*f2+vec3(3.,t*.23,11.));
+ if(plasmaQuality>1&&w3>0.)sharp+=.07*w3*snoise(q*f3+vec3(11.,t*.17,2.));
+ float heat=clamp(.73+.34*lane+.18*core+(-.36*spots+.12*faculae*facularLimb)*surfaceOptions.w*profile.z+pulse+sub+sharp,.17,1.55);
  // A small disc should not sparkle with unresolved high-frequency granulation.
  if(observedOn==1&&surfaceOptions.y>.5){
   float observed=observedGranules(rotateStellar(n,t)+vec3(t*.003));
@@ -551,6 +574,12 @@ void StarGpu::init(){
  attr(1,3,offsetof(Instance,hi));attr(2,3,offsetof(Instance,lo));attr(3,3,offsetof(Instance,color));attr(4,4,offsetof(Instance,properties));attr(5,1,offsetof(Instance,seed));attr(6,3,offsetof(Instance,profile));
  rlDisableVertexArray();rlDisableVertexBuffer();ready_=true;
  observedDetail_=loadFloatAsset("photosphere.uaf");
+ if(observedDetail_.id){
+  SetTextureWrap(observedDetail_,TEXTURE_WRAP_REPEAT);
+  GenTextureMipmaps(&observedDetail_);
+  SetTextureFilter(observedDetail_,observedDetail_.mipmaps>1?TEXTURE_FILTER_TRILINEAR:TEXTURE_FILTER_BILINEAR);
+  TraceLog(LOG_INFO,"Stellar observation texture: %dx%d, %d mip levels",observedDetail_.width,observedDetail_.height,observedDetail_.mipmaps);
+ }
  plasmaVolume_=loadFloatAsset("plasma.uaf",512,512);
  particleAtlas_=loadFloatAsset("particles.uaf",24,256);
  TraceLog(LOG_INFO,"Stellar photographic GLSL ready");
@@ -643,10 +672,10 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
  if(center.length()<=1.||center.z<=0.)return false;
  auto bounds=bodyBounds(center,1.,w,h);if(!bounds)return false;
  double x0=std::floor(bounds->x0),y0=std::floor(bounds->y0),width=std::ceil(bounds->x1)-x0,height=std::ceil(bounds->y1)-y0;
- int size=std::max(width,height)>380?fallbackSurfaceMax:fallbackSurfaceMin;
- // Adaptive update budget: at most 24 or 15 temporal phases/sec. Camera motion
- // can still invalidate a view; textures are bounded and reused for up to 3 stars.
- double hz=size==fallbackSurfaceMax?15.:24.;
+ int size=stellarSurfaceResolution(std::max(width,height),plasmaQuality_);
+ // Large CPU caches are deliberately updated less often; GLSL is the
+ // full-frame-rate renderer. Geometry remains cached between phases.
+ double hz=size>768?2.:size>384?4.:size>256?8.:15.;
  auto profile=stellarVisualProfile(star);
  double time=std::floor(double(surface_[0])*profile.rotation*hz)/hz;
  double gain=linear?1.:std::exp2(exposure);
@@ -682,10 +711,11 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
    const auto& g=cache.geometry[i];if(g.coverage<=0)continue;
    Vec n{g.x,g.y,g.z};double alpha=g.coverage,mu=g.mu;
    double limb=std::lerp(1.,stellarLimbDarkening(mu,warm),std::lerp(.57,.85,warm));
-   double pixelRadius=std::min(disc,disc*size/std::max(width,height))/profile.cellScale;
+   double actualRadius=std::min(disc,disc*size/std::max(width,height));
+   double pixelRadius=actualRadius/profile.cellScale;
    double localFine=stellarDetailWeight(pixelRadius,mu,65.,180.);
    double micro=stellarDetailWeight(pixelRadius,mu,85.,125.);
-   auto sample=compatibilityPhotosphere(n,seed,time,localFine,surface_[3]*profile.magnetic,mu,micro,profile.cellScale);
+   auto sample=compatibilityPhotosphere(n,seed,time,localFine,surface_[3]*profile.magnetic,mu,micro,profile.cellScale,actualRadius);
    double lane=sample.lane,heat=sample.heat;
    double pattern=std::lerp(.94,detail?heat:.92+.08*lane,stellarDetailWeight(pixelRadius,mu,24.,65.));
    double temp=stellarTemperature(star);
@@ -704,9 +734,10 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
   rlDrawRenderBatchActive();
   if(cache.texture.id&&cache.texture.width!=size){UnloadTexture(cache.texture);cache.texture={};}
   if(cache.texture.id)UpdateTexture(cache.texture,cache.pixels.data());
-  else{Image image{cache.pixels.data(),size,size,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};cache.texture=LoadTextureFromImage(image);if(!cache.texture.id)return false;SetTextureFilter(cache.texture,TEXTURE_FILTER_BILINEAR);SetTextureWrap(cache.texture,TEXTURE_WRAP_CLAMP);}
+  else{Image image{cache.pixels.data(),size,size,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};cache.texture=LoadTextureFromImage(image);if(!cache.texture.id)return false;SetTextureFilter(cache.texture,TEXTURE_FILTER_BILINEAR);SetTextureWrap(cache.texture,TEXTURE_WRAP_CLAMP);TraceLog(LOG_INFO,"Stellar CPU photosphere cache: %dx%d",size,size);}
   cache.parameters=parameters;cache.seed=seed;cache.gain=gain;cache.linear=linear;
  }
+ lastFallbackResolution_=size;
  DrawTexturePro(cache.texture,{0,0,float(size),float(size)},{float(x0),float(y0),float(width),float(height)},{0,0},0,WHITE);
  return true;
 }

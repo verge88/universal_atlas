@@ -21,6 +21,20 @@ inline double smoothUnit(double x){
 inline double stellarDetailWeight(double radiusPixels,double mu,double start,double end){
  return smoothUnit((radiusPixels*std::clamp(mu,.25,1.)-start)/(end-start));
 }
+// Match a resolved CPU texture to the projected disk, within a quality-specific
+// memory/work budget. Quantizing sizes avoids reallocating for each pixel of zoom.
+inline int stellarSurfaceResolution(double diameter,int quality){
+ constexpr int caps[]={384,768,1024};
+ int cap=caps[std::clamp(quality,0,2)];
+ double requested=std::clamp(diameter,128.,double(cap));
+ int size=128;
+ while(size<requested&&size<cap)size=std::min(cap,size+128);
+ return size;
+}
+inline double stellarFrequencyWeight(double radiusPixels,double frequency,double mu){
+ // A feature should span multiple pixels; fade before Nyquist, especially at the limb.
+ return smoothUnit((radiusPixels*std::clamp(mu,.05,1.)/frequency-1.6)/2.4);
+}
 inline double stellarLimbDarkening(double mu,double warm){
  double x=1.-std::clamp(mu,0.,1.);warm=std::clamp(warm,0.,1.);
  return 1.-std::lerp(.48,.62,warm)*x-std::lerp(.12,.16,warm)*x*x;
@@ -186,7 +200,7 @@ inline double stellarSpotMask(double region){
  return .38*smoothUnit((region-.69)/.11)+.62*smoothUnit((region-.80)/.11);
 }
 struct PhotosphereSample {double lane,heat,spots,faculae;};
-inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,double time,double fine,double activity,double mu=1.,double micro=0.,double cellScale=1.){
+inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,double time,double fine,double activity,double mu=1.,double micro=0.,double cellScale=1.,double resolvedPixels=0.){
  double angle=.035*time*(1.-.24*normal.y*normal.y),c=std::cos(angle),ss=std::sin(angle);
  Vec q{c*normal.x+ss*normal.z,normal.y,-ss*normal.x+c*normal.z};
  Vec drift{surfaceNoise(q*5.+Vec{time*.11,0.,0.},seed)-.5,
@@ -206,6 +220,16 @@ inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,
  double sub=0.;
  if(micro>0.)sub=(surfaceNoise(warped*(95.*cellScale)+Vec{time*.17,0.,time*.31},seed^0x913du)-.5)*.24*std::clamp(micro,0.,1.);
  double act=std::clamp(activity,0.,2.);
+ // In addition to large convective cells, resolved stars have independent
+ // fine-scale structure; large giants must not lose all high frequencies.
+ double fineScale=std::max(.75,cellScale);
+ if(resolvedPixels>0.){
+  for(int k=0;k<3;++k){
+   double frequency=(k==0?84.:k==1?168.:336.)*fineScale;
+   double weight=stellarFrequencyWeight(resolvedPixels,frequency,mu);
+   if(weight>0.)sub+=(surfaceNoise(warped*frequency+Vec{time*.11,double(k)*7.3,time*.15},seed^std::uint32_t(0x3719u+97u*k))-.5)*weight*(k==0?.30:k==1?.23:.16);
+  }
+ }
  double heat=std::clamp(.73+.34*lane+.18*cell-.36*spots*act+.12*facula*stellarFaculaBoost(mu)*act+sub,.17,1.55);
  return {lane,heat,spots,facula};
 }

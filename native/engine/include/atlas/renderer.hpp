@@ -51,6 +51,9 @@ class Renderer {
  std::size_t candidates()const{return candidates_;}
  std::size_t tiles()const{return tiles_;}
  std::size_t uploads()const{return stars_.uploads();}
+ bool stellarFallback()const{return stars_.usingFallback();}
+ int stellarFallbackResolution()const{return stars_.fallbackResolution();}
+ int stellarObservationResolution()const{return stars_.observationResolution();}
  void additional(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int selected,int filter,int w,int h,bool includeMinor=true);
  void solar(const Camera& camera,double jd,int selected,int w,int h,bool physical,bool world=false,std::size_t idOffset=0,bool traced=false,const std::vector<Object>* extraObjects=nullptr,const std::vector<std::size_t>* extraIds=nullptr,int filter=0,int selectedCatalog=-1);
  std::optional<std::size_t> pick(float x,float y)const;
