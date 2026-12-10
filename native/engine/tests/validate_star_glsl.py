@@ -26,6 +26,13 @@ with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "orbital_body.frag"
     path.write_text(match.group(1), encoding="utf-8")
     subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
+    deep = (Path(__file__).resolve().parents[1] / "src/deep_gpu.cpp").read_text(encoding="utf-8")
+    match = re.search(r'constexpr const char\* evolutionFragment=R"GLSL\((.*?)\)GLSL";', deep, re.S)
+    if not match:
+        raise RuntimeError("Missing stellar evolution shader")
+    path = Path(tmp) / "evolution.frag"
+    path.write_text(match.group(1), encoding="utf-8")
+    subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
     hdr = (Path(__file__).resolve().parents[1] / "src/hdr.cpp").read_text(encoding="utf-8")
     for name in ("post", "downsample"):
         match = re.search(r'constexpr const char\* ' + name + r'=R"GLSL\((.*?)\)GLSL";', hdr, re.S)

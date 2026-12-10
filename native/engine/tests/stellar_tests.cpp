@@ -1,11 +1,24 @@
 #include "atlas/stellar.hpp"
 #include "atlas/stellar_surface.hpp"
+#include "atlas/stellar_evolution.hpp"
 #include "atlas/lighting.hpp"
 #include <iostream>
 #include <stdexcept>
 using namespace ua;
 static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
 int main(){try{
+ auto low=stellarEvolution(1.,.95),massive=stellarEvolution(12.,.95),veryMassive=stellarEvolution(28.,.95);
+ check(low.stage==EvolutionStage::remnant&&!low.neutronStar&&!low.blackHole,"white dwarf track");
+ check(massive.neutronStar&&!massive.blackHole&&veryMassive.blackHole,"compact remnant tracks");
+ check(stellarEvolution(12.,.87).stage==EvolutionStage::explosion,"supernova stage");
+ check(stellarEvolution(1.,.78).radiusSolar>stellarEvolution(1.,.2).radiusSolar,"giant expansion");
+ check(mainSequenceLifetimeGyr(12.)<mainSequenceLifetimeGyr(1.),"mass lifetime ordering");
+ auto particle=chargedParticleOffset(2.,.2,.1);
+ check(std::abs(std::hypot(particle.x,particle.z)-.1)<1e-12&&particle.y==.4,"helical particle invariant");
+ for(double mass:{1.,12.,28.})for(int i=0;i<=100;++i){
+  auto state=stellarEvolution(mass,double(i)/100.);
+  check(std::isfinite(state.luminositySolar)&&state.radiusSolar>=0.&&state.temperatureK>=0.,"bounded evolutionary tracks");
+ }
  check(std::abs(bvTemperature(.65)-5772)<30,"solar color temperature");
  check(bvTemperature(0)>bvTemperature(1.5),"temperature order");
  auto hot=stellarColor(15000),cool=stellarColor(3000);check(hot.z>hot.x&&cool.x>cool.z,"spectral color");

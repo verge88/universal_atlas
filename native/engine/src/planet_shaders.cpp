@@ -13,6 +13,43 @@ uniform vec3 extraDir[4],extraRgb[4];
 uniform float betaM,scaleR,scaleM,outerRadius,cloudOn,cloudClock,exposure,linearOutput,materialDetail,planetProfile;
 uniform sampler2D texture0;
 uniform float mapOn;
+uniform vec3 magneticAxis;
+uniform float auroraActivity,auroraTime;
+uniform int auroraSamples;
+vec3 surfaceAurora(vec3 observerPos,vec3 ray,vec3 lightDir,float limit){
+ if(auroraActivity<=0.)return vec3(0.);
+ // Earth: roughly 100–300 km, expressed in planetary radii.
+ float b=dot(observerPos,ray),p2=dot(observerPos-ray*b,observerPos-ray*b);
+ float h=1.048*1.048-p2;
+ if(h<=0.)return vec3(0.);
+ float lo=max(0.,-b-sqrt(h)),hi=min(limit,-b+sqrt(h));
+ float floorH=1.015*1.015-p2;
+ if(floorH>0.){
+  float innerLo=-b-sqrt(floorH),innerHi=-b+sqrt(floorH);
+  if(innerLo>lo)hi=min(hi,innerLo);else if(innerHi>lo)lo=max(lo,innerHi);
+ }
+ if(hi<=lo)return vec3(0.);
+ float ds=(hi-lo)/float(max(auroraSamples,1));
+ vec3 bx=normalize(cross(magneticAxis,vec3(0,0,1))),by=cross(magneticAxis,bx),result=vec3(0.);
+ for(int i=0;i<16;i++){
+  if(i>=auroraSamples)break;
+  vec3 p=observerPos+ray*(lo+(float(i)+.5)*ds);
+  float r=length(p);vec3 n=p/r;
+  float az=atan(dot(n,by),dot(n,bx));
+  float oval=acos(clamp(abs(dot(n,magneticAxis)),0.,1.))-.28;
+  oval+=.025*sin(az*8.+auroraTime*.35);
+  float curtain=.55+.25*sin(az*31.+auroraTime*.7)+.20*sin(az*71.-auroraTime*.4);
+  float band=exp(-oval*oval/.002);
+  float altitude=clamp((r-1.015)/.033,0.,1.);
+  float vertical=smoothstep(0.,.20,altitude)*(1.-smoothstep(.45,1.,altitude));
+  float night=1.-smoothstep(-.28,.05,dot(n,lightDir));
+  // Field-aligned curtains with fine travelling modulation.
+  float particle=.7+.3*sin(az*43.+altitude*18.-auroraTime*1.8);
+  vec3 tint=mix(vec3(.045,1.,.23),vec3(.75,.13,.42),altitude);
+  result+=tint*band*curtain*vertical*night*particle*ds/.033;
+ }
+ return result*auroraActivity*.35;
+}
 vec2 mapUV(vec3 p){p=normalize(p);return vec2(fract(.5-atan(p.z,p.x)/6.283185307),.5-asin(clamp(p.y,-1.,1.))/3.141592654);}
 
 const float PI=3.14159265359;
@@ -124,7 +161,8 @@ void main(){
  float disc=smoothstep(.99994,.99998,dot(d,sun));
  vec3 base=limit<1e5?vec3(0.):vec3(.001,.002,.006)+vec3(6.,5.2,3.8)*disc;
  vec4 cl=clouds(d,limit);
- finalColor=vec4(finishColor((base*tr*(1.-cl.a)+cl.rgb*tr+air)*solarFlux*lightGain),1.);
+ vec3 aurora=surfaceAurora(observer,d,sun,limit)*tr*(1.-cl.a);
+ finalColor=vec4(finishColor((base*tr*(1.-cl.a)+cl.rgb*tr+air)*solarFlux*lightGain+aurora),1.);
 }
 )GLSL";
 constexpr const char* groundVS=R"GLSL(#version 330 core
@@ -294,6 +332,43 @@ constexpr const char* safeSky=R"GLSL(#version 330 core
 uniform vec3 observer,sun,viewForward,viewRight,viewUp,airTint;
 uniform vec2 viewport;
 uniform float airHeight,airScale,airDensity,solarFlux,lightGain;
+uniform vec3 magneticAxis;
+uniform float auroraActivity,auroraTime;
+uniform int auroraSamples;
+vec3 surfaceAurora(vec3 observerPos,vec3 ray,vec3 lightDir,float limit){
+ if(auroraActivity<=0.)return vec3(0.);
+ // Earth: roughly 100–300 km, expressed in planetary radii.
+ float b=dot(observerPos,ray),p2=dot(observerPos-ray*b,observerPos-ray*b);
+ float h=1.048*1.048-p2;
+ if(h<=0.)return vec3(0.);
+ float lo=max(0.,-b-sqrt(h)),hi=min(limit,-b+sqrt(h));
+ float floorH=1.015*1.015-p2;
+ if(floorH>0.){
+  float innerLo=-b-sqrt(floorH),innerHi=-b+sqrt(floorH);
+  if(innerLo>lo)hi=min(hi,innerLo);else if(innerHi>lo)lo=max(lo,innerHi);
+ }
+ if(hi<=lo)return vec3(0.);
+ float ds=(hi-lo)/float(max(auroraSamples,1));
+ vec3 bx=normalize(cross(magneticAxis,vec3(0,0,1))),by=cross(magneticAxis,bx),result=vec3(0.);
+ for(int i=0;i<16;i++){
+  if(i>=auroraSamples)break;
+  vec3 p=observerPos+ray*(lo+(float(i)+.5)*ds);
+  float r=length(p);vec3 n=p/r;
+  float az=atan(dot(n,by),dot(n,bx));
+  float oval=acos(clamp(abs(dot(n,magneticAxis)),0.,1.))-.28;
+  oval+=.025*sin(az*8.+auroraTime*.35);
+  float curtain=.55+.25*sin(az*31.+auroraTime*.7)+.20*sin(az*71.-auroraTime*.4);
+  float band=exp(-oval*oval/.002);
+  float altitude=clamp((r-1.015)/.033,0.,1.);
+  float vertical=smoothstep(0.,.20,altitude)*(1.-smoothstep(.45,1.,altitude));
+  float night=1.-smoothstep(-.28,.05,dot(n,lightDir));
+  // Field-aligned curtains with fine travelling modulation.
+  float particle=.7+.3*sin(az*43.+altitude*18.-auroraTime*1.8);
+  vec3 tint=mix(vec3(.045,1.,.23),vec3(.75,.13,.42),altitude);
+  result+=tint*band*curtain*vertical*night*particle*ds/.033;
+ }
+ return result*auroraActivity*.35;
+}
 out vec4 finalColor;
 void main(){
  vec2 uv=(gl_FragCoord.xy-.5*viewport)/viewport.y;
@@ -308,6 +383,9 @@ void main(){
  float opacity=1.-exp(-density*airDensity);
  float disc=smoothstep(.99994,.99998,dot(d,sun));
  vec3 c=vec3(.001,.002,.006)*(1.-opacity)+(airTint*opacity*(.04+.96*lit/max(density,1e-6))+vec3(1.,.88,.65)*disc)*pow(max(0.,solarFlux*lightGain),1./2.2);
+ float groundLimit=(g>=0.&&-b-sqrt(g)>0.)?-b-sqrt(g):1e6;
+ vec3 emission=surfaceAurora(observer,d,sun,groundLimit)*(1.-.7*opacity);
+ c+=pow(clamp(emission,0.,1.),vec3(1./2.2));
  finalColor=vec4(clamp(c,0.,1.),1.);
 }
 )GLSL";
@@ -421,6 +499,11 @@ void PlanetShaders::loadSurface(int profile){
 void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
  init(e.compatibility,e.gpuTerrain&&!e.pathTracing);loadSurface(e.profile);if(ground().id!=rlGetShaderIdDefault())setFloat(ground(),"surfacePageOn",0.);
  Vec light=e.actualSun.length()>0?e.actualSun.unit():sunDirection(e.sunAngle);
+ auto auroraUniforms=[&](Shader s){
+  setVec(s,"magneticAxis",e.magneticAxis.unit());setFloat(s,"auroraActivity",e.atmosphere?e.auroraActivity:0.);
+  setFloat(s,"auroraTime",e.auroraTime);int count=std::clamp(e.auroraSamples,1,16);
+  SetShaderValue(s,GetShaderLocation(s,"auroraSamples"),&count,SHADER_UNIFORM_INT);
+ };
  if(safe_){
   Vec tint=e.profile==2?Vec{1.,.79,.43}:e.profile==4?Vec{.95,.44,.22}:Vec{.19,.43,1.};
   double scale=e.profile==2?.00263:e.profile==4?.00319:.00133;
@@ -430,6 +513,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
    setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"airTint",tint);setFloat(s,"airScale",scale);setFloat(s,"airDensity",density);setFloat(s,"airHeight",height);setLightUniforms(s,e.lighting,e.exposure);
   }
   if(ground().id!=rlGetShaderIdDefault())setFloat(ground(),"mapOn",surfaceMap_.id?1:0);
+  if(safeSky_.id&&safeSky_.id!=rlGetShaderIdDefault())auroraUniforms(safeSky_);
   if(safeSky_.id){Vec f=c.forward(),up=c.viewUp();setVec(safeSky_,"viewForward",f);setVec(safeSky_,"viewUp",up);setVec(safeSky_,"viewRight",f.cross(up).unit());float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(safeSky_,GetShaderLocation(safeSky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);}
   return;
  }
@@ -442,6 +526,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
   setFloat(s,"cloudOn",e.clouds&&p.clouds?1:0);setFloat(s,"cloudClock",e.clock);
   setFloat(s,"exposure",e.exposure);setFloat(s,"linearOutput",e.hdr?1:0);setFloat(s,"materialDetail",e.materialDetail?1:0);setFloat(s,"planetProfile",e.profile);setLightUniforms(s,e.lighting);
  }
+ auroraUniforms(sky_);
  Vec f=c.forward(),up=c.viewUp();setVec(sky_,"viewForward",f);setVec(sky_,"viewUp",up);setVec(sky_,"viewRight",f.cross(up).unit());
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(sky_,GetShaderLocation(sky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
 }

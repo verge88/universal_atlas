@@ -65,10 +65,81 @@ void main(){
  col+=base*trans;finalColor=vec4(pow(clamp(1.-exp(-col),0.,1.),vec3(1./2.2)),1.);
 }
 )GLSL";
+constexpr const char* evolutionFragment=R"GLSL(#version 330 core
+uniform vec2 viewport;
+uniform float age,clockTime,displayRadius,temperature,shellRadius,flash,zoom;
+uniform int stage,compactKind,steps;
+out vec4 finalColor;
+float hashE(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+float noiseE(vec3 p){
+ vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(mix(hashE(i),hashE(i+vec3(1,0,0)),f.x),mix(hashE(i+vec3(0,1,0)),hashE(i+vec3(1,1,0)),f.x),f.y),
+ mix(mix(hashE(i+vec3(0,0,1)),hashE(i+vec3(1,0,1)),f.x),mix(hashE(i+vec3(0,1,1)),hashE(i+vec3(1,1,1)),f.x),f.y),f.z);
+}
+vec3 tempColor(){
+ return mix(vec3(1.,.43,.16),mix(vec3(1.,.95,.79),vec3(.52,.72,1.),smoothstep(6000.,20000.,temperature)),smoothstep(3500.,6000.,temperature));
+}
+void main(){
+ vec2 uv=(gl_FragCoord.xy-.5*viewport)/viewport.y*2.6/zoom;
+ float r=length(uv);vec3 color=vec3(.001,.002,.006),tint=tempColor();
+ if(stage<=1){
+  float disk=1.-smoothstep(displayRadius-.004,displayRadius+.004,r);
+  vec3 n=vec3(uv/max(displayRadius,.001),sqrt(max(0.,1.-r*r/(displayRadius*displayRadius))));
+  float gran=noiseE(n*(stage==1?13.:28.)+vec3(clockTime*.12,0,0));
+  color+=tint*(disk*(.45+.55*n.z)*(.6+.65*gran)+.09*exp(-max(0.,r-displayRadius)*14.));
+ }else{
+  // Optically thin, clumpy expanding shell; finite forward integration.
+  float R=shellRadius;
+  float h=R*R-r*r;
+  if(h>0.){
+   float chord=sqrt(h),ds=2.*chord/float(max(steps,1));
+   for(int i=0;i<64;i++){
+    if(i>=steps)break;
+    vec3 p=vec3(uv,-chord+(float(i)+.5)*ds);
+    float rad=length(p),band=(rad-R*.83)/max(.04,R*.13);
+    float clump=noiseE(p/max(R,.001)*12.+vec3(age*4.));
+    float filament=noiseE(p/max(R,.001)*27.);
+    float den=exp(-band*band)*(.15+.85*clump*filament)*ds/max(R,.1);
+    color+=mix(vec3(.19,.48,1.),vec3(1.,.22,.08),clump)*den*1.8;
+   }
+  }
+  if(stage==2)color+=vec3(1.,.8,.53)*flash*(2.*exp(-r*r/.022)+.25*exp(-r*4.));
+  else if(compactKind==1){
+   float phase=clockTime*2.4;
+   vec2 axis=normalize(vec2(cos(phase),.5+.35*sin(phase)));
+   float along=dot(uv,axis),across=length(uv-axis*along);
+   float jet=exp(-across*across/max(.0001,.004*abs(along)))*exp(-abs(along)*3.);
+   float pulse=.35+.65*pow(.5+.5*cos(phase),5.);
+   color+=vec3(.45,.72,1.)*(jet*.8*pulse+2.*exp(-r*r/.002));
+   // Analytic charged-particle helices around the moving projected axis.
+   for(int j=0;j<20;j++){
+    float q=fract(clockTime*.23+float(j)/20.);
+    float theta=q*19.+float(j)*2.39996;
+    vec2 pos=axis*(q-.5)*1.25+vec2(-axis.y,axis.x)*(.07*cos(theta));
+    vec2 delta=uv-pos;color+=vec3(.26,.65,1.)*exp(-dot(delta,delta)/.00012)*sin(3.14159265*q)*.14;
+   }
+  }else if(compactKind==2){
+   float ring=(r-.055)/.015;color+=vec3(1.,.49,.18)*exp(-ring*ring)*.7;
+  }else color+=vec3(.65,.83,1.)*exp(-r*r/.0012);
+ }
+ finalColor=vec4(pow(clamp(1.-exp(-max(color,vec3(0.))),0.,1.),vec3(1./2.2)),1.);
+}
+)GLSL";
 void vec(Shader s,const char* name,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};SetShaderValue(s,GetShaderLocation(s,name),a,SHADER_UNIFORM_VEC3);}
 void integer(Shader s,const char* name,int x){SetShaderValue(s,GetShaderLocation(s,name),&x,SHADER_UNIFORM_INT);}
 }
-DeepGpu::~DeepGpu(){if(volume_.id)UnloadShader(volume_);}
+DeepGpu::~DeepGpu(){if(volume_.id)UnloadShader(volume_);if(evolution_.id)UnloadShader(evolution_);}
+bool DeepGpu::drawEvolution(double mass,double age,double time,int quality,double zoom){
+ if(evolutionFailed_)return false;
+ if(!evolution_.id){evolution_=LoadShaderFromMemory(nullptr,evolutionFragment);if(!evolution_.id||evolution_.id==rlGetShaderIdDefault()){evolution_={};evolutionFailed_=true;return false;}}
+ auto state=stellarEvolution(mass,age);
+ auto scalar=[&](const char* n,double x){float v=float(x);SetShaderValue(evolution_,GetShaderLocation(evolution_,n),&v,SHADER_UNIFORM_FLOAT);};
+ float vp[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(evolution_,GetShaderLocation(evolution_,"viewport"),vp,SHADER_UNIFORM_VEC2);
+ scalar("age",age);scalar("clockTime",time);scalar("temperature",state.temperatureK);scalar("shellRadius",state.shellRadius);scalar("flash",state.pulse);scalar("zoom",zoom);
+ scalar("displayRadius",std::clamp(.15+.12*std::log10(std::max(.1,state.radiusSolar)),.08,.65));
+ integer(evolution_,"stage",int(state.stage));integer(evolution_,"compactKind",state.neutronStar?1:state.blackHole?2:0);integer(evolution_,"steps",24+20*std::clamp(quality,0,2));
+ BeginShaderMode(evolution_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();return true;
+}
 void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool showStars){
  if(!volume_.id){volume_=LoadShaderFromMemory(nullptr,fragment);if(!volume_.id||volume_.id==rlGetShaderIdDefault()){volume_={};throw std::runtime_error("Deep space shader compilation failed");}}
  vec(volume_,"observer",cam.position);vec(volume_,"viewForward",cam.forward());vec(volume_,"viewRight",cam.right());vec(volume_,"viewUp",cam.up());

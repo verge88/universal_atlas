@@ -316,7 +316,7 @@ int main(int argc,char** argv){
   }
   {
    double stellarClock=0;
-   Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
+   Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
    int selected=-1,filter=0,frames=0;std::size_t budget=32768;std::string search,notice;
    const int offset=int(objects.size());
    double jd=std::clamp(2440587.5+std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()/86400,minJD,maxJD),rate=0;
@@ -369,11 +369,16 @@ int main(int argc,char** argv){
     terrain=false;linkedBody=0;autoLinked=false;renderer.clearHits();notice.clear();
    }};
    auto enterDeep=[&]{
-    if(deep)return;
+    if(deep&&!evolution)return;
+    evolution=false;
     if(terrain)leaveTerrain();
     black=false;deep=true;flight.cancel();renderer.clearHits();notice.clear();deepKind=DeepKind::spiral;modelSeed=42;deepDust=prefs.dust;deepStars=prefs.modelStars;modelLabel="Generic synthetic model";
     if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];if(o.kind==Kind::galaxy||o.kind==Kind::nebula||o.kind==Kind::cluster){modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;if(o.kind==Kind::nebula)deepKind=DeepKind::nebula;else if(o.kind==Kind::cluster)deepKind=DeepKind::cluster;}}
     deepCamera.position={.4,1.3,2.4};deepCamera.lookAt({});deepCamera.speed=.6;
+   };
+   auto enterEvolution=[&]{
+    if(terrain)leaveTerrain();
+    black=false;deep=true;evolution=true;evolutionAge=0.;evolutionTime=0.;evolutionPlaying=false;evolutionZoom=1.;flight.cancel();renderer.clearHits();notice.clear();
    };
    auto enterBlack=[&]{
     if(black)return;
@@ -445,12 +450,12 @@ int main(int argc,char** argv){
       }
      }
     }else{
-     if(IsKeyPressed(KEY_ONE))preset(1);if(IsKeyPressed(KEY_TWO))preset(2);if(IsKeyPressed(KEY_THREE))preset(3);if(IsKeyPressed(KEY_FOUR))preset(4);if(IsKeyPressed(KEY_FIVE))enterTerrain();if(IsKeyPressed(KEY_SIX))enterDeep();if(IsKeyPressed(KEY_SEVEN))enterBlack();
+     if(IsKeyPressed(KEY_ONE))preset(1);if(IsKeyPressed(KEY_TWO))preset(2);if(IsKeyPressed(KEY_THREE))preset(3);if(IsKeyPressed(KEY_FOUR))preset(4);if(IsKeyPressed(KEY_FIVE))enterTerrain();if(IsKeyPressed(KEY_SIX))enterDeep();if(IsKeyPressed(KEY_SEVEN))enterBlack();if(IsKeyPressed(KEY_EIGHT))enterEvolution();
      if(IsKeyPressed(KEY_H))hud=!hud;if(IsKeyPressed(KEY_F))target(IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));if(IsKeyPressed(KEY_HOME))preset(2);
      if(IsKeyPressed(KEY_TAB)){filter=(filter+1)%9;selected=-1;renderer.clearHits();}
      if(IsKeyPressed(KEY_G)&&gaiaAvailable&&!terrain&&!deep&&!black){gaia=!gaia;selected=-1;renderer.clearHits();}
      if(IsKeyPressed(KEY_L)){quality=(quality+1)%3;autoQuality=false;applyQuality();}
-     if(IsKeyPressed(KEY_SPACE)&&!black)rate=rate==0?prefs.timeRate:0;if(IsKeyPressed(KEY_LEFT_BRACKET))rate=rate==0?-1:rate-30;if(IsKeyPressed(KEY_RIGHT_BRACKET))rate=rate==0?1:rate+30;rate=std::clamp(rate,-365.,365.);
+     if(IsKeyPressed(KEY_SPACE)&&!black&&!(deep&&evolution))rate=rate==0?prefs.timeRate:0;if(IsKeyPressed(KEY_LEFT_BRACKET))rate=rate==0?-1:rate-30;if(IsKeyPressed(KEY_RIGHT_BRACKET))rate=rate==0?1:rate+30;rate=std::clamp(rate,-365.,365.);
      if(IsKeyPressed(KEY_R))physical=!physical;
      auto delta=GetMouseDelta();delta.x*=float(prefs.sensitivity);delta.y*=float(prefs.sensitivity*(prefs.invertY?-1:1));float wheel=GetMouseWheelMove();
      if(black){
@@ -465,6 +470,14 @@ int main(int argc,char** argv){
       blackView.inclination=std::clamp(blackView.inclination+(int(IsKeyDown(KEY_K))-int(IsKeyDown(KEY_J)))*dt*.6,0.,85*pi/180);
       blackView.brightness=std::clamp(blackView.brightness+(int(IsKeyDown(KEY_E))-int(IsKeyDown(KEY_Q)))*dt,.2,3.);
       if(blackView.motion)blackView.time=std::fmod(blackView.time+std::clamp(double(dt),0.,.1),10000.);
+     }else if(deep&&evolution){
+      if(IsKeyPressed(KEY_M)){evolutionMass=evolutionMass<2.?12.:evolutionMass<20.?28.:1.;evolutionAge=0.;}
+      if(IsKeyPressed(KEY_SPACE))evolutionPlaying=!evolutionPlaying;
+      if(IsKeyPressed(KEY_O)){evolutionAge=0.;evolutionTime=0.;evolutionPlaying=false;}
+      evolutionAge=std::clamp(evolutionAge+(int(IsKeyDown(KEY_RIGHT))-int(IsKeyDown(KEY_LEFT)))*dt*.12+(evolutionPlaying?dt*.035:0.),0.,1.);
+      if(evolutionAge>=1.)evolutionPlaying=false;
+      evolutionTime+=std::clamp(double(dt),0.,.1);
+      evolutionZoom=std::clamp(evolutionZoom*std::exp(wheel*.15),.3,4.);
      }else if(deep){
       if(IsKeyPressed(KEY_M)){deepKind=DeepKind((int(deepKind)+1)%5);}
       if(IsKeyPressed(KEY_N))++modelSeed;
@@ -538,11 +551,19 @@ int main(int argc,char** argv){
     bool traced=false;
     if(!solar||!prefs.pathTracing)pathRenderer.invalidate();
     BeginDrawing();ClearBackground(Color{3,6,14,255});
+    if(prefs.starAnimation)stellarClock+=std::min(.1,double(dt))*prefs.starAnimationRate;
     if(black)blackRenderer.draw(blackView);
+    else if(deep&&evolution){if(!deepRenderer.drawEvolution(evolutionMass,evolutionAge,evolutionTime,quality,evolutionZoom))DrawText("Evolution shader unavailable",20,h/2,20,ORANGE);}
     else if(deep)deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars);
     else if(terrain){
      auto renderEffects=effects;
      if(linkedBody>0){renderEffects.lighting=solarLighting(linkedBody,jd,prefs.reflectedLight,prefs.autoExposure,emitters);for(auto& l:renderEffects.lighting.extra)l.direction=spinVector(l.direction,bodySpin(linkedBody,jd));}
+     if(linkedBody==3&&prefs.starCorona){
+      auto magnetic=planetMagnetosphere(3);
+      renderEffects.magneticAxis=worldToBody(eclipticToWorld(magnetic.axis),3,jd).unit();
+      renderEffects.auroraActivity=solarWindActivity(bodyCenter(3).length()*pcAu,stellarClock,prefs.starActivity);
+      renderEffects.auroraTime=stellarClock;renderEffects.auroraSamples=8+4*quality;
+     }
      renderEffects.exposure=prefs.exposure;renderEffects.bloom=prefs.bloom;renderEffects.materialDetail=prefs.materialDetail;
      renderEffects.compatibility=prefs.compatibility;renderEffects.gpuTerrain=prefs.gpuTerrain&&!safeLaunch;renderEffects.virtualTextures=prefs.virtualTextures&&!safeLaunch;renderEffects.textureCacheMiB=prefs.textureCacheMiB;
      renderEffects.pathTracing=prefs.pathTracing&&!safeLaunch;renderEffects.pathBounces=prefs.pathBounces;renderEffects.pathScale=prefs.pathScale;renderEffects.pathReflected=prefs.reflectedLight;
@@ -558,7 +579,6 @@ int main(int argc,char** argv){
     else{
      if(gaia&&gaiaArchive.available()&&gaiaPage.empty()&&!smoke&&!inputTest)gaiaArchive.update(cam,w,h,budget);
      StarGpu::forceCompatibility(safeLaunch||safeStars||prefs.compatibilityStars);
-     if(prefs.starAnimation)stellarClock+=std::min(.1,double(GetFrameTime()))*prefs.starAnimationRate;
      renderer.stellarSurface(stellarClock,prefs.starSurfaceDetail,prefs.starCorona,prefs.starActivity,quality);
      double contrastWeight=prefs.solarSystemContrast&&solar?solarContrastWeight(cam.position):0.;
      double starBackgroundBias=-prefs.solarBackgroundDim*contrastWeight;
@@ -584,8 +604,8 @@ int main(int argc,char** argv){
     Camera2D uiCamera{};uiCamera.zoom=uiZoom;BeginMode2D(uiCamera);
     if(hud){
      DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.5",24,24,20,RAYWHITE);
-     uiText(black?"Schwarzschild black hole":deep?deepName(deepKind):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
-     uiText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);uiText("5 Terrain  6 Deep  7 Black hole  / Search",24,99,15,LIGHTGRAY);
+     uiText(black?"Schwarzschild black hole":deep?(evolution?"Stellar evolution lab":deepName(deepKind)):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
+     uiText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);uiText("5 Terrain  6 Deep  7 BH  8 Evolution",24,99,15,LIGHTGRAY);
      uiText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);uiText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);
      uiText("F10 settings | F11 fullscreen | Tab filter",24,160,14,LIGHTGRAY);
      if(black){
@@ -596,6 +616,14 @@ int main(int argc,char** argv){
       uiText("M mass | T lens | C disk | V shift",24,246,13,LIGHTGRAY);
       uiText("Wheel r | J/K tilt | Q/E light | L quality",24,267,13,SKYBLUE);
       uiText("B return | O reset | Space texture motion",24,305,13,SKYBLUE);
+     }else if(deep&&evolution){
+      auto state=stellarEvolution(evolutionMass,evolutionAge);
+      uiText("ILLUSTRATIVE TRACK / not catalog data",24,183,14,SKYBLUE);
+      uiText(evolutionStageName(state.stage),24,204,14,RAYWHITE);
+      uiText(TextFormat("M %.0f Msun | age %.1f%% | T %.0f K",evolutionMass,100*evolutionAge,state.temperatureK),24,225,13,LIGHTGRAY);
+      uiText(TextFormat("R %.3g Rsun | L %.3g Lsun",state.radiusSolar,state.luminositySolar),24,246,13,LIGHTGRAY);
+      uiText("M mass | arrows age | Space play | O reset",24,267,13,SKYBLUE);
+      DrawRectangle(24,282,308,5,DARKGRAY);DrawRectangle(24,282,int(308*evolutionAge),5,SKYBLUE);
      }else if(deep){
       uiText("SYNTHETIC MODEL / not observed",24,183,14,SKYBLUE);
       uiText(TextFormat("Seed %u | %zu particles | %d ray steps",modelSeed,modelCount,raySteps),24,204,13,LIGHTGRAY);
@@ -619,7 +647,7 @@ int main(int argc,char** argv){
       uiText(traced?TextFormat("Path tracing | %d spp | %dx%d",pathRenderer.samples(),pathRenderer.width(),pathRenderer.height()):flight.active?"In flight (manual input cancels)":solar?"Textured globes | Space [ ] time | R markers":"Solar detail appears within 500 AU",24,267,13,SKYBLUE);
      }
      if(prefs.showFps)uiText(TextFormat("%d FPS",GetFPS()),uw-95,12,16,LIME);if(prefs.showProvenance)uiText(dataStatus.c_str(),24,uh-16,12,LIGHTGRAY);
-     if(deep){uiText(modelLabel.c_str(),24,uh-42,14,SKYBLUE);}
+     if(deep&&!evolution){uiText(modelLabel.c_str(),24,uh-42,14,SKYBLUE);}
      if(selected>=0&&!terrain&&!deep&&!black){DrawRectangle(12,uh-112,uw-24,100,Color{11,20,37,235});
       if(selected>=offset){int i=selected-offset;const char* name=solarBodyName(i);uiText(name,24,uh-101,20,RAYWHITE);uiText(i>=moonId?"Approximate satellite orbit (not precision ephemeris)":"JPL approximate ephemerides (1800-2050)",24,uh-72,14,LIGHTGRAY);}
       else{const auto& o=objects[std::size_t(selected)];uiText(o.name.c_str(),24,uh-102,20,RAYWHITE);uiText((o.id+" | "+o.source).c_str(),24,uh-76,15,LIGHTGRAY);uiText(("Sun distance: "+units(o.distancePc)+(o.kind==Kind::exoplanet?" | host position":o.kind==Kind::galaxy?" | check distance convention":"")).c_str(),24,uh-51,15,SKYBLUE);
