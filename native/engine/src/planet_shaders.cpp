@@ -270,12 +270,23 @@ void main(){
  float latitude=abs(radial.y),climate=uaPlanetNoise(radial*19.);
  vec3 base=pow(albedo.rgb,vec3(2.2));
  float rough=.82,ao=1.;vec3 f0=vec3(.04);
- bool water=mapOn<.5&&albedo.a<.5;
+ bool water=albedo.a<.5;
  if(water){
   base=vec3(.003,.018,.028);rough=.13;f0=vec3(.0204);
-  vec3 p=worldPos*1800.;
-  vec3 wave=vec3(uaPlanetNoise(p+vec3(cloudClock,0,0)),uaPlanetNoise(p+vec3(0,3,0)),uaPlanetNoise(p+vec3(0,0,7)))-.5;
-  n=normalize(n+wave*.045);
+  vec3 tangent=normalize(cross(abs(radial.y)>.95?vec3(1,0,0):vec3(0,1,0),radial));
+  vec3 side=cross(radial,tangent);
+  // Screen footprint is computed from the normalized surface position.
+  float footprint=max(length(dFdx(worldPos)),length(dFdy(worldPos)));
+  float wx=0.,wy=0.;
+  for(int k=0;k<4;k++){
+   float freq=1800.*pow(2.4,float(k));
+   float angle=float(k)*2.39996;vec3 dir=vec3(cos(angle),.37,sin(angle));
+   float q=dot(radial,dir)*freq+cloudClock*(1.4+.7*float(k));
+   float keep=1.-smoothstep(.20,1.,footprint*freq);
+   float a=.035*pow(.68,float(k))*cos(q)*keep;
+   wx+=a*cos(angle);wy+=a*sin(angle);
+  }
+  n=normalize(n+tangent*wx+side*wy);
  }else{
   vec3 rock=mix(vec3(.09,.072,.054),vec3(.24,.20,.16),climate);
   if(planetProfile<.5||abs(planetProfile-3.)<.1){
@@ -492,7 +503,10 @@ void PlanetShaders::loadSurface(int profile){
  if(profile<=0||profile>14||!names[profile][0])return;
  auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/(std::string(names[profile])+".jpg");
  std::error_code ec;
- if(std::filesystem::exists(path,ec)){surfaceMap_=LoadTexture(path.string().c_str());if(surfaceMap_.id){GenTextureMipmaps(&surfaceMap_);SetTextureFilter(surfaceMap_,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(surfaceMap_,TEXTURE_WRAP_CLAMP);TraceLog(LOG_INFO,"Terrain map loaded: %s",names[profile]);}}
+ auto ultra=path.parent_path()/"ultra"/path.filename();
+ if(std::filesystem::exists(ultra,ec))surfaceMap_=LoadTexture(ultra.string().c_str());
+ if(!surfaceMap_.id&&std::filesystem::exists(path,ec))surfaceMap_=LoadTexture(path.string().c_str());
+ if(surfaceMap_.id){GenTextureMipmaps(&surfaceMap_);SetTextureFilter(surfaceMap_,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(surfaceMap_,TEXTURE_WRAP_CLAMP);TraceLog(LOG_INFO,"Terrain map loaded: %s (%dx%d)",names[profile],surfaceMap_.width,surfaceMap_.height);}
  if(!surfaceMap_.id)TraceLog(LOG_WARNING,"Terrain map unavailable: %s",names[profile]);
  else surfacePages_=path.parent_path().parent_path()/"surface-pages"/names[profile];
 }
