@@ -68,6 +68,14 @@ void main(){
     float denom=max(z-properties.y,z*.01);
     vec2 spread=properties.y*(vec2(1.)+abs(cameraRelative.xy)/z)*focal/denom;
     radius=max(spread.x,spread.y)+max(12.*scale,.65*projected);
+    // Outer wind is a larger shell than the opaque photosphere. If the
+    // observer enters that shell, use a viewport quad rather than clip it.
+    if(renderPass==1&&haloOn>.5&&projected>75.){
+     float extent=2.4*properties.y;
+     if(z<=extent){pixelOffset=vec2(0.);gl_Position=vec4(corner,0.,1.);return;}
+     vec2 windSpread=extent*(vec2(1.)+abs(cameraRelative.xy)/z)*focal/(z-extent);
+     radius=max(radius,max(windSpread.x,windSpread.y));
+    }
     radius=min(radius,4.*max(viewport.x,viewport.y));
    }
   }
@@ -173,6 +181,40 @@ float volumeCorona(vec3 ray,vec3 p,float b,float time){
  }
  return sum;
 }
+// Spiral-like outflow: integrate a finite shell, not a painted billboard.
+// Retarded time ties the rotating streamers to their earlier launch direction.
+float windDensity(float r){
+ return smoothstep(1.28,1.50,r)*(1.-smoothstep(1.95,2.4,r))/(r*r);
+}
+float windDelay(float r){
+ float x=max(0.,r-1.28);
+ return x/.4+1.5*(1.-exp(-3.*x));
+}
+float volumeWind(vec3 ray,vec3 p,float b,float time){
+ float chord=sqrt(max(0.,2.4*2.4-dot(p,p)));
+ float lo=max(-b,-chord),hi=chord;
+ if(hi<=lo)return 0.;
+ // Separate wind budget: six samples, only outside the photosphere.
+ float ds=(hi-lo)/6.,sum=0.;
+ for(int i=0;i<6;i++){
+  vec3 v=p+ray*(lo+(float(i)+.5)*ds);
+  float r=length(v);
+  if(r<=1.28||r>=2.4)continue;
+  vec3 n=stellarWorld(v/r);
+  float launch=time-windDelay(r);
+  vec3 q=rotateStellar(n,launch);
+  float twist=.42*profile.x*(r-1.28);
+  float c=cos(twist),s=sin(twist);
+  q=vec3(c*q.x+s*q.z,q.y,-s*q.x+c*q.z);
+  vec3 seed=vec3(stellarSeed*.17);
+  float base=uaStellarValueNoise(q*5.+seed);
+  float stream=smoothstep(.43,.85,base);
+  float clump=uaStellarValueNoise(q*12.+seed+vec3(launch*.23,0.,0.));
+  float polar=.65+.35*abs(n.y);
+  sum+=windDensity(r)*polar*(.007+.09*stream*stream)*(.45+.55*clump)*ds;
+ }
+ return sum;
+}
 // A few optically thin magnetic-loop illustrations in fixed star coordinates.
 // Evaluate the plane crossing of each arc; only off-limb emission is drawn.
 float prominence(vec3 ray,vec3 p,float b,float time){
@@ -240,6 +282,7 @@ void main(){
   }else{
    if(renderPass==0||haloOn<.5||b<=0.)discard;
    float x=max(0.,length(p)-1.);
+   if(x>=1.4)discard;
    // Smooth, faint coronal wings, not an opaque enlarged sphere.
    float halo=(.045*exp(-x*16.)+.012*exp(-x*5.))*(1.-smoothstep(.35,.65,x));
    light=rgb*surfaceBrightness*halo;
@@ -254,12 +297,16 @@ void main(){
     float streamer=pow(region,3.)*exp(-x*4.5)*(1.-smoothstep(.32,.65,x));
     float thread=filament*exp(-x*10.)*(.45+.55*region);
     float chromosphere=.045*exp(-x*55.);
-    float loops=prominence(ray,p,b,surfaceOptions.x)*.42*surfaceOptions.w*profile.z;
+    float loops=x<.65?prominence(ray,p,b,surfaceOptions.x)*.42*surfaceOptions.w*profile.z:0.;
     float volumeLOD=smoothstep(90.,220.,discRadius);
     float volume=0.;
     if(volumeLOD>0.&&x<.65)volume=volumeCorona(ray,p,b,surfaceOptions.x);
-    float corona=mix(streamer*.12+thread*.09,volume,volumeLOD);
-    light+=rgb*min(surfaceBrightness,1.4)*coronaLOD*(corona+chromosphere+loops);
+    float corona=mix(streamer*.12+thread*.09,volume,volumeLOD)*(1.-smoothstep(.48,.65,x));
+    float windLOD=smoothstep(75.,180.,discRadius);
+    float wind=0.;
+    if(windLOD>0.&&surfaceOptions.w>0.)
+     wind=volumeWind(ray,p,b,surfaceOptions.x)*windLOD*min(surfaceOptions.w,2.)*(.45+.55*profile.z);
+    light+=rgb*min(surfaceBrightness,1.4)*coronaLOD*(corona+chromosphere+loops+wind);
    }
   }
  }else if(type>.5&&type<2.5){
@@ -482,6 +529,26 @@ void StarGpu::drawFallbackCorona(const Object& star,const Camera& cam,int w,int 
    bright.a=static_cast<unsigned char>(100.*opacity);
    arc(ejected,soft,bright);
   }
+ }
+ // Sparse, low-cost tracers are an illustrative CPU alternative to ray integration.
+ double windLOD=smoothUnit((pixels-75.)/105.);
+ if(windLOD>0.)for(int i=0;i<48;++i){
+  auto loop=stellarProminence(seed,i,0.);
+  double latitude=std::asin(std::clamp(loop.radial.y,-1.,1.));
+  double longitude=std::atan2(loop.radial.z,loop.radial.x);
+  double phase=time*.08+double((seed+unsigned(i)*37u)%101u)/101.;
+  phase-=std::floor(phase);
+  double r=windInnerRadius+(windOuterRadius-windInnerRadius)*phase;
+  double launch=stellarWindPhase(r,time);
+  double angle=longitude+.035*launch;
+  double length=.12*stellarWindSpeed(r)/.4;
+  double tail=std::max(windInnerRadius,r-length);
+  auto a=project(stellarWindPoint(latitude,angle,tail,profile.rotation));
+  auto b=project(stellarWindPoint(latitude,angle,r,profile.rotation));
+  if(!a||!b||!prominenceOffLimb(observer,stellarWindPoint(latitude,angle,(r+tail)*.5,profile.rotation)))continue;
+  double e=.15*stellarWindDensity(r)*windLOD*std::min(double(surface_[3]),2.)*(.45+.55*profile.magnetic);
+  Color c{displayByte(tint.x*e,gain,linear),displayByte(tint.y*e,gain,linear),displayByte(tint.z*e,gain,linear),110};
+  DrawLineEx(*a,*b,float(std::max(.75,scale*.65)),c);
  }
 }
 void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure){

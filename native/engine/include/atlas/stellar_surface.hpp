@@ -40,6 +40,25 @@ inline StellarVisualProfile stellarVisualProfile(const Object& star){
   std::clamp((1.-.67*giant)*(1.+.65*compact+.30*hot),.30,2.),
   std::clamp((1.+.55*cool)*(1.-.8*hot)*(1.-.8*compact),.05,1.6)};
 }
+// A bounded, optically thin visual wind shell (stellar-radius units).
+// These are display scales, not a measured mass loss rate or wind velocity.
+inline constexpr double windInnerRadius=1.28,windOuterRadius=2.4;
+inline double stellarWindDensity(double r){
+ if(r<=windInnerRadius||r>=windOuterRadius)return 0.;
+ return smoothUnit((r-windInnerRadius)/.22)*(1.-smoothUnit((r-1.95)/.45))/(r*r);
+}
+inline double stellarWindSpeed(double r){
+ return .12+.28*smoothUnit((r-windInnerRadius)/.85);
+}
+inline double stellarWindPhase(double r,double time){
+ // Phase is advected outward; the time delay grows with radius.
+ double x=std::max(0.,r-windInnerRadius);
+ return time-(x/.4+1.5*(1.-std::exp(-x*3.)));
+}
+inline Vec stellarWindPoint(double latitude,double longitude,double r,double rotation){
+ double a=longitude-.42*rotation*(r-windInnerRadius);
+ return Vec{std::cos(latitude)*std::cos(a),std::sin(latitude),std::cos(latitude)*std::sin(a)}*r;
+}
 inline double stellarFlareEnvelope(double phase){
  phase-=std::floor(phase);
  return smoothUnit(phase/.045)*(1.-smoothUnit((phase-.045)/.22));

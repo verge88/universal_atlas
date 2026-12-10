@@ -11,6 +11,7 @@ uniform vec2 pixelSize;
 uniform float exposure;
 uniform int bloomOn;
 uniform float bloomThreshold;
+uniform sampler2D bloomHalf,bloomQuarter,bloomEighth;
 out vec4 finalColor;
 vec3 highlight(vec2 uv){
  vec3 c=max(texture(texture0,uv).rgb,vec3(0.));
@@ -25,17 +26,89 @@ void main(){
   for(int i=0;i<8;i++){float a=float(i)*.785398163;vec2 d=vec2(cos(a),sin(a))*pixelSize;
    glow+=highlight(fragTexCoord+d*5.)*.065+highlight(fragTexCoord+d*14.)*.035;}
   c+=glow*.22;
+ }else if(bloomOn==2){
+  // All levels hold linear HDR radiance, not already tone-mapped colors.
+  vec3 glow=.48*texture(bloomHalf,fragTexCoord).rgb+.32*texture(bloomQuarter,fragTexCoord).rgb+.20*texture(bloomEighth,fragTexCoord).rgb;
+  c+=glow*.30;
  }
  finalColor=vec4(srgb(filmic(c*exp2(exposure))),1.);
 }
 )GLSL";
+constexpr const char* downsample=R"GLSL(#version 330 core
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+uniform vec2 sourcePixel;
+uniform float bloomThreshold;
+uniform int extractHighlights;
+out vec4 finalColor;
+vec3 sampleLight(vec2 uv){
+ vec3 c=max(texture(texture0,uv).rgb,vec3(0.));
+ if(extractHighlights==0)return c;
+ float l=max(c.r,max(c.g,c.b));
+ // Smooth knee suppresses visible threshold transitions during adaptation.
+ float knee=max(.001,bloomThreshold*.5);
+ float soft=clamp(l-bloomThreshold+knee,0.,2.*knee);
+ float excess=max(l-bloomThreshold,soft*soft/(4.*knee));
+ return c*max(excess,0.)/max(l,.0001);
 }
-PlanetHdr::~PlanetHdr(){if(target_.id)UnloadRenderTexture(target_);if(post_.id)UnloadShader(post_);}
+void main(){
+ // Normalized 13-tap tent filter, shared by every downsample level.
+ vec2 p=sourcePixel;
+ vec3 c=sampleLight(fragTexCoord)*.20;
+ c+=(sampleLight(fragTexCoord+vec2(p.x,0.))+sampleLight(fragTexCoord-vec2(p.x,0.))+
+     sampleLight(fragTexCoord+vec2(0.,p.y))+sampleLight(fragTexCoord-vec2(0.,p.y)))*.10;
+ c+=(sampleLight(fragTexCoord+p)+sampleLight(fragTexCoord-p)+
+     sampleLight(fragTexCoord+vec2(p.x,-p.y))+sampleLight(fragTexCoord+vec2(-p.x,p.y)))*.075;
+ c+=(sampleLight(fragTexCoord+vec2(2.*p.x,0.))+sampleLight(fragTexCoord-vec2(2.*p.x,0.))+
+     sampleLight(fragTexCoord+vec2(0.,2.*p.y))+sampleLight(fragTexCoord-vec2(0.,2.*p.y)))*.025;
+ finalColor=vec4(c,1.);
+}
+)GLSL";
+RenderTexture2D makeBloomTarget(int w,int h){
+ RenderTexture2D t{};t.id=rlLoadFramebuffer();
+ if(!t.id)return {};
+ rlEnableFramebuffer(t.id);
+ t.texture={rlLoadTexture(nullptr,w,h,PIXELFORMAT_UNCOMPRESSED_R16G16B16A16,1),w,h,1,PIXELFORMAT_UNCOMPRESSED_R16G16B16A16};
+ if(t.texture.id)rlFramebufferAttach(t.id,t.texture.id,RL_ATTACHMENT_COLOR_CHANNEL0,RL_ATTACHMENT_TEXTURE2D,0);
+ bool complete=t.texture.id&&rlFramebufferComplete(t.id);
+ rlDisableFramebuffer();
+ if(!complete){if(t.texture.id)rlUnloadTexture(t.texture.id);rlUnloadFramebuffer(t.id);return {};}
+ SetTextureFilter(t.texture,TEXTURE_FILTER_BILINEAR);SetTextureWrap(t.texture,TEXTURE_WRAP_CLAMP);
+ return t;
+}
+}
+void PlanetHdr::releaseBloom() noexcept{
+ for(auto& level:bloomLevels_){
+  if(level.texture.id)rlUnloadTexture(level.texture.id);
+  if(level.id)rlUnloadFramebuffer(level.id);
+  level={};
+ }
+}
+bool PlanetHdr::prepareBloom(){
+ if(!pyramidSupported_)return false;
+ if(!downsample_.id){
+  downsample_=LoadShaderFromMemory(nullptr,downsample);
+  if(!downsample_.id||downsample_.id==rlGetShaderIdDefault()){
+   downsample_={};pyramidSupported_=false;
+   TraceLog(LOG_WARNING,"HDR bloom pyramid shader unavailable; using single-pass bloom");return false;
+  }
+ }
+ if(bloomLevels_[0].id)return true;
+ int w=width_,h=height_;
+ for(auto& level:bloomLevels_){
+  w=std::max(1,(w+1)/2);h=std::max(1,(h+1)/2);
+  level=makeBloomTarget(w,h);
+  if(!level.id){releaseBloom();pyramidSupported_=false;TraceLog(LOG_WARNING,"HDR bloom pyramid allocation failed; using single-pass bloom");return false;}
+ }
+ return true;
+}
+PlanetHdr::~PlanetHdr(){releaseBloom();if(target_.id)UnloadRenderTexture(target_);if(post_.id)UnloadShader(post_);if(downsample_.id)UnloadShader(downsample_);}
 bool PlanetHdr::begin(int w,int h){
  if(!supported_)return false;
  w=std::max(1,w);h=std::max(1,h);
  if(!post_.id){post_=LoadShaderFromMemory(nullptr,post);if(!post_.id||post_.id==rlGetShaderIdDefault()){post_={};supported_=false;TraceLog(LOG_WARNING,"HDR display shader failed; using direct rendering");return false;}}
  if(!target_.id||width_!=w||height_!=h){
+  releaseBloom();
   if(target_.id)UnloadRenderTexture(target_);
   target_={};target_.id=rlLoadFramebuffer();
   if(target_.id){
@@ -55,13 +128,37 @@ bool PlanetHdr::begin(int w,int h){
  BeginTextureMode(target_);ClearBackground(BLACK);return true;
 }
 void PlanetHdr::end(double ev,bool bloom,double threshold){
- EndTextureMode();float e=float(ev),pixel[]={1.f/width_,1.f/height_};int b=bloom?1:0;
+ EndTextureMode();
+ float e=float(ev),pixel[]={1.f/width_,1.f/height_};
+ float cutoff=float(std::max(.01,threshold));
+ int b=bloom?1:0;
+ if(bloom&&prepareBloom()){
+  Texture2D source=target_.texture;
+  for(std::size_t i=0;i<bloomLevels_.size();++i){
+   auto& level=bloomLevels_[i];
+   float step[]={1.f/source.width,1.f/source.height};
+   int extract=i==0?1:0;
+   BeginTextureMode(level);ClearBackground(BLACK);
+   BeginShaderMode(downsample_);
+   SetShaderValue(downsample_,GetShaderLocation(downsample_,"sourcePixel"),step,SHADER_UNIFORM_VEC2);
+   SetShaderValue(downsample_,GetShaderLocation(downsample_,"bloomThreshold"),&cutoff,SHADER_UNIFORM_FLOAT);
+   SetShaderValue(downsample_,GetShaderLocation(downsample_,"extractHighlights"),&extract,SHADER_UNIFORM_INT);
+   DrawTexturePro(source,{0,0,float(source.width),-float(source.height)},{0,0,float(level.texture.width),float(level.texture.height)},{0,0},0,WHITE);
+   EndShaderMode();EndTextureMode();
+   source=level.texture;
+  }
+  b=2;
+ }
  SetShaderValue(post_,GetShaderLocation(post_,"exposure"),&e,SHADER_UNIFORM_FLOAT);
  SetShaderValue(post_,GetShaderLocation(post_,"pixelSize"),pixel,SHADER_UNIFORM_VEC2);
  SetShaderValue(post_,GetShaderLocation(post_,"bloomOn"),&b,SHADER_UNIFORM_INT);
- float cutoff=float(std::max(.01,threshold));
  SetShaderValue(post_,GetShaderLocation(post_,"bloomThreshold"),&cutoff,SHADER_UNIFORM_FLOAT);
  BeginShaderMode(post_);
+ if(b==2){
+  SetShaderValueTexture(post_,GetShaderLocation(post_,"bloomHalf"),bloomLevels_[0].texture);
+  SetShaderValueTexture(post_,GetShaderLocation(post_,"bloomQuarter"),bloomLevels_[1].texture);
+  SetShaderValueTexture(post_,GetShaderLocation(post_,"bloomEighth"),bloomLevels_[2].texture);
+ }
  DrawTexturePro(target_.texture,{0,0,float(width_),-float(height_)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{0,0},0,WHITE);
  EndShaderMode();
 }

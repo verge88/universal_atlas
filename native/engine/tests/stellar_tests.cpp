@@ -23,6 +23,18 @@ int main(){try{
  check(stellarFocusDistance(0)==2.,"unknown radius focus");
  Camera view;view.lookAt({0,0,1});
  if(!resolvedStellarVisible(view,{0,0,4},1,720,480)||resolvedStellarVisible(view,{0,0,100},1,720,480)||resolvedStellarVisible(view,{100,0,4},1,720,480)||resolvedStellarVisible(view,{0,0,.5},1,720,480))throw std::runtime_error("stellar inspection visibility");
+ // Wind shell is bounded, continuous, outward-advected and display-only.
+ check(stellarWindDensity(1.)==0.&&stellarWindDensity(windInnerRadius)==0.&&stellarWindDensity(windOuterRadius)==0.,"wind shell bounds");
+ check(stellarWindDensity(1.6)>stellarWindDensity(2.2)&&stellarWindDensity(1.6)>0.,"wind radial attenuation");
+ check(stellarWindSpeed(2.2)>stellarWindSpeed(1.3),"outward acceleration");
+ check(stellarWindPhase(2.2,4.)<stellarWindPhase(1.5,4.),"retarded launch phase");
+ auto windPoint=stellarWindPoint(.4,.8,2.,1.);
+ check(std::abs(windPoint.length()-2.)<1e-12,"wind tracer radius");
+ check((windPoint-stellarWindPoint(.4,.8,2.,2.)).length()>.01,"wind spiral twist");
+ for(int i=0;i<=200;++i){
+  double r=1.+i*.01,d=stellarWindDensity(r);
+  check(std::isfinite(d)&&d>=0.&&d<=1.,"wind density finite");
+ }
  // Illustrative profiles are continuous and do not invent catalog properties.
  auto solarProfile=stellarVisualProfile(sun);
  Object giant;giant.colorIndex=1.5;giant.luminositySolar=1000.;

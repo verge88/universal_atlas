@@ -19,4 +19,12 @@ with tempfile.TemporaryDirectory() as tmp:
         path.write_text(shader, encoding="utf-8")
         shaders.append(str(path))
     subprocess.run(["glslangValidator", "-l", *shaders], check=True)
-print("Stellar GLSL offline validation passed")
+    hdr = (Path(__file__).resolve().parents[1] / "src/hdr.cpp").read_text(encoding="utf-8")
+    for name in ("post", "downsample"):
+        match = re.search(r'constexpr const char\* ' + name + r'=R"GLSL\((.*?)\)GLSL";', hdr, re.S)
+        if not match:
+            raise RuntimeError(f"Missing HDR shader {name}")
+        path = Path(tmp) / (name + ".frag")
+        path.write_text(match.group(1), encoding="utf-8")
+        subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
+print("Stellar and HDR GLSL offline validation passed")

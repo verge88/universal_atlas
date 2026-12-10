@@ -1,9 +1,14 @@
 #pragma once
 #include "raylib.h"
+#include <array>
 namespace ua {
 class PlanetHdr {
  RenderTexture2D target_{};
- Shader post_{};
+ Shader post_{},downsample_{};
+ std::array<RenderTexture2D,3> bloomLevels_{};
+ bool pyramidSupported_=true;
+ bool prepareBloom();
+ void releaseBloom() noexcept;
  int width_{},height_{};
  bool supported_=true;
  public:
