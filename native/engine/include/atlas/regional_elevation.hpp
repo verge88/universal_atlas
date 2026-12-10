@@ -18,6 +18,7 @@ struct RegionalBounds {
  bool valid()const{
   return w>=8&&h>=8&&w<=4096&&h<=4096&&std::isfinite(west)&&std::isfinite(east)&&std::isfinite(south)&&std::isfinite(north)&&std::isfinite(offset)&&west>=-180.&&east<=180.&&east>west&&east-west<=30.&&south>=-90.&&north<=90.&&north>south&&north-south<=30.&&std::abs(offset)<=30000.;
  }
+ bool operator==(const RegionalBounds&)const=default;
  std::size_t bytes()const{return w*h*2;}
  double spacing()const{return std::max((east-west)/w,(north-south)/h);}
  bool covers(double lon,double lat)const{return lon>west&&lon<east&&lat>south&&lat<north;}
@@ -41,9 +42,9 @@ class RegionalElevation {
   w_(w),h_(h),west_(west),east_(east),south_(south),north_(north),offset_(offset),heights_(std::move(data)){
   if(w<8||h<8||w>4096||h>4096||heights_.size()!=w*h||!std::isfinite(west)||!std::isfinite(east)||!std::isfinite(south)||!std::isfinite(north)||!std::isfinite(offset)||west< -180.||east>180.||east<=west||east-west>30.||south< -90.||north>90.||north<=south||north-south>30.||std::abs(offset)>30000.)throw std::runtime_error("Invalid regional DEM");
  }
- static std::shared_ptr<const RegionalElevation> load(const std::filesystem::path& path){
+ static std::shared_ptr<const RegionalElevation> load(const std::filesystem::path& path,const RegionalBounds* expected=nullptr){
   std::ifstream in(path,std::ios::binary|std::ios::ate);if(!in)return {};
-  auto bounds=readRegionalHeader(in);if(!bounds)return {};
+  auto bounds=readRegionalHeader(in);if(!bounds||(expected&&*bounds!=*expected))return {};
   auto [w,h,west,east,south,north,offset]=*bounds;
   std::vector<std::int16_t> data(w*h);std::vector<unsigned char> row(w*2);
   for(std::size_t y=0;y<h;++y){
@@ -58,7 +59,7 @@ class RegionalElevation {
   d=d.unit();return sampleDegrees(std::atan2(-d.z,d.x)*180./pi,std::asin(std::clamp(d.y,-1.,1.))*180./pi);
  }
  std::optional<std::pair<double,double>> sampleDegrees(double lon,double lat)const{
-  if(lon<west_||lon>east_||lat<south_||lat>north_)return {};
+  if(!std::isfinite(lon)||!std::isfinite(lat)||lon<west_||lon>east_||lat<south_||lat>north_)return {};
   double x=(lon-west_)/(east_-west_)*w_-.5,y=(north_-lat)/(north_-south_)*h_-.5;
   double border=std::min({x,y,double(w_-1)-x,double(h_-1)-y});
   if(border<=0.)return {};
@@ -91,7 +92,7 @@ class RegionalElevationCache {
    if(!victim)return nullptr;
    resident_-=victim->bounds.bytes();victim->data.reset();
   }
-  e.data=RegionalElevation::load(e.path);
+  e.data=RegionalElevation::load(e.path,&e.bounds);
   if(!e.data){e.failed=true;return nullptr;}
   e.used=++tick_;resident_+=e.bounds.bytes();return e.data.get();
  }

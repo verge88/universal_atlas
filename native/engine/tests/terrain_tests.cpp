@@ -77,6 +77,13 @@ int main(){try{
   check(std::abs(multi.sample(other)-3000.)<1e-8&&cache->residentBytes()<=8192,"regional demand eviction");
   check(std::abs(multi.sample({1,0,0})-2000.)<1e-8,"evicted patch reload deterministic");
   check(std::abs(multi.sample({0,0,-1})-100.)<1e-8,"uncovered global fallback");
+  // At the fine patch edge, the coarse patch is available before global.
+  Vec border{std::cos(.90*pi/180.),0.,-std::sin(.90*pi/180.)};
+  double height=multi.sample(border);
+  check(height>900.&&height<1600.,"overlap feather into coarser data");
+  (void)multi.sample({1,0,0});
+  writeRegion("other.uad",128,19,21,3000);
+  check(std::abs(multi.sample(other)-100.)<1e-8&&cache->residentBytes()<=8192,"changed file cannot exceed indexed budget");
  }
  std::filesystem::remove_all(dir);
  std::cout<<"Terrain tests passed\n";return 0;

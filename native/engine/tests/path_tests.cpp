@@ -13,5 +13,19 @@ int main(){try{
  double omega=sphereSolidAngle(1,100000);check(std::abs(omega/(pi*1e-10)-1)<1e-9,"small cone solid angle");
  check(std::abs(sphereSolidAngle(1,2)-2*pi*(1-std::sqrt(.75)))<1e-12,"area light sampling");
  auto mean=averageSample({2,4,6},{4,8,12},1);check(mean.x==3&&mean.y==6&&mean.z==9,"running mean");
+ Vec n{0,1,0},v=Vec{.3,.9,.1}.unit(),l=Vec{-.5,.8,.2}.unit();
+ check(std::abs(terrainBrdf(n,v,l,.45,.84,.04)-terrainBrdf(n,l,v,.45,.84,.04))<1e-12,"BRDF reciprocity");
+ check(terrainBrdf(n,v,{0,-1,0},.45,.84,.04)==0.,"no below-surface scattering");
+ check(terrainGgxD(1.,.32)>terrainGgxD(1.,.91),"roughness broadens specular");
+ // Numerical hemispherical energy check for representative ground and ice.
+ for(double rough:{.32,.84,.93})for(double mu:{.2,.6,1.}){
+  Vec view{std::sqrt(1.-mu*mu),mu,0.};double sum=0.;
+  for(int y=0;y<128;++y)for(int x=0;x<128;++x){
+   double c=(y+.5)/128.,a=2*pi*(x+.5)/128.,s=std::sqrt(1.-c*c);
+   Vec light{s*std::cos(a),c,s*std::sin(a)};
+   sum+=terrainBrdf(n,view,light,.45,rough,.04)*c*2*pi/(128.*128.);
+  }
+  check(std::isfinite(sum)&&sum>0.&&sum<1.,"bounded hemispherical energy");
+ }
  std::cout<<"Path transport math passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
