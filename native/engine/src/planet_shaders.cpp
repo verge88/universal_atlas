@@ -1,5 +1,6 @@
 #include "atlas/planet_shaders.hpp"
 #include "atlas/light_uniforms.hpp"
+#include "atlas/materials.hpp"
 #include "rlgl.h"
 #include <string>
 #include <stdexcept>
@@ -193,7 +194,36 @@ in vec2 pageUV;
 uniform sampler2D surfacePages;
 uniform float surfacePageOn;
 uniform vec4 surfacePageTransform;
+uniform sampler2D materialColor,materialResponse;
+uniform float materialLibraryOn;
 out vec4 finalColor;
+// Linear, periodic maps with guard texels. No atlas mip bleed; fade unresolved
+// material frequencies by world-space pixel footprint before sampling.
+vec2 materialUV(int id,vec2 p){
+ vec2 slot=vec2(float(id%3),float(id/3))*130.;
+ return (slot+1.+fract(p)*128.)/vec2(390.,260.);
+}
+struct SurfaceMaterial {float multiplier,rough,ao,f0;vec3 gradient;};
+SurfaceMaterial sampleMaterial(int id,vec3 p,vec3 weights,float footprint){
+ float period=id==2?2.:id==0||id==3?8.:4.;
+ float nominalRough=id==0?.79:id==1?.91:id==2?.93:id==3?.32:id==4?.84:.88;
+ float f0=id==3?.018:id==2?.035:id==5?.045:.04;
+ float fade=1.-smoothstep(period/128.*.7,period/128.*3.,footprint);
+ SurfaceMaterial m=SurfaceMaterial(1.,nominalRough,1.,f0,vec3(0.));
+ if(fade<=.001)return m;
+ vec2 a=materialUV(id,p.yz/period),b=materialUV(id,p.xz/period),c=materialUV(id,p.xy/period);
+ vec4 ca=texture(materialColor,a),cb=texture(materialColor,b),cc=texture(materialColor,c);
+ vec4 ra=texture(materialResponse,a),rb=texture(materialResponse,b),rc=texture(materialResponse,c);
+ vec2 ga=ra.rg*2.-1.,gb=rb.rg*2.-1.,gc=rc.rg*2.-1.;
+ m.multiplier=mix(1.,1.5*dot(vec3(ca.r,cb.r,cc.r),weights),fade);
+ m.rough=mix(nominalRough,dot(vec3(ra.b,rb.b,rc.b),weights),fade);
+ m.ao=mix(1.,dot(vec3(ra.a,rb.a,rc.a),weights),fade);
+ m.gradient=(vec3(0.,ga.x,ga.y)*weights.x+vec3(gb.x,0.,gb.y)*weights.y+vec3(gc.x,gc.y,0.)*weights.z)*fade;
+ return m;
+}
+SurfaceMaterial blendMaterial(SurfaceMaterial a,SurfaceMaterial b,float t){
+ return SurfaceMaterial(mix(a.multiplier,b.multiplier,t),mix(a.rough,b.rough,t),mix(a.ao,b.ao,t),mix(a.f0,b.f0,t),mix(a.gradient,b.gradient,t));
+}
 void main(){
  vec3 delta=relativePos;
  float distanceToSurface=max(1e-9,length(delta));
@@ -201,7 +231,7 @@ void main(){
  float h=length(worldPos)-1.,slope=1.-clamp(dot(n,radial),0.,1.);
  float latitude=abs(radial.y),climate=uaPlanetNoise(radial*19.);
  vec3 base=pow(albedo.rgb,vec3(2.2));
- float rough=.82;vec3 f0=vec3(.04);
+ float rough=.82,ao=1.;vec3 f0=vec3(.04);
  bool water=mapOn<.5&&albedo.a<.5;
  if(water){
   base=vec3(.003,.018,.028);rough=.13;f0=vec3(.0204);
@@ -220,16 +250,28 @@ void main(){
   else if(planetProfile>1.5)base=mix(vec3(.12,.077,.032),vec3(.32,.23,.12),climate);
   else base=rock;
   if(mapOn>.5){vec3 rgb=surfacePageOn>.5?texture(surfacePages,surfacePageTransform.xy+pageUV*surfacePageTransform.zw).rgb:texture(texture0,mapUV(radial)).rgb;base=pow(rgb,vec3(2.2));}
-  if(materialDetail>.5){
-   // Continuous meter-scale 3D pattern; suppress frequencies below the pixel footprint.
+  if(materialDetail>.5&&materialLibraryOn>.5){
    float footprint=max(length(dFdx(detailPos)),length(dFdy(detailPos)));
-   float fade=1.-smoothstep(.4,2.,footprint);
-   vec3 p=detailPos*.7;
-   float micro=uaPlanetNoise(p);float grains=uaPlanetNoise(p*3.);
-   base*=mix(1.,.72+.35*micro+.25*grains,fade);
-   vec3 g=vec3(uaPlanetNoise(p+vec3(.15,0,0)),uaPlanetNoise(p+vec3(0,.15,0)),uaPlanetNoise(p+vec3(0,0,.15)))-micro;
-   g-=n*dot(g,n);n=normalize(n+g*.6*fade);
-   rough=mix(.65,.94,climate);
+   vec3 weights=pow(abs(n),vec3(4.));weights/=max(1e-5,weights.x+weights.y+weights.z);
+   // Illustrative material classification, not a measured geological map.
+   // Preserve the measured albedo; material textures only modulate local response.
+   int primary=5;float rockWeight=smoothstep(.025,.28,slope);
+   float iceWeight=0.;
+   if(planetProfile<.5||abs(planetProfile-3.)<.1){
+    primary=climate>.55?1:4;
+    iceWeight=smoothstep(.70,.93,latitude+max(0.,h)*105.)*(1.-smoothstep(.2,.65,slope));
+    if(mapOn>.5){float white=min(base.r,min(base.g,base.b));iceWeight*=smoothstep(.30,.65,white);}
+   }else if(abs(planetProfile-4.)<.1){primary=2;}
+   else if(abs(planetProfile-2.)<.1){primary=0;}
+   else if(abs(planetProfile-11.)<.1||abs(planetProfile-14.)<.1){primary=3;rockWeight*=.15;}
+   SurfaceMaterial mat=sampleMaterial(primary,detailPos,weights,footprint);
+   if(rockWeight>.001&&primary!=0)mat=blendMaterial(mat,sampleMaterial(0,detailPos,weights,footprint),rockWeight);
+   if(iceWeight>.001&&primary!=3)mat=blendMaterial(mat,sampleMaterial(3,detailPos,weights,footprint),iceWeight);
+   base=clamp(base*mat.multiplier,0.,1.);
+   rough=clamp(mat.rough,.12,.99);f0=vec3(mat.f0);ao=mat.ao;
+   // Height-gradient perturbation is projected onto the actual tangent plane.
+   vec3 g=mat.gradient-n*dot(mat.gradient,n);
+   n=normalize(n-g);
   }
  }
  float nl=max(0.,dot(n,sun)),nv=max(0.,dot(n,v));
@@ -238,7 +280,7 @@ void main(){
  for(int i=0;i<4;i++)if(dot(extraRgb[i],extraRgb[i])>0.)color+=brdf(n,v,extraDir[i],base,rough,f0)*extraRgb[i]*4.5;
  // Approximate sky irradiance, not path-traced global illumination.
  float day=smoothstep(-.13,.18,dot(radial,sun));
- color+=base*(day*.22)*vec3(.72,.86,1.)*solarFlux;
+ color+=base*(day*.22)*vec3(.72,.86,1.)*solarFlux*ao;
  if(water){
   vec3 F=fresnelSchlick(nv,f0);color+=F*vec3(.11,.20,.33)*day*solarFlux;
  }
@@ -310,7 +352,7 @@ Shader compile(const char* vs,const char* body){
  return s;
 }
 }
-PlanetShaders::~PlanetShaders(){if(surfaceMap_.id)UnloadTexture(surfaceMap_);if(safeSky_.id&&safeSky_.id!=rlGetShaderIdDefault())UnloadShader(safeSky_);if(sky_.id)UnloadShader(sky_);if(ground_.id)UnloadShader(ground_);if(heightGround_.id)UnloadShader(heightGround_);if(safeHeightGround_.id)UnloadShader(safeHeightGround_);if(safeGround_.id&&safeGround_.id!=rlGetShaderIdDefault())UnloadShader(safeGround_);}
+PlanetShaders::~PlanetShaders(){if(materialColor_.id)UnloadTexture(materialColor_);if(materialResponse_.id)UnloadTexture(materialResponse_);if(surfaceMap_.id)UnloadTexture(surfaceMap_);if(safeSky_.id&&safeSky_.id!=rlGetShaderIdDefault())UnloadShader(safeSky_);if(sky_.id)UnloadShader(sky_);if(ground_.id)UnloadShader(ground_);if(heightGround_.id)UnloadShader(heightGround_);if(safeHeightGround_.id)UnloadShader(safeHeightGround_);if(safeGround_.id&&safeGround_.id!=rlGetShaderIdDefault())UnloadShader(safeGround_);}
 void PlanetShaders::init(bool compatibility,bool displacement){
  displacement_=false;
  safe_=compatibility||advancedFailed_;
@@ -342,6 +384,27 @@ void PlanetShaders::init(bool compatibility,bool displacement){
   displacement_=target.id&&!failed;
  }
 }
+void PlanetShaders::prepareMaterials(){
+ if(safe_||materialAttempted_)return;
+ materialAttempted_=true;
+ auto maps=buildMaterialAtlas();
+ materialColor_={rlLoadTexture(maps.color.data(),materialWidth,materialHeight,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,1),materialWidth,materialHeight,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+ materialResponse_={rlLoadTexture(maps.response.data(),materialWidth,materialHeight,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,1),materialWidth,materialHeight,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+ if(!materialColor_.id||!materialResponse_.id){TraceLog(LOG_WARNING,"PBR material maps unavailable; base surface retained");return;}
+ for(auto t:{materialColor_,materialResponse_}){SetTextureFilter(t,TEXTURE_FILTER_BILINEAR);SetTextureWrap(t,TEXTURE_WRAP_CLAMP);}
+ TraceLog(LOG_INFO,"PBR material library: %d materials, two %dx%d RGBA8 atlases",materialCount,materialWidth,materialHeight);
+}
+void PlanetShaders::bindMaterials(Material& material){
+ material.maps[MATERIAL_MAP_ROUGHNESS].texture={};
+ material.maps[MATERIAL_MAP_OCCLUSION].texture={};
+ if(safe_||!materialColor_.id||!materialResponse_.id)return;
+ Shader sh=ground();
+ int c=GetShaderLocation(sh,"materialColor"),r=GetShaderLocation(sh,"materialResponse");
+ if(c<0||r<0)return;
+ sh.locs[SHADER_LOC_MAP_ROUGHNESS]=c;sh.locs[SHADER_LOC_MAP_OCCLUSION]=r;
+ material.maps[MATERIAL_MAP_ROUGHNESS].texture=materialColor_;
+ material.maps[MATERIAL_MAP_OCCLUSION].texture=materialResponse_;
+}
 void PlanetShaders::loadSurface(int profile){
  if(loadedProfile_==profile)return;
  if(surfaceMap_.id)UnloadTexture(surfaceMap_);
@@ -369,6 +432,8 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
   if(safeSky_.id){Vec f=c.forward(),up=c.viewUp();setVec(safeSky_,"viewForward",f);setVec(safeSky_,"viewUp",up);setVec(safeSky_,"viewRight",f.cross(up).unit());float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(safeSky_,GetShaderLocation(safeSky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);}
   return;
  }
+ if(e.materialDetail)prepareMaterials();
+ setFloat(ground(),"materialLibraryOn",e.materialDetail&&materialColor_.id&&materialResponse_.id?1.:0.);
  auto p=atmospherePreset(e.profile);setFloat(ground(),"mapOn",surfaceMap_.id?1:0);
  for(auto s:{sky_,ground()}){
   setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"betaR",e.atmosphere?p.rayleigh:Vec{});
@@ -383,7 +448,7 @@ void PlanetShaders::sky(){Shader s=safe_?safeSky_:sky_;if(!s.id)return;BeginShad
 void PlanetShaders::patch(Vec origin,Vec observer,double radius){
  Shader s=ground();if(!s.id||s.id==rlGetShaderIdDefault())return;
  setVec(s,"patchOrigin",origin/radius);setVec(s,"patchRelative",(origin-observer)/radius);
- setVec(s,"detailOrigin",origin);setFloat(s,"invRadius",1/radius);
+ setVec(s,"detailOrigin",{materialPhase(origin.x),materialPhase(origin.y),materialPhase(origin.z)});setFloat(s,"invRadius",1/radius);
 }
 void PlanetShaders::colorPatch(const std::optional<std::array<float,4>>& uv){
  Shader s=ground();setFloat(s,"surfacePageOn",uv?1.:0.);if(uv)SetShaderValue(s,GetShaderLocation(s,"surfacePageTransform"),uv->data(),SHADER_UNIFORM_VEC4);

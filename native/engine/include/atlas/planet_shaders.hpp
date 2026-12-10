@@ -9,7 +9,9 @@ class PlanetShaders {
  bool displacement_=false,heightFailed_=false,safeHeightFailed_=false;
  bool safeSkyFailed_=false;
  bool safe_=true,advancedFailed_=false;
- Texture2D surfaceMap_{};
+ Texture2D surfaceMap_{},materialColor_{},materialResponse_{};
+ bool materialAttempted_=false;
+ void prepareMaterials();
  std::filesystem::path surfacePages_;
  int loadedProfile_=-1;
  void loadSurface(int profile);
@@ -21,6 +23,7 @@ class PlanetShaders {
  void init(bool compatibility,bool displacement=false);
  void update(const SurfaceCamera& camera,const PlanetEffects& effects);
  void sky();
+ void bindMaterials(Material& material);
  Shader ground()const{return displacement_?(safe_?safeHeightGround_:heightGround_):(safe_?safeGround_:ground_);}
  bool displacement()const{return displacement_;}
  const std::filesystem::path& surfacePages()const{return surfacePages_;}

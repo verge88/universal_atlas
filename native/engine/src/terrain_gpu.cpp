@@ -7,7 +7,7 @@
 #include <type_traits>
 namespace ua {
 TerrainGpu::~TerrainGpu(){try{worker_.drain();}catch(...){}reset();}
-void TerrainGpu::reset(){height_.reset();gpuActive_=false;++revision_;path_.invalidate();pathActive_=false;worker_.drain();activeTiles_.clear();for(auto& [id,p]:cache_)UnloadMesh(p.mesh);cache_.clear();if(ready_){material_.maps[MATERIAL_MAP_ALBEDO].texture.id=rlGetTextureIdDefault();material_.shader.id=rlGetShaderIdDefault();material_.shader.locs=rlGetShaderLocsDefault();UnloadMaterial(material_);}ready_=false;active_=0;}
+void TerrainGpu::reset(){height_.reset();gpuActive_=false;++revision_;path_.invalidate();pathActive_=false;worker_.drain();activeTiles_.clear();for(auto& [id,p]:cache_)UnloadMesh(p.mesh);cache_.clear();if(ready_){material_.maps[MATERIAL_MAP_ROUGHNESS].texture={};material_.maps[MATERIAL_MAP_OCCLUSION].texture={};material_.maps[MATERIAL_MAP_ALBEDO].texture.id=rlGetTextureIdDefault();material_.shader.id=rlGetShaderIdDefault();material_.shader.locs=rlGetShaderLocsDefault();UnloadMaterial(material_);}ready_=false;active_=0;}
 void TerrainGpu::upload(std::uint64_t id,const SurfaceMesh& data){
  Mesh mesh{};mesh.vertexCount=int(data.positions.size()/3);mesh.triangleCount=int(data.indices.size()/3);
  auto copy=[](const auto& a){using T=typename std::decay_t<decltype(a)>::value_type;auto* p=static_cast<T*>(MemAlloc(a.size()*sizeof(T)));std::memcpy(p,a.data(),a.size()*sizeof(T));return p;};
@@ -25,7 +25,7 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
    double alt=std::max(2.,cam.altitude()),scale=1./std::max(1.,alt/1000.);
    auto f=cam.forward(),up=cam.viewUp();Camera3D c{};c.target={float(f.x),float(f.y),float(f.z)};c.up={float(up.x),float(up.y),float(up.z)};c.fovy=60;c.projection=CAMERA_PERSPECTIVE;
    double nearPlane=std::max(.05,alt*scale*.0005),farPlane=(cam.position.length()+radius_*1.01)*scale;
-   material_.shader=shaders_.ground();auto map=shaders_.surfaceMap();
+   material_.shader=shaders_.ground();shaders_.bindMaterials(material_);auto map=shaders_.surfaceMap();
    material_.maps[MATERIAL_MAP_ALBEDO].texture=map.id?map:Texture2D{rlGetTextureIdDefault(),1,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
    shaders_.sky();rlSetClipPlanes(nearPlane,farPlane);BeginMode3D(c);
    height_.render(cam,scale,material_,shaders_);EndMode3D();rlSetClipPlanes(.01,1000.);return;
@@ -55,7 +55,7 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  auto f=cam.forward(),up=cam.viewUp();
  Camera3D c{};c.position={0,0,0};c.target={float(f.x),float(f.y),float(f.z)};c.up={float(up.x),float(up.y),float(up.z)};c.fovy=60;c.projection=CAMERA_PERSPECTIVE;
  const double nearPlane=std::max(.05,alt*scale*.0005),farPlane=(cam.position.length()+radius_*1.01)*scale;
- auto cpuEffects=effects;cpuEffects.gpuTerrain=false;shaders_.update(cam,cpuEffects);material_.shader=shaders_.ground();
+ auto cpuEffects=effects;cpuEffects.gpuTerrain=false;shaders_.update(cam,cpuEffects);material_.shader=shaders_.ground();shaders_.bindMaterials(material_);
  auto map=shaders_.surfaceMap();if(map.id&&material_.shader.id!=rlGetShaderIdDefault())material_.maps[MATERIAL_MAP_ALBEDO].texture=map;
  else material_.maps[MATERIAL_MAP_ALBEDO].texture={rlGetTextureIdDefault(),1,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
  shaders_.sky();
