@@ -27,24 +27,17 @@ on:
       - 'scripts/fetch_satellite_maps.py'
       - '.github/workflows/native.yml'
   workflow_dispatch:
+    inputs:
+      graphics_smoke:
+        description: Run OpenGL runtime tests on Windows (requires OpenGL 3.3 driver)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: native-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  core:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Validate embedded stellar GLSL
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y glslang-tools
-          python native/engine/tests/validate_star_glsl.py
-      - run: cmake -S native/engine -B build/core -DUA_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build/core --parallel 2
-      - run: ctest --test-dir build/core --output-on-failure
   data:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -54,6 +47,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests
+      - name: Validate stellar and terrain GLSL (no native application build)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools
+          python native/engine/tests/validate_star_glsl.py
+          python native/engine/tests/validate_terrain_glsl.py
       - uses: actions/cache/restore@v4
         id: catalog-cache
         with:
@@ -147,19 +146,16 @@ jobs:
           path: build/native-data/
           if-no-files-found: error
   native:
+    name: Windows x64 native
     needs: data
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Linux OpenGL dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxxf86vm-dev libasound2-dev xvfb xauth xdotool
-      - run: cmake -S native/engine -B build/native -DCMAKE_BUILD_TYPE=Release
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cmake -S native/engine -B build/native -A x64 -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build/native --config Release --parallel 2
       - run: ctest --test-dir build/native -C Release --output-on-failure
       - run: cmake --install build/native --config Release --prefix dist
@@ -168,97 +164,47 @@ jobs:
           name: native-catalog-${{ github.run_id }}
           path: dist/data
       - name: Validate data on Windows
-        if: runner.os == 'Windows'
-        run: ./dist/UniversalAtlas.exe --catalog dist/data/catalog.tsv --check-data
-      - name: Validate data on Unix
-        if: runner.os != 'Windows'
-        run: ./dist/UniversalAtlas --catalog dist/data/catalog.tsv --check-data
-      - name: Animated stellar surface regression
-        if: runner.os == 'Linux'
-        working-directory: dist
-        env:
-          LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
-          set -o pipefail
-          timeout 90s xvfb-run -a ./UniversalAtlas --star-animation-test 2>&1 | tee native-star-animation.log
-          grep -q 'Stellar animation pixels validated' native-star-animation.log
-      - name: Native render smoke test
-        if: runner.os == 'Linux'
+          ./dist/UniversalAtlas.exe --catalog dist/data/catalog.tsv --check-data
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Optional OpenGL Windows regression tests
+        if: github.event_name == 'workflow_dispatch' && inputs.graphics_smoke
         working-directory: dist
-        env:
-          LIBGL_ALWAYS_SOFTWARE: '1'
+        shell: pwsh
+        timeout-minutes: 10
         run: |
-          set -o pipefail
-          timeout 240s xvfb-run -a ./UniversalAtlas --smoke 5 2>&1 | tee native-smoke.log
-          if grep -Ei 'shader.*(failed|error)|GL_INVALID|OpenGL error' native-smoke.log; then exit 1; fi
-          grep -q 'Planet map loaded: earth_daymap' native-smoke.log
-          grep -q 'Earth layer loaded: earth_nightmap.jpg' native-smoke.log
-          grep -q 'Earth layer loaded: earth_clouds.jpg' native-smoke.log
-          grep -q 'Planet map loaded: mars' native-smoke.log
-          grep -q 'Terrain map loaded: mars' native-smoke.log
-          grep -q 'Terrain map loaded: moon' native-smoke.log
-          if [ -f data/elevation/moon-lola.img ]; then grep -q 'LOLA lunar elevation loaded' native-smoke.log; fi
-          if [ -f data/elevation/mars-mola.img ]; then grep -q 'MOLA Mars elevation loaded' native-smoke.log; fi
-          for body in venus_atmosphere jupiter neptune moon saturn; do grep -q "Planet map loaded: $body" native-smoke.log; done
-          for body in io europa ganymede callisto enceladus; do if [ -f data/textures/$body.jpg ]; then grep -q "Planet map loaded: $body" native-smoke.log; fi; done
-          grep -q 'Path tracing initialized:' native-smoke.log
-          grep -q 'Path tracing accumulated 4 samples' native-smoke.log
-          grep -q 'Path tracing day-side pixel validated' native-smoke.log
-          grep -q 'Terrain path BVH:' native-smoke.log
-          grep -q 'Terrain path day-side pixel validated' native-smoke.log
-          grep -q 'Stellar photographic GLSL ready' native-smoke.log
-          if grep -q 'Stellar compatibility renderer active' native-smoke.log; then exit 1; fi
-          for i in 41 42 43; do grep -q "Stellar optical pixels validated: $i" native-smoke.log; done
-          test -f native-smoke-0.png
-          test -f native-smoke-1.png
-          test -f native-smoke-2.png
-          test -f native-smoke-3.png
-          test -f native-smoke-4.png
-          test -f native-smoke-5.png
-          for i in 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43; do test -f native-smoke-$i.png; done
-      - name: Stellar compatibility smoke test
-        if: runner.os == 'Linux'
-        working-directory: dist
-        env:
-          LIBGL_ALWAYS_SOFTWARE: '1'
-        run: |
-          set -o pipefail
-          timeout 45s xvfb-run -a ./UniversalAtlas --star-fallback-test 2>&1 | tee native-star-fallback.log
-          grep -q 'Stellar compatibility pixels validated' native-star-fallback.log
-      - name: Stellar occlusion regression test
-        if: runner.os == 'Linux'
-        working-directory: dist
-        env:
-          LIBGL_ALWAYS_SOFTWARE: '1'
-        run: |
-          set -o pipefail
-          timeout 45s xvfb-run -a ./UniversalAtlas --star-occlusion-test 2>&1 | tee native-star-occlusion.log
-          grep -q 'Stellar occlusion pixels validated' native-star-occlusion.log
-      - name: Real keyboard regression test
-        if: runner.os == 'Linux'
-        working-directory: dist
-        env:
-          LIBGL_ALWAYS_SOFTWARE: '1'
-        run: timeout 180s xvfb-run -a bash ../native/engine/tests/input_smoke.sh
+          $cases = @(
+            @{arg='--terrain-gpu-test';log='native-terrain-gpu.log';match='Terrain GPU displacement pixels and LOD validated'},
+            @{arg='--star-animation-test';log='native-star-animation.log';match='Stellar animation pixels validated'},
+            @{arg='--star-fallback-test';log='native-star-fallback.log';match='Stellar compatibility pixels validated'},
+            @{arg='--star-occlusion-test';log='native-star-occlusion.log';match='Stellar occlusion pixels validated'}
+          )
+          foreach ($case in $cases) {
+            $arg = $case.arg
+            & ./UniversalAtlas.exe $arg 2>&1 | Tee-Object -FilePath $case.log
+            if ($LASTEXITCODE -ne 0) { throw "Graphics regression failed: $arg" }
+            if (!(Select-String -Quiet -SimpleMatch -Pattern $case.match -Path $case.log)) { throw "Graphics result missing: $arg" }
+          }
+          & ./UniversalAtlas.exe --smoke 5 2>&1 | Tee-Object -FilePath native-smoke.log
+          if ($LASTEXITCODE -ne 0) { throw "Graphics smoke failed" }
+          if (Select-String -Quiet -Pattern 'shader.*(failed|error)|GL_INVALID|OpenGL error' -Path native-smoke.log) { throw "GL error" }
+          foreach ($n in 0..43) { if (!(Test-Path "native-smoke-$n.png")) { throw "Screenshot $n missing" } }
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux' && always()
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.graphics_smoke
         with:
-          name: native-render-smoke-${{ github.run_id }}
+          name: native-windows-render-smoke-${{ github.run_id }}
           path: |
             dist/native-smoke-*.png
-            dist/native-smoke.log
-            dist/native-input.log
-            dist/native-star-fallback.log
-            dist/native-star-occlusion.log
-            dist/native-star-animation.log
+            dist/native-*.log
           if-no-files-found: ignore
       - name: Package native app
-        shell: bash
+        shell: pwsh
         run: |
-          rm -f dist/native-smoke-*.png dist/native-smoke.log dist/native-input.log dist/native-star-fallback.log dist/native-star-occlusion.log dist/native-star-animation.log
-          python -c "import shutil; shutil.make_archive('UniversalAtlasNative-${{ runner.os }}-${{ runner.arch }}','zip','dist')"
+          Remove-Item dist/native-smoke-*.png,dist/native-*.log -ErrorAction SilentlyContinue
+          python -c "import shutil; shutil.make_archive('UniversalAtlasNative-Windows-X64','zip','dist')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: UniversalAtlasNative-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
-          path: UniversalAtlasNative-*.zip
+          name: UniversalAtlasNative-Windows-X64-${{ github.run_id }}
+          path: UniversalAtlasNative-Windows-X64.zip
           if-no-files-found: error

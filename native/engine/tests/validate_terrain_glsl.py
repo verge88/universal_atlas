@@ -1,0 +1,32 @@
+"""Offline validation of both height-displacement variants and original CPU variants."""
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+source = (Path(__file__).resolve().parents[1] / "src/planet_shaders.cpp").read_text(encoding="utf-8")
+def block(name):
+    m = re.search(r'constexpr const char\* ' + name + r'=R"GLSL\((.*?)\)GLSL";', source, re.S)
+    if not m:
+        raise RuntimeError(f"Missing embedded {name}")
+    return m.group(1)
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    for vertex, fragment, name in [
+        ("heightVS", "safeFS", "height-safe"),
+        ("heightVS", "groundBody", "height-advanced"),
+        ("safeVS", "safeFS", "cpu-safe"),
+        ("groundVS", "groundBody", "cpu-advanced"),
+    ]:
+        vs, fs = root/(name+".vert"), root/(name+".frag")
+        vs.write_text(block(vertex), encoding="utf-8")
+        body = block(fragment)
+        if fragment == "groundBody":
+            body = "#version 330 core\n" + block("common") + body
+        for code in (block(vertex), body):
+            if re.search(r'\b(?:float|vec[234])\s+noise[1234]\s*\(', code):
+                raise RuntimeError("GLSL reserved built-in noise function redeclaration")
+        fs.write_text(body, encoding="utf-8")
+        subprocess.run(["glslangValidator", "-l", str(vs), str(fs)], check=True)
+print("Terrain displacement GLSL validation passed")

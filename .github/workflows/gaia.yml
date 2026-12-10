@@ -1,16 +1,6 @@
 name: Build Gaia DR3 streaming atlas
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '43 5 * * 2'
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/gaia.py'
-      - 'scripts/tiles.py'
-      - 'scripts/galaxies.py'
-      - 'VERSION'
-      - '.github/workflows/gaia.yml'
 permissions:
   contents: read
 jobs:

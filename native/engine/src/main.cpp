@@ -52,10 +52,10 @@ static std::string units(double pc){
 int main(int argc,char** argv){
  std::filesystem::path catalogPath=std::filesystem::path(GetApplicationDirectory())/"data"/"catalog.tsv";
  std::filesystem::path gaiaDir,gaiaPage;
- bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false;int smoke=0;
+ bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false;int smoke=0;
  try{
-  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
-  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.10.7 startup");}
+  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
+  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.11.0 startup");}
   auto objects=loadCatalog(catalogPath);
   if(!gaiaPage.empty()){auto page=loadCatalog(gaiaPage,100000);for(const auto& o:page)if(!isGaia(o))throw std::runtime_error("Not a Gaia star page");std::erase_if(objects,[](const auto& o){return isGaia(o);});objects.insert(objects.end(),std::make_move_iterator(page.begin()),std::make_move_iterator(page.end()));}
   GaiaPages gaiaArchive(gaiaDir.empty()?catalogPath.parent_path()/"gaia":gaiaDir);
@@ -70,9 +70,40 @@ int main(int argc,char** argv){
   if(check)return 0;
   const SpatialIndex spatial(objects);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=gaiaArchive.available()||std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.10.7");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.0");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   StarGpu::forceCompatibility(safeLaunch||safeStars||starFallbackTest);
+  if(terrainGpuTest){
+   // Compare matching measured-height fixture against CPU rendering on a real GL device.
+   bool ok=true;
+   {
+    TerrainGpu gpu,cpu;
+    RenderTexture2D target=LoadRenderTexture(720,480);
+    if(!IsRenderTextureValid(target))throw std::runtime_error("Terrain test framebuffer unavailable");
+    SurfaceCamera camera;camera.reset(100000,42);camera.dem=std::make_shared<const ElevationGrid>(4,2,std::vector<std::int16_t>(8,200));
+    camera.position={110200,0,0};camera.pitch=-pi/2+.03;
+    PlanetEffects effects;effects.profile=0;effects.atmosphere=false;effects.clouds=false;effects.materialDetail=false;effects.hdr=false;effects.actualSun={1,0,0};
+    auto frame=[&](TerrainGpu& renderer,bool gpuMode,bool compatibility,std::size_t budget,bool read){
+     effects.gpuTerrain=gpuMode;effects.compatibility=compatibility;
+     BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);renderer.draw(camera,budget,effects);EndTextureMode();EndDrawing();
+     if(!read)return 0;
+     Image im=LoadImageFromTexture(target.texture);if(!im.data)throw std::runtime_error("Terrain readback unavailable");
+     int total=0;for(int y=232;y<248;++y)for(int x=352;x<368;++x){auto p=GetImageColor(im,x,y);total+=int(p.r)+p.g+p.b;}
+     UnloadImage(im);return total/256;
+    };
+    for(bool compatibility:{true,false}){
+     int a=frame(gpu,true,compatibility,6,true),b=frame(cpu,false,compatibility,6,true);
+     TraceLog(LOG_INFO,"Terrain GPU/CPU center: compatibility=%d gpu=%d cpu=%d",int(compatibility),a,b);
+     ok=ok&&gpu.gpuActive()&&!cpu.gpuActive()&&a>60&&b>60&&std::abs(a-b)<45;
+    }
+    for(int i=0;i<120&&gpu.active()<=6;++i)frame(gpu,true,true,24,false);
+    ok=ok&&gpu.gpuActive()&&gpu.active()>6&&gpu.active()<=24&&gpu.cached()>=gpu.active()&&gpu.cached()<=400;
+    TraceLog(LOG_INFO,"Terrain GPU frontier: %zu active / %zu cached",gpu.active(),gpu.cached());
+    UnloadRenderTexture(target);
+   }
+   CloseWindow();if(!ok)throw std::runtime_error("Terrain GPU displacement regression");
+   TraceLog(LOG_INFO,"Terrain GPU displacement pixels and LOD validated");return 0;
+  }
   if(starAnimationTest){
    // Offscreen RGBA8 framebuffer readback, independent of front/back window swaps.
    bool ok=true;
@@ -352,11 +383,11 @@ int main(int argc,char** argv){
      auto renderEffects=effects;
      if(linkedBody>0){renderEffects.lighting=solarLighting(linkedBody,jd,prefs.reflectedLight,prefs.autoExposure,emitters);for(auto& l:renderEffects.lighting.extra)l.direction=spinVector(l.direction,bodySpin(linkedBody,jd));}
      renderEffects.exposure=prefs.exposure;renderEffects.bloom=prefs.bloom;renderEffects.materialDetail=prefs.materialDetail;
-     renderEffects.compatibility=prefs.compatibility;
+     renderEffects.compatibility=prefs.compatibility;renderEffects.gpuTerrain=prefs.gpuTerrain&&!safeLaunch;
      renderEffects.pathTracing=prefs.pathTracing&&!safeLaunch;renderEffects.pathBounces=prefs.pathBounces;renderEffects.pathScale=prefs.pathScale;renderEffects.pathReflected=prefs.reflectedLight;
      const bool hdr=!renderEffects.pathTracing&&!prefs.compatibility&&prefs.hdr&&planetHdr.begin(std::min(GetScreenWidth(),quality==2?3000:quality==1?1920:1280),std::min(GetScreenHeight(),quality==2?2000:quality==1?1080:800));
      renderEffects.hdr=hdr;
-     try{renderer.terrain(surface,prefs.compatibility&&!renderEffects.pathTracing?std::min<std::size_t>(patchBudget,48):patchBudget,renderEffects);}
+     try{renderer.terrain(surface,prefs.compatibility&&!renderEffects.pathTracing&&!renderEffects.gpuTerrain?std::min<std::size_t>(patchBudget,48):patchBudget,renderEffects);}
      catch(const std::exception& e){
       TraceLog(LOG_WARNING,"Planet render exception: %s",e.what());
       prefs.compatibility=true;prefs.hdr=false;leaveTerrain();notice="Planet render failed. Press 5 to retry in safe mode.";
@@ -385,7 +416,7 @@ int main(int argc,char** argv){
     }
     Camera2D uiCamera{};uiCamera.zoom=uiZoom;BeginMode2D(uiCamera);
     if(hud){
-     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.10.7",24,24,20,RAYWHITE);
+     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.0",24,24,20,RAYWHITE);
      uiText(black?"Schwarzschild black hole":deep?deepName(deepKind):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
      uiText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);uiText("5 Terrain  6 Deep  7 Black hole  / Search",24,99,15,LIGHTGRAY);
      uiText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);uiText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);
@@ -406,7 +437,7 @@ int main(int argc,char** argv){
       uiText("B return | WASD QE fly | RMB look",24,267,13,SKYBLUE);
      }else if(terrain){
       uiText(TextFormat("Altitude: %.2f m | seed %u",surface.altitude(),surface.seed),24,183,14,SKYBLUE);
-      uiText(renderer.terrainPathActive()?TextFormat("Terrain path | %d spp | %zu patches",renderer.terrainPathSamples(),renderer.terrainTiles()):TextFormat("LOD %zu patches | %zu cached",renderer.terrainTiles(),renderer.terrainCache()),24,204,13,LIGHTGRAY);
+      uiText(renderer.terrainPathActive()?TextFormat("Terrain path | %d spp | %zu patches",renderer.terrainPathSamples(),renderer.terrainTiles()):TextFormat("%s LOD %zu patches | %zu cached",renderer.terrainGpuActive()?"GPU":"CPU",renderer.terrainTiles(),renderer.terrainCache()),24,204,13,LIGHTGRAY);
       uiText("P descend | O orbit | B return | N seed",24,225,13,LIGHTGRAY);
       uiText("WASD tangent | Q/E down/up | L detail",24,246,13,LIGHTGRAY);
       uiText(autoLinked?"Ascend to return to atlas automatically":prefs.compatibility?"Compatibility mode | F10 Photographic":"T air | C clouds | V ocean | J/K Sun",24,267,13,SKYBLUE);
