@@ -1,5 +1,6 @@
 #include "atlas/body_gpu.hpp"
 #include "atlas/universe.hpp"
+#include "atlas/light_uniforms.hpp"
 #include "rlgl.h"
 #include <algorithm>
 namespace ua {
@@ -11,8 +12,16 @@ uniform vec3 center,axisRight,axisUp,axisForward,sun;
 uniform float spin,emissive,airHeight,airScale,airDensity,nightOn,cloudOn,ringOn;
 uniform vec3 ringNormal;
 uniform vec3 airTint;
+uniform float solarFlux,lightGain;
+uniform vec3 extraDir[4],extraRgb[4];
 out vec4 finalColor;
 vec2 uvMap(vec3 p){return vec2(fract(.5-atan(p.z,p.x)/6.283185307+spin),.5-asin(clamp(p.y,-1.,1.))/3.141592654);}
+vec3 illumination(vec3 n,float shadow){
+ vec3 l=vec3(solarFlux*max(0.,dot(n,sun))*shadow);
+ for(int i=0;i<4;i++)l+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
+ return l;
+}
+vec3 display(vec3 linear){return pow(clamp(1.-exp(-max(linear,vec3(0.))*1.6),0.,1.),vec3(1./2.2));}
 float ringOpacity(float r){
  float km=r*58232.;
  if(km<74658.||km>140220.)return 0.;
@@ -43,16 +52,16 @@ void main(){
   vec3 base=texture(texture0,tex).rgb;
   float day=max(0.,dot(p,sun)),shadow=1.;
   if(ringOn>.5){float k=dot(sun,ringNormal);if(abs(k)>1e-5){float rs=-dot(p,ringNormal)/k;if(rs>0.)shadow=1.-ringOpacity(length(p+sun*rs))*.85;}}
-  color=base*pow(.025+.975*day*shadow,1./2.2);
-  if(nightOn>.5)color+=texture(nightMap,tex).rgb*(1.-smoothstep(-.15,.10,dot(p,sun)))*.85;
+  color=pow(base,vec3(2.2))*illumination(p,shadow);
+  if(nightOn>.5)color+=pow(texture(nightMap,tex).rgb,vec3(2.2))*(1.-smoothstep(-.15,.10,dot(p,sun)))*.008;
   if(cloudOn>.5){
    float hc=1.002*1.002-impact2;
    vec3 z=normalize(ray*(b-sqrt(max(0.,hc)))-center);
    vec3 cp=axisRight*z.x+axisUp*z.y+axisForward*z.z;
    float mask=texture(cloudMap,uvMap(cp)).r*.9;
-   color=mix(color,vec3(.94,.96,1.)*pow(.012+.988*max(0.,dot(cp,sun)),1./2.2),mask);
+   color=mix(color,vec3(.88,.92,1.)*illumination(cp,1.),mask);
   }
-  if(emissive>.5)color=base*(.65+.35*sqrt(max(0.,-dot(ray,n))));
+  if(emissive>.5)color=pow(base,vec3(2.2))*4.*(.65+.35*sqrt(max(0.,-dot(ray,n))));
   alpha=1.;
  }
  if(airDensity>0.&&ha>=0.&&t>0.){
@@ -65,7 +74,7 @@ void main(){
    optical+=dens;lit+=dens*smoothstep(-.13,.15,dot(n,sun));
   }
   float opacity=1.-exp(-optical*airDensity);
-  vec3 scatter=airTint*(.08+.92*lit/max(optical,1e-6))*(.7+.3*mu*mu);
+  vec3 scatter=airTint*solarFlux*(.015+.985*lit/max(optical,1e-6))*(.7+.3*mu*mu);
   if(solid)color=mix(color,scatter,opacity);
   else{color=scatter;alpha=opacity;}
  }
@@ -80,14 +89,15 @@ void main(){
     float op=ringOpacity(length(rp));
     float ra=1.-pow(max(0.,1.-op),1./max(.06,abs(k)));
     float ps=dot(rp,sun),blocked=(ps<0.&&dot(rp,rp)-ps*ps<1.)?0.:1.;
-    vec3 ringColor=vec3(.77,.69,.55)*(.04+.96*blocked*(.25+.75*sqrt(abs(dot(sun,ringNormal)))));
+    vec3 ringColor=vec3(.77,.69,.55)*solarFlux*blocked*(.25+.75*sqrt(abs(dot(sun,ringNormal))));
+    for(int i=0;i<4;i++)ringColor+=extraRgb[i]*abs(dot(extraDir[i],ringNormal))*.5;
     float combined=ra+alpha*(1.-ra);
     color=(ringColor*ra+color*alpha*(1.-ra))/max(combined,1e-6);alpha=combined;
    }
   }
  }
  if(alpha<.001)discard;
- finalColor=vec4(color,alpha);
+ finalColor=vec4(display(color*lightGain),alpha);
 }
 )GLSL";
 struct OrbitalAir {Vec tint;double scaleHeight,thickness,density;};
@@ -129,6 +139,9 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};
  SetShaderValue(shader_,GetShaderLocation(shader_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
  scalar(shader_,"airHeight",air.thickness);scalar(shader_,"airScale",air.scaleHeight);scalar(shader_,"airDensity",air.density);vec(shader_,"airTint",air.tint);
+ static const std::vector<StellarEmitter> empty;
+ auto lights=solarLighting(id,jd,reflected_,adapt_,emitters_?*emitters_:empty);
+ setLightUniforms(shader_,lights,exposure_);
  scalar(shader_,"spin",bodySpin(id,jd));scalar(shader_,"emissive",id==0?1:0);
  // Constant approximate Saturn pole in ecliptic coordinates (no IAU precession).
  vec(shader_,"ringNormal",Vec{std::sin(26.73*pi/180),std::cos(26.73*pi/180),0});

@@ -22,6 +22,7 @@ class Renderer {
  ~Renderer();
  void atmosphere(bool on){globes_.atmosphere(on);}
  void clouds(bool on){globes_.clouds(on);}
+ void lighting(bool reflected,bool adapt,double ev,const std::vector<StellarEmitter>& stars){globes_.lighting(reflected,adapt,ev,stars);}
  Renderer()=default;
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;

@@ -1,4 +1,5 @@
 #include "atlas/planet_shaders.hpp"
+#include "atlas/light_uniforms.hpp"
 #include "rlgl.h"
 #include <string>
 #include <stdexcept>
@@ -6,6 +7,8 @@ namespace ua {
 namespace {
 constexpr const char* common=R"GLSL(
 uniform vec3 observer,sun,betaR;
+uniform float solarFlux,lightGain;
+uniform vec3 extraDir[4],extraRgb[4];
 uniform float betaM,scaleR,scaleM,outerRadius,cloudOn,cloudClock,exposure,linearOutput,materialDetail,planetProfile;
 uniform sampler2D texture0;
 uniform float mapOn;
@@ -120,7 +123,7 @@ void main(){
  float disc=smoothstep(.99994,.99998,dot(d,sun));
  vec3 base=limit<1e5?vec3(0.):vec3(.001,.002,.006)+vec3(6.,5.2,3.8)*disc;
  vec4 cl=clouds(d,limit);
- finalColor=vec4(finishColor(base*tr*(1.-cl.a)+cl.rgb*tr+air),1.);
+ finalColor=vec4(finishColor((base*tr*(1.-cl.a)+cl.rgb*tr+air)*solarFlux*lightGain),1.);
 }
 )GLSL";
 constexpr const char* groundVS=R"GLSL(#version 330 core
@@ -183,22 +186,23 @@ void main(){
  }
  float nl=max(0.,dot(n,sun)),nv=max(0.,dot(n,v));
  vec3 illumination=vec3(4.5,4.25,3.8)*cloudShadow(worldPos);
- vec3 color=brdf(n,v,sun,base,rough,f0)*illumination;
+ vec3 color=brdf(n,v,sun,base,rough,f0)*illumination*solarFlux;
+ for(int i=0;i<4;i++)if(dot(extraRgb[i],extraRgb[i])>0.)color+=brdf(n,v,extraDir[i],base,rough,f0)*extraRgb[i]*4.5;
  // Approximate sky irradiance, not path-traced global illumination.
  float day=smoothstep(-.13,.18,dot(radial,sun));
- color+=base*(.007+day*.22)*vec3(.72,.86,1.);
+ color+=base*(day*.22)*vec3(.72,.86,1.)*solarFlux;
  if(water){
-  vec3 F=fresnelSchlick(nv,f0);color+=F*vec3(.11,.20,.33)*day;
+  vec3 F=fresnelSchlick(nv,f0);color+=F*vec3(.11,.20,.33)*day*solarFlux;
  }
  vec3 tr;vec3 air=scatter(d,distanceToSurface,tr);
  vec4 cl=clouds(d,distanceToSurface);
- finalColor=vec4(finishColor(color*tr*(1.-cl.a)+cl.rgb*tr+air),1.);
+ finalColor=vec4(finishColor((color*tr*(1.-cl.a)+(cl.rgb*tr+air)*solarFlux)*lightGain),1.);
 }
 )GLSL";
 constexpr const char* safeSky=R"GLSL(#version 330 core
 uniform vec3 observer,sun,viewForward,viewRight,viewUp,airTint;
 uniform vec2 viewport;
-uniform float airHeight,airScale,airDensity;
+uniform float airHeight,airScale,airDensity,solarFlux,lightGain;
 out vec4 finalColor;
 void main(){
  vec2 uv=(gl_FragCoord.xy-.5*viewport)/viewport.y;
@@ -212,7 +216,7 @@ void main(){
  for(int i=0;i<8;i++){vec3 p=observer+d*(a+(float(i)+.5)*len/8.);float q=exp(-max(0.,length(p)-1.)/max(airScale,1e-6))*len/(8.*sqrt(max(airScale,1e-6)));density+=q;lit+=q*smoothstep(-.13,.15,dot(normalize(p),sun));}
  float opacity=1.-exp(-density*airDensity);
  float disc=smoothstep(.99994,.99998,dot(d,sun));
- vec3 c=vec3(.001,.002,.006)*(1.-opacity)+airTint*opacity*(.04+.96*lit/max(density,1e-6))+vec3(1.,.88,.65)*disc;
+ vec3 c=vec3(.001,.002,.006)*(1.-opacity)+(airTint*opacity*(.04+.96*lit/max(density,1e-6))+vec3(1.,.88,.65)*disc)*pow(max(0.,solarFlux*lightGain),1./2.2);
  finalColor=vec4(clamp(c,0.,1.),1.);
 }
 )GLSL";
@@ -233,13 +237,15 @@ uniform vec3 sun;
 uniform sampler2D texture0;
 uniform float mapOn;
 uniform vec3 observer,airTint;
-uniform float airScale,airDensity;
+uniform float airScale,airDensity,solarFlux,lightGain;
+uniform vec3 extraDir[4],extraRgb[4];
 out vec4 finalColor;
 void main(){
- float light=.16+.84*max(0.,dot(normalize(normal),sun));
+ vec3 n=normalize(normal),light=vec3(solarFlux*max(0.,dot(n,sun)));
+ for(int i=0;i<4;i++)light+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
  vec3 base=albedo.a<.5?vec3(.07,.22,.38):albedo.rgb;
  if(mapOn>.5){vec3 p=normalize(worldPos);vec2 uv=vec2(fract(.5-atan(p.z,p.x)/6.283185307),.5-asin(clamp(p.y,-1.,1.))/3.141592654);base=texture(texture0,uv).rgb;}
- float path=length(worldPos-observer);float fog=1.-exp(-min(path,.2)*airDensity*exp(-max(0.,length(observer)-1.)/max(airScale,1e-6))*8.);vec3 haze=airTint*(.08+.92*smoothstep(-.13,.15,dot(normalize(worldPos),sun)));finalColor=vec4(mix(base*light,haze,fog),1.);
+ float path=length(worldPos-observer);float fog=1.-exp(-min(path,.2)*airDensity*exp(-max(0.,length(observer)-1.)/max(airScale,1e-6))*8.);vec3 haze=airTint*(.08+.92*smoothstep(-.13,.15,dot(normalize(worldPos),sun)));vec3 lit=pow(max(vec3(0.),pow(base,vec3(2.2))*light*lightGain),vec3(1./2.2));finalColor=vec4(clamp(mix(lit,haze*pow(max(0.,solarFlux*lightGain),1./2.2),fog),0.,1.),1.);
 }
 )GLSL";
 void setVec(Shader s,const char* name,Vec p){const float a[]={float(p.x),float(p.y),float(p.z)};int l=GetShaderLocation(s,name);if(l>=0)SetShaderValue(s,l,a,SHADER_UNIFORM_VEC3);}
@@ -287,7 +293,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
   double height=e.profile==2?.018:e.profile==4?.025:.016;
   double density=!e.atmosphere||e.profile==1||e.profile>=9?0.:e.profile==2?3.8:e.profile==4?.7:2.1;
   for(auto s:{safeSky_,safeGround_})if(s.id&&s.id!=rlGetShaderIdDefault()){
-   setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"airTint",tint);setFloat(s,"airScale",scale);setFloat(s,"airDensity",density);setFloat(s,"airHeight",height);
+   setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"airTint",tint);setFloat(s,"airScale",scale);setFloat(s,"airDensity",density);setFloat(s,"airHeight",height);setLightUniforms(s,e.lighting,e.exposure);
   }
   if(safeGround_.id!=rlGetShaderIdDefault())setFloat(safeGround_,"mapOn",surfaceMap_.id?1:0);
   if(safeSky_.id){Vec f=c.forward(),up=c.viewUp();setVec(safeSky_,"viewForward",f);setVec(safeSky_,"viewUp",up);setVec(safeSky_,"viewRight",f.cross(up).unit());float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(safeSky_,GetShaderLocation(safeSky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);}
@@ -298,7 +304,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
   setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"betaR",e.atmosphere?p.rayleigh:Vec{});
   setFloat(s,"betaM",e.atmosphere?p.mie:0);setFloat(s,"scaleR",p.scaleR);setFloat(s,"scaleM",p.scaleM);setFloat(s,"outerRadius",1+p.height);
   setFloat(s,"cloudOn",e.clouds&&p.clouds?1:0);setFloat(s,"cloudClock",e.clock);
-  setFloat(s,"exposure",e.exposure);setFloat(s,"linearOutput",e.hdr?1:0);setFloat(s,"materialDetail",e.materialDetail?1:0);setFloat(s,"planetProfile",e.profile);
+  setFloat(s,"exposure",e.exposure);setFloat(s,"linearOutput",e.hdr?1:0);setFloat(s,"materialDetail",e.materialDetail?1:0);setFloat(s,"planetProfile",e.profile);setLightUniforms(s,e.lighting);
  }
  Vec f=c.forward(),up=c.viewUp();setVec(sky_,"viewForward",f);setVec(sky_,"viewUp",up);setVec(sky_,"viewRight",f.cross(up).unit());
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(sky_,GetShaderLocation(sky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);

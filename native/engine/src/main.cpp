@@ -8,6 +8,7 @@
 #include "atlas/settings_menu.hpp"
 #include "atlas/hdr.hpp"
 #include "atlas/body_visual.hpp"
+#include "atlas/lighting.hpp"
 #include "raylib.h"
 #include <algorithm>
 #include <chrono>
@@ -46,7 +47,7 @@ int main(int argc,char** argv){
   std::string dataStatus="Catalog provenance: local/unknown";std::ifstream provenance(catalogPath.parent_path()/"catalog-status.txt");if(provenance)std::getline(provenance,dataStatus);
   std::cout<<"Native catalog: "<<objects.size()<<" records\n";
   if(check)return 0;
-  const SpatialIndex spatial(objects);const bool gaiaAvailable=std::any_of(objects.begin(),objects.end(),isGaia);
+  const SpatialIndex spatial(objects);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
   SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest?720:safeLaunch?1280:3000,smoke>0||inputTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.9.9");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
@@ -255,7 +256,9 @@ int main(int argc,char** argv){
     if(black)blackRenderer.draw(blackView);
     else if(deep)deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars);
     else if(terrain){
-     auto renderEffects=effects;renderEffects.exposure=prefs.exposure;renderEffects.bloom=prefs.bloom;renderEffects.materialDetail=prefs.materialDetail;
+     auto renderEffects=effects;
+     if(linkedBody>0){renderEffects.lighting=solarLighting(linkedBody,jd,prefs.reflectedLight,prefs.autoExposure,emitters);for(auto& l:renderEffects.lighting.extra)l.direction=spinVector(l.direction,bodySpin(linkedBody,jd));}
+     renderEffects.exposure=prefs.exposure;renderEffects.bloom=prefs.bloom;renderEffects.materialDetail=prefs.materialDetail;
      renderEffects.compatibility=prefs.compatibility;
      const bool hdr=!prefs.compatibility&&prefs.hdr&&planetHdr.begin(std::min(GetScreenWidth(),quality==2?3000:quality==1?1920:1280),std::min(GetScreenHeight(),quality==2?2000:quality==1?1080:800));
      renderEffects.hdr=hdr;
@@ -268,7 +271,7 @@ int main(int argc,char** argv){
     }
     else{
      renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar);
-     renderer.atmosphere(prefs.atmosphere);renderer.clouds(prefs.clouds);
+     renderer.atmosphere(prefs.atmosphere);renderer.clouds(prefs.clouds);renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);
      if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset));
     }
     Camera2D uiCamera{};uiCamera.zoom=uiZoom;BeginMode2D(uiCamera);

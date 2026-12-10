@@ -1,5 +1,6 @@
 #pragma once
 #include "atlas/core.hpp"
+#include "atlas/lighting.hpp"
 #include <array>
 namespace ua {
 struct Atmosphere {
@@ -18,5 +19,6 @@ struct PlanetEffects {
  double sunAngle=.7,clock=0,exposure=0;
  bool bloom=true,materialDetail=true,hdr=true,compatibility=true;
  Vec actualSun{};
+ Lighting lighting;
 };
 }

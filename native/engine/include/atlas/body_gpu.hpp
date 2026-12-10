@@ -1,5 +1,6 @@
 #pragma once
 #include "atlas/body_visual.hpp"
+#include "atlas/lighting.hpp"
 #include "raylib.h"
 #include <array>
 namespace ua {
@@ -10,10 +11,13 @@ class BodyGpu {
  bool shaderFailed_{};
  bool atmosphere_=true,clouds_=true,earthExtrasAttempted_=false;
  Texture2D night_{},cloudMap_{};
+ bool reflected_=true,adapt_=true;double exposure_=0;
+ const std::vector<StellarEmitter>* emitters_=nullptr;
  public:
  ~BodyGpu();
  void atmosphere(bool on){atmosphere_=on;}
  void clouds(bool on){clouds_=on;}
+ void lighting(bool reflected,bool adapt,double ev,const std::vector<StellarEmitter>& stars){reflected_=reflected;adapt_=adapt;exposure_=ev;emitters_=&stars;}
  bool draw(int id,Vec position,double radius,const Camera& cam,int w,int h,double jd,bool world);
 };
 }
