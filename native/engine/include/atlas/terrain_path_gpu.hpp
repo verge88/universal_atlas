@@ -3,10 +3,12 @@
 #include "atlas/terrain.hpp"
 #include "atlas/atmosphere.hpp"
 #include "raylib.h"
+#include "atlas/path_denoiser.hpp"
 #include <array>
 namespace ua {
 class TerrainPathGpu {
  Shader trace_{},display_{};
+ PathDenoiser denoiser_;
  Texture2D triangles_{},nodes_{};
  std::array<RenderTexture2D,2> targets_{};
  Vec anchor_{},previousPosition_{},previousSun_{};

@@ -246,10 +246,31 @@ constexpr const char* displayFS=R"GLSL(#version 330 core
 in vec2 fragTexCoord;
 uniform sampler2D texture0;
 uniform float gain;
+uniform int displaySamples,externalDenoise;
 out vec4 finalColor;
+float luma(vec3 x){return dot(x,vec3(.2126,.7152,.0722));}
 void main(){
  vec4 v=texture(texture0,fragTexCoord);if(v.a<.00001)discard;
- vec3 c=max(v.rgb/max(v.a,1e-6)*gain,vec3(0.));
+ vec3 c=max(v.rgb/max(v.a,1e-6),vec3(0.));
+ // Display-only spatial filter. Preserve alpha, mask discontinuities and
+ // progressively reduce blur as the unbiased accumulator converges.
+ if(externalDenoise==0&&displaySamples<128&&v.a>.995){
+  vec2 texel=1./vec2(textureSize(texture0,0));
+  float strength=1.-smoothstep(8.,128.,float(displaySamples));
+  vec3 sum=c;float weights=1.;
+  float reference=log(1.+luma(c)*gain);
+  for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
+   if(x==0&&y==0)continue;
+   vec4 q=texture(texture0,fragTexCoord+vec2(x,y)*texel);
+   if(q.a<.995)continue;
+   vec3 color=max(q.rgb/max(q.a,1e-6),vec3(0.));
+   float delta=abs(log(1.+luma(color)*gain)-reference);
+   float w=exp(-float(x*x+y*y)*.55-delta*delta/(.025+.20*strength));
+   sum+=color*w;weights+=w;
+  }
+  c=mix(c,sum/weights,.85*strength);
+ }
+ c*=gain;
  c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);
  c=mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
  finalColor=vec4(c,clamp(v.a,0.,1.));
@@ -348,6 +369,7 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
  // Do not average samples made with different albedo residency.
  if(activeBody!=colorBody_||(activeBody>=0&&colorRevision_!=virtualColor_.revision()))samples_=0;
  colorBody_=activeBody;colorRevision_=virtualColor_.revision();
+ if(samples_==0)denoiser_.reset();
  if(samples_<256){
   float dirs[32]{},flux[24]{};
   for(std::size_t i=0;i<std::min<std::size_t>(8,stars.size());++i){auto delta=stars[i].positionAu-observer;auto d=delta.unit(),f=stars[i].tint*stellarFlux(stars[i].luminosity,delta.length());
@@ -379,8 +401,11 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
  int reference=selected>0&&selected<N?selected:nearest;
  double adaptGain=adapt&&reference>0?std::pow(solarBodyPosition(reference,jd).length(),2):1.;
  float gain=float(std::clamp(adaptGain,1e-4,1e4)*std::exp2(exposure));uniform(display_,"gain",&gain,SHADER_UNIFORM_FLOAT);
+ bool external=false;Texture2D preview=denoiser_.display(targets_[front_].texture,samples_,external);
+ int denoiseOn=external?1:0;
+ uniform(display_,"displaySamples",&samples_,SHADER_UNIFORM_INT);uniform(display_,"externalDenoise",&denoiseOn,SHADER_UNIFORM_INT);
  BeginShaderMode(display_);
- DrawTexturePro(targets_[front_].texture,{0,0,float(w),-float(h)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{0,0},0,WHITE);
+ DrawTexturePro(preview,{0,0,float(w),-float(h)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{0,0},0,WHITE);
  EndShaderMode();return true;
 }
 }

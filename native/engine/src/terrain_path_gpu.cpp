@@ -113,8 +113,38 @@ void main(){
 }
 )GLSL";
 constexpr const char* displayFS=R"GLSL(#version 330 core
-in vec2 fragTexCoord;uniform sampler2D texture0;uniform float gain;out vec4 finalColor;
-void main(){vec4 v=texture(texture0,fragTexCoord);if(v.a<.00001)discard;vec3 c=max(v.rgb/max(v.a,1e-6)*gain,vec3(0.));c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);c=mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));finalColor=vec4(c,clamp(v.a,0.,1.));}
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+uniform float gain;
+uniform int displaySamples,externalDenoise;
+out vec4 finalColor;
+float luma(vec3 x){return dot(x,vec3(.2126,.7152,.0722));}
+void main(){
+ vec4 v=texture(texture0,fragTexCoord);if(v.a<.00001)discard;
+ vec3 c=max(v.rgb/max(v.a,1e-6),vec3(0.));
+ // Display-only spatial filter. Preserve alpha, mask discontinuities and
+ // progressively reduce blur as the unbiased accumulator converges.
+ if(externalDenoise==0&&displaySamples<128&&v.a>.995){
+  vec2 texel=1./vec2(textureSize(texture0,0));
+  float strength=1.-smoothstep(8.,128.,float(displaySamples));
+  vec3 sum=c;float weights=1.;
+  float reference=log(1.+luma(c)*gain);
+  for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
+   if(x==0&&y==0)continue;
+   vec4 q=texture(texture0,fragTexCoord+vec2(x,y)*texel);
+   if(q.a<.995)continue;
+   vec3 color=max(q.rgb/max(q.a,1e-6),vec3(0.));
+   float delta=abs(log(1.+luma(color)*gain)-reference);
+   float w=exp(-float(x*x+y*y)*.55-delta*delta/(.025+.20*strength));
+   sum+=color*w;weights+=w;
+  }
+  c=mix(c,sum/weights,.85*strength);
+ }
+ c*=gain;
+ c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);
+ c=mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
+ finalColor=vec4(c,clamp(v.a,0.,1.));
+}
 )GLSL";
 void uniform(Shader s,const char* name,const void* p,int type,int count=1){int loc=GetShaderLocation(s,name);if(loc>=0)SetShaderValueV(s,loc,p,type,count);}
 void vec(Shader s,const char* name,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};uniform(s,name,a,SHADER_UNIFORM_VEC3);}
@@ -168,6 +198,7 @@ bool TerrainPathGpu::draw(const SurfaceCamera& cam,const PlanetEffects& e,Textur
  if(!state_||!same(cam.position,previousPosition_)||cam.yaw!=previousYaw_||cam.pitch!=previousPitch_||!same(sun,previousSun_)||!sameLight(e.lighting,previousLighting_)||bounces!=previousBounces_||e.atmosphere!=previousAir_||e.pathReflected!=previousReflected_){
   samples_=0;state_=true;previousPosition_=cam.position;previousYaw_=cam.yaw;previousPitch_=cam.pitch;previousSun_=sun;previousLighting_=e.lighting;previousBounces_=bounces;previousAir_=e.atmosphere;previousReflected_=e.pathReflected;
  }
+ if(samples_==0)denoiser_.reset();
  if(samples_<256){
   float viewport[]={float(w),float(h)},dirs[12]{},rgb[12]{};
   for(int i=0;i<4;++i){auto d=e.lighting.extra[i].direction,c=e.lighting.extra[i].rgb;dirs[3*i]=float(d.x);dirs[3*i+1]=float(d.y);dirs[3*i+2]=float(d.z);rgb[3*i]=float(c.x);rgb[3*i+1]=float(c.y);rgb[3*i+2]=float(c.z);}
@@ -184,7 +215,10 @@ bool TerrainPathGpu::draw(const SurfaceCamera& cam,const PlanetEffects& e,Textur
   rlDrawRenderBatchActive();rlEnableColorBlend();EndShaderMode();EndTextureMode();front_=next;++samples_;
   if(samples_==4)TraceLog(LOG_INFO,"Terrain path accumulated 4 samples");
  }
- scalar(display_,"gain",e.lighting.gain*std::exp2(e.exposure));BeginShaderMode(display_);
- DrawTexturePro(targets_[front_].texture,{0,0,float(w),-float(h)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{0,0},0,WHITE);EndShaderMode();return true;
+ scalar(display_,"gain",e.lighting.gain*std::exp2(e.exposure));bool external=false;Texture2D preview=denoiser_.display(targets_[front_].texture,samples_,external);
+ int denoiseOn=external?1:0;
+ uniform(display_,"displaySamples",&samples_,SHADER_UNIFORM_INT);uniform(display_,"externalDenoise",&denoiseOn,SHADER_UNIFORM_INT);
+ BeginShaderMode(display_);
+ DrawTexturePro(preview,{0,0,float(w),-float(h)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{0,0},0,WHITE);EndShaderMode();return true;
 }
 }
