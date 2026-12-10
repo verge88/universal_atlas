@@ -68,7 +68,7 @@ void main(){
 constexpr const char* evolutionFragment=R"GLSL(#version 330 core
 uniform vec2 viewport;
 uniform float age,clockTime,displayRadius,temperature,shellRadius,flash,zoom;
-uniform int stage,compactKind,steps;
+uniform int stage,compactKind,steps,magneticMap;
 out vec4 finalColor;
 float hashE(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float noiseE(vec3 p){
@@ -115,12 +115,24 @@ void main(){
    for(int j=0;j<20;j++){
     float q=fract(clockTime*.23+float(j)/20.);
     float theta=q*19.+float(j)*2.39996;
-    vec2 pos=axis*(q-.5)*1.25+vec2(-axis.y,axis.x)*(.07*cos(theta));
+    vec2 pos=axis*(q-.5)*1.25+vec2(-axis.y,axis.x)*(.07*cos(theta)) + axis*(.025*sin(theta));
     vec2 delta=uv-pos;color+=vec3(.26,.65,1.)*exp(-dot(delta,delta)/.00012)*sin(3.14159265*q)*.14;
    }
   }else if(compactKind==2){
    float ring=(r-.055)/.015;color+=vec3(1.,.49,.18)*exp(-ring*ring)*.7;
   }else color+=vec3(.65,.83,1.)*exp(-r*r/.0012);
+ }
+ // Optional illustrative projected dipole map, rotating with the magnetic axis.
+ if(magneticMap==1&&(stage<=1||compactKind==1)){
+  float coreR=stage<=1?displayRadius:.045;
+  float angle=clockTime*.45;
+  vec2 axis=normalize(vec2(.45*cos(angle),1.));
+  float mu=dot(uv,axis)/max(r,.001);
+  float L=r/max(.025,1.-mu*mu);
+  float field=pow(coreR/max(r,coreR),3.)*sqrt(1.+3.*mu*mu);
+  float lines=1.-smoothstep(.035,.12,abs(fract(L*8.)-.5));
+  float mask=smoothstep(coreR,coreR+.02,r)*(1.-smoothstep(.85,1.15,r));
+  color+=mix(vec3(.12,.22,.85),vec3(.16,.95,.62),sqrt(clamp(field,0.,1.)))*lines*mask*(.07+.65*sqrt(field));
  }
  finalColor=vec4(pow(clamp(1.-exp(-max(color,vec3(0.))),0.,1.),vec3(1./2.2)),1.);
 }
@@ -129,7 +141,7 @@ void vec(Shader s,const char* name,Vec p){float a[]={float(p.x),float(p.y),float
 void integer(Shader s,const char* name,int x){SetShaderValue(s,GetShaderLocation(s,name),&x,SHADER_UNIFORM_INT);}
 }
 DeepGpu::~DeepGpu(){if(volume_.id)UnloadShader(volume_);if(evolution_.id)UnloadShader(evolution_);}
-bool DeepGpu::drawEvolution(double mass,double age,double time,int quality,double zoom){
+bool DeepGpu::drawEvolution(double mass,double age,double time,int quality,double zoom,bool magneticMap){
  if(evolutionFailed_)return false;
  if(!evolution_.id){evolution_=LoadShaderFromMemory(nullptr,evolutionFragment);if(!evolution_.id||evolution_.id==rlGetShaderIdDefault()){evolution_={};evolutionFailed_=true;return false;}}
  auto state=stellarEvolution(mass,age);
@@ -137,7 +149,7 @@ bool DeepGpu::drawEvolution(double mass,double age,double time,int quality,doubl
  float vp[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(evolution_,GetShaderLocation(evolution_,"viewport"),vp,SHADER_UNIFORM_VEC2);
  scalar("age",age);scalar("clockTime",time);scalar("temperature",state.temperatureK);scalar("shellRadius",state.shellRadius);scalar("flash",state.pulse);scalar("zoom",zoom);
  scalar("displayRadius",std::clamp(.15+.12*std::log10(std::max(.1,state.radiusSolar)),.08,.65));
- integer(evolution_,"stage",int(state.stage));integer(evolution_,"compactKind",state.neutronStar?1:state.blackHole?2:0);integer(evolution_,"steps",24+20*std::clamp(quality,0,2));
+ integer(evolution_,"magneticMap",magneticMap?1:0);integer(evolution_,"stage",int(state.stage));integer(evolution_,"compactKind",state.neutronStar?1:state.blackHole?2:0);integer(evolution_,"steps",24+20*std::clamp(quality,0,2));
  BeginShaderMode(evolution_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();return true;
 }
 void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool showStars){

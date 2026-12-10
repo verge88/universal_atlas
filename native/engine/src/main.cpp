@@ -316,7 +316,7 @@ int main(int argc,char** argv){
   }
   {
    double stellarClock=0;
-   Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
+   Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false,evolutionMagnetic=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
    int selected=-1,filter=0,frames=0;std::size_t budget=32768;std::string search,notice;
    const int offset=int(objects.size());
    double jd=std::clamp(2440587.5+std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()/86400,minJD,maxJD),rate=0;
@@ -473,6 +473,7 @@ int main(int argc,char** argv){
      }else if(deep&&evolution){
       if(IsKeyPressed(KEY_M)){evolutionMass=evolutionMass<2.?12.:evolutionMass<20.?28.:1.;evolutionAge=0.;}
       if(IsKeyPressed(KEY_SPACE))evolutionPlaying=!evolutionPlaying;
+      if(IsKeyPressed(KEY_T))evolutionMagnetic=!evolutionMagnetic;
       if(IsKeyPressed(KEY_O)){evolutionAge=0.;evolutionTime=0.;evolutionPlaying=false;}
       evolutionAge=std::clamp(evolutionAge+(int(IsKeyDown(KEY_RIGHT))-int(IsKeyDown(KEY_LEFT)))*dt*.12+(evolutionPlaying?dt*.035:0.),0.,1.);
       if(evolutionAge>=1.)evolutionPlaying=false;
@@ -553,7 +554,7 @@ int main(int argc,char** argv){
     BeginDrawing();ClearBackground(Color{3,6,14,255});
     if(prefs.starAnimation)stellarClock+=std::min(.1,double(dt))*prefs.starAnimationRate;
     if(black)blackRenderer.draw(blackView);
-    else if(deep&&evolution){if(!deepRenderer.drawEvolution(evolutionMass,evolutionAge,evolutionTime,quality,evolutionZoom))DrawText("Evolution shader unavailable",20,h/2,20,ORANGE);}
+    else if(deep&&evolution){if(!deepRenderer.drawEvolution(evolutionMass,evolutionAge,evolutionTime,quality,evolutionZoom,evolutionMagnetic))DrawText("Evolution shader unavailable",20,h/2,20,ORANGE);}
     else if(deep)deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars);
     else if(terrain){
      auto renderEffects=effects;
@@ -622,7 +623,7 @@ int main(int argc,char** argv){
       uiText(evolutionStageName(state.stage),24,204,14,RAYWHITE);
       uiText(TextFormat("M %.0f Msun | age %.1f%% | T %.0f K",evolutionMass,100*evolutionAge,state.temperatureK),24,225,13,LIGHTGRAY);
       uiText(TextFormat("R %.3g Rsun | L %.3g Lsun",state.radiusSolar,state.luminositySolar),24,246,13,LIGHTGRAY);
-      uiText("M mass | arrows age | Space play | O reset",24,267,13,SKYBLUE);
+      uiText("M mass | arrows age | Space play | T field",24,267,13,SKYBLUE);
       DrawRectangle(24,282,308,5,DARKGRAY);DrawRectangle(24,282,int(308*evolutionAge),5,SKYBLUE);
      }else if(deep){
       uiText("SYNTHETIC MODEL / not observed",24,183,14,SKYBLUE);

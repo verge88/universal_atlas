@@ -18,7 +18,7 @@ class DeepGpu {
  DeepGpu()=default;
  DeepGpu(const DeepGpu&)=delete;
  DeepGpu& operator=(const DeepGpu&)=delete;
- bool drawEvolution(double mass,double age,double time,int quality,double zoom);
+ bool drawEvolution(double mass,double age,double time,int quality,double zoom,bool magneticMap);
  void draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool stars);
 };
 }
