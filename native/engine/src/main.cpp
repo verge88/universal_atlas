@@ -302,6 +302,24 @@ int main(int argc,char** argv){
      TraceLog(LOG_INFO,"Hot star photographic regression: safe=%d disk=%.2f halo=%.2f blue span=%d",int(safe),disk,halo,maxBlue-minBlue);
      ok=ok&&disk>110.&&halo>0.1&&halo<disk*.65&&maxBlue-minBlue<130;
     }
+    // Close-up preview and actual compatibility-cache size regression.
+    {
+     StarGpu closeProbe;closeProbe.plasmaQuality(2);
+     Object giant;giant.id="closeup-giant-resolution";giant.kind=Kind::star;giant.colorIndex=1.1;giant.luminositySolar=371.;
+     double r=estimatedRadiusPc(giant);giant.position={0,0,1.65*r};
+     std::vector<Object> scene{giant};ua::Camera view;view.lookAt({0,0,1});
+     BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);
+     closeProbe.surfaceEffects(1.0,true,true,1.);
+     closeProbe.draw(scene,{0},view,720,480,false,false,true,-.4);
+     EndTextureMode();EndDrawing();
+     Image im=LoadImageFromTexture(target.texture);
+     if(!im.data)throw std::runtime_error("Closeup star readback failed");
+     ImageFlipVertical(&im);
+     bool exported=ExportImage(im,safe?"native-smoke-closeup-compatible.png":"native-smoke-closeup-glsl.png");
+     UnloadImage(im);
+     TraceLog(LOG_INFO,"Closeup renderer: safe=%d cache=%d observation=%d",int(safe),closeProbe.fallbackResolution(),closeProbe.observationResolution());
+     ok=ok&&exported&&(safe?closeProbe.fallbackResolution()>=640:!closeProbe.usingFallback());
+    }
     UnloadRenderTexture(target);
    }
    CloseWindow();if(!ok)throw std::runtime_error("Stellar animation pixel regression");

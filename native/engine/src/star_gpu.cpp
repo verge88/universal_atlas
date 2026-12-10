@@ -9,9 +9,19 @@
 #include <cstddef>
 #include <algorithm>
 #include <stdexcept>
+#include <thread>
 namespace ua {
 namespace {
 constexpr int capacity=131072;
+// CPU compatibility work is independent per pixel. All GPU uploads stay on
+// the render thread; FastNoiseLite uses thread-local generators.
+template<class F> void stellarParallelRows(int rows,F work){
+ unsigned threads=rows>=384?std::clamp(std::thread::hardware_concurrency(),1u,8u):1u;
+ if(threads==1){work(0,rows);return;}
+ std::vector<std::jthread> workers;workers.reserve(threads-1);
+ for(unsigned k=1;k<threads;++k){int a=int(k*rows/threads),b=int((k+1)*rows/threads);workers.emplace_back([&,a,b]{work(a,b);});}
+ work(0,int(rows/threads));
+}
 unsigned char displayByte(double light,double gain,bool linear){
  double c=std::max(0.,light*gain);
  if(!linear){
@@ -673,23 +683,28 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
  auto bounds=bodyBounds(center,1.,w,h);if(!bounds)return false;
  double x0=std::floor(bounds->x0),y0=std::floor(bounds->y0),width=std::ceil(bounds->x1)-x0,height=std::ceil(bounds->y1)-y0;
  int size=stellarSurfaceResolution(std::max(width,height),plasmaQuality_);
- // Large CPU caches are deliberately updated less often; GLSL is the
- // full-frame-rate renderer. Geometry remains cached between phases.
- double hz=size>768?2.:size>384?4.:size>256?8.:15.;
  auto profile=stellarVisualProfile(star);
- double time=std::floor(double(surface_[0])*profile.rotation*hz)/hz;
  double gain=linear?1.:std::exp2(exposure);
  double focal=h/(2*std::tan(pi/6));
  double disc=focal/center.z;
  double fine=stellarDetailWeight(disc,1.,65.,180.);
  double brightness=std::clamp(std::pow(std::max(2500.,stellarTemperature(star))/solarTemperature,1.15),.55,2.4);
- const std::array<double,25> parameters{right.x,right.y,right.z,up.x,up.y,up.z,
-  forward.x,forward.y,forward.z,tint.x,tint.y,tint.z,time,surface_[1],surface_[3],fine,
-  center.x,center.y,center.z,x0,y0,width,height,focal,brightness};
  auto it=std::find_if(fallbackSurfaces_.begin(),fallbackSurfaces_.end(),[&](const auto& c){return c.texture.id&&c.seed==seed;});
  if(it==fallbackSurfaces_.end())it=std::min_element(fallbackSurfaces_.begin(),fallbackSurfaces_.end(),[](const auto& a,const auto& b){return a.used<b.used;});
  auto& cache=*it;cache.used=++fallbackFrame_;
  const std::array<double,18> view{right.x,right.y,right.z,up.x,up.y,up.z,forward.x,forward.y,forward.z,center.x,center.y,center.z,x0,y0,width,height,double(w),double(h)};
+ // During manual movement use a bounded preview and refine once the camera
+ // settles. A frozen camera never rebuilds geometry just for animation.
+ double now=GetTime();
+ if(cache.texture.id&&cache.seed==seed){
+  if(cache.view!=view)cache.lastViewMotion=now;
+  if(now-cache.lastViewMotion<.18)size=std::min(size,384);
+ }else cache.lastViewMotion=-1e9;
+ double hz=size>768?2.:size>384?4.:size>256?8.:15.;
+ double time=std::floor(double(surface_[0])*profile.rotation*hz)/hz;
+ const std::array<double,25> parameters{right.x,right.y,right.z,up.x,up.y,up.z,
+  forward.x,forward.y,forward.z,tint.x,tint.y,tint.z,time,surface_[1],surface_[3],fine,
+  center.x,center.y,center.z,x0,y0,width,height,focal,brightness};
  if(!cache.texture.id||cache.seed!=seed||cache.parameters!=parameters||cache.view!=view||cache.gain!=gain||cache.linear!=linear||cache.texture.width!=size){
   const bool detail=surface_[1]>.5f;
   double warm=smoothUnit((tint.x-tint.z+.05)/.32);
@@ -697,33 +712,33 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
   if(cache.view!=view||cache.geometry.size()!=count||cache.parameters[23]!=focal){
    cache.geometry.assign(count,{});++fallbackGeometryBuilds_;
    double pixelWidth=std::max(width,height)/size/focal*center.length();
-   for(int row=0;row<size;++row)for(int col=0;col<size;++col){
+   stellarParallelRows(size,[&](int first,int last){
+   for(int row=first;row<last;++row)for(int col=0;col<size;++col){
     double x=x0+(col+.5)*width/size,y=y0+(row+.5)*height/size;
     Vec ray=Vec{(x-w*.5)/focal,(h*.5-y)/focal,1}.unit();
     auto hit=compatibilitySphereHit(center,ray,pixelWidth);if(!hit)continue;
     auto n=hit->normal;n=right*n.x+up*n.y+forward*n.z;
     cache.geometry[std::size_t(row)*size+col]={float(n.x),float(n.y),float(n.z),float(hit->mu),float(hit->coverage)};
    }
+   });
    cache.view=view;
   }
   cache.pixels.assign(count,{0,0,0,0});
-  for(std::size_t i=0;i<count;++i){
+  const double actualRadius=std::min(disc,disc*size/std::max(width,height));
+  const double pixelRadius=actualRadius/profile.cellScale;
+  const double temp=stellarTemperature(star),contrast=stellarGranulationContrast(temp)/.30;
+  const double level=linear?(detail?.88:1.):(detail?stellarDisplayRadiance(temp):brightness*2.7);
+  stellarParallelRows(size,[&](int first,int last){
+  for(std::size_t i=std::size_t(first)*size;i<std::size_t(last)*size;++i){
    const auto& g=cache.geometry[i];if(g.coverage<=0)continue;
    Vec n{g.x,g.y,g.z};double alpha=g.coverage,mu=g.mu;
    double limb=std::lerp(1.,stellarLimbDarkening(mu,warm),std::lerp(.57,.85,warm));
-   double actualRadius=std::min(disc,disc*size/std::max(width,height));
-   double pixelRadius=actualRadius/profile.cellScale;
    double localFine=stellarDetailWeight(pixelRadius,mu,65.,180.);
    double micro=stellarDetailWeight(pixelRadius,mu,85.,125.);
    auto sample=compatibilityPhotosphere(n,seed,time,localFine,surface_[3]*profile.magnetic,mu,micro,profile.cellScale,actualRadius);
    double lane=sample.lane,heat=sample.heat;
    double pattern=std::lerp(.94,detail?heat:.92+.08*lane,stellarDetailWeight(pixelRadius,mu,24.,65.));
-   double temp=stellarTemperature(star);
-   double contrast=stellarGranulationContrast(temp)/.30;
    pattern=std::lerp(1.,pattern,contrast);
-   // RGBA8 cache is bounded in HDR; direct compatibility output can retain a
-   // brighter photographic disk without clipping the cached linear channels.
-   double level=linear?(detail?.88:1.):(detail?stellarDisplayRadiance(temp):brightness*2.7);
    double energy=limb*pattern*level;
    double hot=detail?warm*smoothUnit((pattern-.55)/.75):0.,dye=detail?warm:0.;
    cache.pixels[i]={displayByte(tint.x*energy,gain,linear),
@@ -731,6 +746,7 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
     displayByte(tint.z*energy*(1.-dye*.28+hot*.33),gain,linear),
     static_cast<unsigned char>(alpha*255.+.5)};
   }
+  });
   rlDrawRenderBatchActive();
   if(cache.texture.id&&cache.texture.width!=size){UnloadTexture(cache.texture);cache.texture={};}
   if(cache.texture.id)UpdateTexture(cache.texture,cache.pixels.data());

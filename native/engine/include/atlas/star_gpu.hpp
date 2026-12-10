@@ -23,7 +23,7 @@ class StarGpu {
   std::vector<Color> pixels;
   std::uint64_t used{};
   std::uint32_t seed{};
-  double gain{};
+  double gain{},lastViewMotion=-1e9;
   bool linear{};
  };
  std::array<FallbackSurface,3> fallbackSurfaces_{};
