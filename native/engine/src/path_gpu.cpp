@@ -1,0 +1,226 @@
+#include "atlas/path_gpu.hpp"
+#include "atlas/body_visual.hpp"
+#include "rlgl.h"
+#include <algorithm>
+#include <filesystem>
+namespace ua {
+namespace {
+constexpr int N=lastSolarBody+1;
+static_assert(N==15);
+constexpr const char* maps[]={"sun","mercury","venus_atmosphere","earth_daymap","mars","jupiter","saturn","uranus","neptune","moon","io","europa","ganymede","callisto","enceladus"};
+constexpr const char* traceFS=R"GLSL(#version 330 core
+uniform sampler2D texture0,bodyAtlas;
+uniform vec4 spheres[15];
+uniform vec4 starDirections[8];
+uniform vec3 starFlux[8];
+uniform float spins[15];
+uniform vec3 forwardDir,rightDir,upDir;
+uniform vec2 viewport;
+uniform int sampleCount,maxBounces,reflectedOn;
+out vec4 finalColor;
+const float PI=3.141592653589793;
+const vec3 SUN=vec3(1.,.96,.90)*14722.;
+uint state;
+float rnd(){state=state*747796405u+2891336453u;uint w=((state>>((state>>28u)+4u))^state)*277803737u;w=(w>>22u)^w;return float(w>>8u)/16777216.;}
+vec3 relativeCenter(int id,int anchor,vec3 offset){
+ return (anchor<0?spheres[id].xyz:spheres[id].xyz-spheres[anchor].xyz)-offset;
+}
+struct Hit{int id;float t;vec3 n;};
+Hit intersectScene(int anchor,vec3 offset,vec3 d){
+ Hit hit=Hit(-1,1e30,vec3(0.));
+ for(int i=0;i<15;i++){
+  if(i==anchor)continue;
+  float r=spheres[i].w;
+  vec3 q=relativeCenter(i,anchor,offset)/r;
+  float b=dot(q,d);
+  if(b<0.)continue;
+  vec3 p=q-b*d;float h=1.-dot(p,p);
+  if(h<0.)continue;
+  float t=b-sqrt(h);
+  if(t<=1e-5)t=b+sqrt(h);
+  if(t<=1e-5||t*r>=hit.t)continue;
+  hit=Hit(i,t*r,normalize(d*(t-b)-p));
+ }
+ return hit;
+}
+vec3 basis(vec3 n){return normalize(cross(abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0),n));}
+vec3 directionAround(vec3 n,float s,float c,float phi){vec3 u=basis(n);return normalize(n*c+s*(u*cos(phi)+cross(n,u)*sin(phi)));}
+vec3 cosineSample(vec3 n){float a=rnd();return directionAround(n,sqrt(a),sqrt(1.-a),2.*PI*rnd());}
+float solidAngle(float radius,vec3 delta){
+ float d=length(delta);if(d<=radius)return 0.;
+ float s=radius/d,s2=s*s;return 2.*PI*s2/(1.+sqrt(max(0.,1.-s2)));
+}
+vec3 coneSample(vec3 delta,float omega){
+ float m=rnd()*omega/(2.*PI);
+ return directionAround(normalize(delta),sqrt(max(0.,m*(2.-m))),1.-m,2.*PI*rnd());
+}
+vec3 bodyColor(int id,vec3 n){
+ float lon=atan(n.z,n.x);
+ vec2 uv=vec2(fract(.5-lon/(2.*PI)+spins[id]),.5-asin(clamp(n.y,-1.,1.))/PI);
+ vec2 cell=vec2(float(id%4),float(id/4));
+ // Inset half a texel to avoid filtering across atlas boundaries.
+ vec2 local=clamp(uv,vec2(.5/1024.,.5/512.),vec2(1.-.5/1024.,1.-.5/512.));
+ return pow(max(texture(bodyAtlas,(cell+local)/4.).rgb,vec3(0.)),vec3(2.2));
+}
+float f0(int id,vec3 base){if(id==3&&base.b>base.r*1.35&&base.b>base.g*1.15)return .0204;if(id==11||id==14)return .035;return .04;}
+vec3 transport(vec3 ray,out float coverage){
+ vec3 radiance=vec3(0.),throughput=vec3(1.);int anchor=-1;
+ vec3 offset=vec3(0.);bool previousDiffuse=false;coverage=0.;
+ for(int bounce=0;bounce<6;bounce++){
+  if(bounce>=maxBounces)break;
+  Hit h=intersectScene(anchor,offset,ray);
+  if(h.id<0)break;
+  if(bounce==0)coverage=1.;
+  if(h.id==0){if(!previousDiffuse)radiance+=throughput*SUN;break;}
+  int id=h.id;vec3 n=h.n,base=bodyColor(id,n);
+  float F=f0(id,base);F+= (1.-F)*pow(1.-max(0.,dot(n,-ray)),5.);
+  anchor=id;offset=n*spheres[id].w*1.00002;
+  // Next-event estimation: uniformly sample the visible solid angle of the Sun.
+  vec3 toSun=relativeCenter(0,anchor,offset);
+  float omega=solidAngle(spheres[0].w,toSun);
+  if(omega>0.){
+   vec3 light=coneSample(toSun,omega);float nl=max(0.,dot(n,light));
+   if(nl>0.&&intersectScene(anchor,offset,light).id==0)
+    radiance+=throughput*base*(1.-F)*(nl*omega/PI)*SUN;
+  }
+  // Other catalogued stars are directional, irradiance weighted by known luminosity.
+  for(int j=0;j<8;j++){
+   if(starDirections[j].w<.5)continue;
+   vec3 l=starDirections[j].xyz;float nl=max(0.,dot(n,l));
+   if(nl>0.&&intersectScene(anchor,offset,l).id<0)
+    radiance+=throughput*base*(1.-F)*(nl/PI)*starFlux[j];
+  }
+  if(reflectedOn==0||bounce+1>=maxBounces)break;
+  if(rnd()<F){
+   ray=reflect(ray,n);previousDiffuse=false;
+  }else{
+   // Mixture of cosine-weighted BSDF sampling and solid-angle sampling
+   // of other planets/moons. Evaluate the full mixture PDF to avoid bias.
+   float total=0.;float weights[15];
+   for(int j=0;j<15;j++){
+    weights[j]=j==0||j==anchor?0.:solidAngle(spheres[j].w,relativeCenter(j,anchor,offset));
+    total+=weights[j];
+   }
+   float mixP=total>1e-20?.65:0.;
+   if(rnd()<mixP){
+    float pick=rnd()*total;int chosen=-1;
+    for(int j=1;j<15;j++){if(weights[j]>0.){chosen=j;pick-=weights[j];if(pick<=0.)break;}}
+    if(chosen<0)break;
+    ray=coneSample(relativeCenter(chosen,anchor,offset),weights[chosen]);
+   }else ray=cosineSample(n);
+   float cosine=max(0.,dot(n,ray));if(cosine<=0.)break;
+   float pdf=(1.-mixP)*cosine/PI;
+   if(mixP>0.)for(int j=1;j<15;j++){
+    if(weights[j]<=0.)continue;
+    vec3 q=relativeCenter(j,anchor,offset);float dist=length(q);
+    vec3 axis=q/dist;float sr=spheres[j].w/dist;
+    vec3 crossRay=cross(axis,ray);
+    if(dot(axis,ray)>0.&&dot(crossRay,crossRay)<=sr*sr)pdf+=mixP/total;
+   }
+   throughput*=base*(cosine/(PI*max(pdf,1e-20)));
+   previousDiffuse=true;
+  }
+  if(dot(ray,n)<=0.)break;
+  // Russian roulette after two secondary vertices.
+  if(bounce>=2){float survive=clamp(max(throughput.r,max(throughput.g,throughput.b)),.05,.95);
+   if(rnd()>survive)break;throughput/=survive;}
+ }
+ return max(radiance,vec3(0.));
+}
+void main(){
+ ivec2 pixel=ivec2(gl_FragCoord.xy);
+ state=uint(pixel.x)+uint(pixel.y)*uint(viewport.x)+uint(sampleCount)*1664525u+1013904223u;
+ vec2 uv=(gl_FragCoord.xy+vec2(rnd()-.5,rnd()-.5)-.5*viewport)/viewport.y;
+ vec3 d=normalize(forwardDir+1.154700538*(rightDir*uv.x+upDir*uv.y));
+ float coverage;vec3 c=transport(d,coverage);
+ vec4 value=vec4(c,coverage);
+ if(sampleCount>0){vec4 old=texelFetch(texture0,pixel,0);value=old+(value-old)/float(sampleCount+1);}
+ finalColor=value;
+}
+)GLSL";
+constexpr const char* displayFS=R"GLSL(#version 330 core
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+uniform float gain;
+out vec4 finalColor;
+void main(){
+ vec4 v=texture(texture0,fragTexCoord);if(v.a<.00001)discard;
+ vec3 c=max(v.rgb/max(v.a,1e-6)*gain,vec3(0.));
+ c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);
+ c=mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
+ finalColor=vec4(c,clamp(v.a,0.,1.));
+}
+)GLSL";
+void uniform(Shader s,const char* name,const void* p,int type,int count=1){int loc=GetShaderLocation(s,name);if(loc>=0)SetShaderValueV(s,loc,p,type,count);}
+void vec(Shader s,const char* name,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};uniform(s,name,a,SHADER_UNIFORM_VEC3);}
+bool sameCamera(const Camera& a,const Camera& b){return a.position.x==b.position.x&&a.position.y==b.position.y&&a.position.z==b.position.z&&a.yaw==b.yaw&&a.pitch==b.pitch;}
+}
+PathGpu::~PathGpu(){releaseTargets();if(atlas_.id)UnloadTexture(atlas_);if(trace_.id)UnloadShader(trace_);if(display_.id)UnloadShader(display_);}
+void PathGpu::releaseTargets(){for(auto& t:targets_){if(t.texture.id)rlUnloadTexture(t.texture.id);if(t.id)rlUnloadFramebuffer(t.id);t={};}width_=height_=0;invalidate();}
+bool PathGpu::init(){
+ if(failed_)return false;if(trace_.id&&display_.id&&atlas_.id)return true;
+ auto load=[](const char* fs){Shader s=LoadShaderFromMemory(nullptr,fs);if(s.id==rlGetShaderIdDefault())return Shader{};return s;};
+ trace_=load(traceFS);display_=load(displayFS);
+ if(!trace_.id||!display_.id){failed_=true;TraceLog(LOG_WARNING,"Path tracing shader failed; raster fallback");return false;}
+ Image image=GenImageColor(4096,2048,BLACK);if(!image.data){failed_=true;return false;}
+ for(int id=0;id<N;++id){
+  auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/(std::string(maps[id])+".jpg");
+  std::error_code ec;Image tile{};
+  if(std::filesystem::exists(path,ec))tile=LoadImage(path.string().c_str());
+  if(!tile.data){Color color=GRAY;if(id>=1&&id<=8){unsigned rgb=planets[std::size_t(id-1)].rgb;color={static_cast<unsigned char>(rgb>>16),static_cast<unsigned char>(rgb>>8),static_cast<unsigned char>(rgb),255};}tile=GenImageColor(1024,512,color);}
+  if(tile.data){ImageResize(&tile,1024,512);ImageDraw(&image,tile,{0,0,1024,512},{float(id%4*1024),float(id/4*512),1024,512},WHITE);UnloadImage(tile);}
+ }
+ atlas_=LoadTextureFromImage(image);UnloadImage(image);
+ if(!atlas_.id){failed_=true;return false;}SetTextureFilter(atlas_,TEXTURE_FILTER_BILINEAR);SetTextureWrap(atlas_,TEXTURE_WRAP_CLAMP);
+ TraceLog(LOG_INFO,"Path tracing initialized: %d bodies, 4096x2048 albedo atlas",N);return true;
+}
+bool PathGpu::resize(int w,int h){
+ if(width_==w&&height_==h&&targets_[0].id&&targets_[1].id)return true;
+ releaseTargets();
+ for(auto& t:targets_){
+  t.id=rlLoadFramebuffer();if(t.id){
+   t.texture={rlLoadTexture(nullptr,w,h,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32,1),w,h,1,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32};
+   rlFramebufferAttach(t.id,t.texture.id,RL_ATTACHMENT_COLOR_CHANNEL0,RL_ATTACHMENT_TEXTURE2D,0);
+  }
+  if(!t.id||!t.texture.id||!rlFramebufferComplete(t.id)){releaseTargets();failed_=true;TraceLog(LOG_WARNING,"Path tracing accumulation unavailable; raster fallback");return false;}
+  SetTextureFilter(t.texture,TEXTURE_FILTER_BILINEAR);SetTextureWrap(t.texture,TEXTURE_WRAP_CLAMP);
+ }
+ width_=w;height_=h;front_=0;TraceLog(LOG_INFO,"Path tracing RGBA32F: %dx%d",w,h);return true;
+}
+bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars){
+ if(!init())return false;
+ int w=std::max(1,int(GetScreenWidth()*std::clamp(scale,.25,1.))),h=std::max(1,int(GetScreenHeight()*std::clamp(scale,.25,1.)));
+ if(!resize(w,h))return false;
+ bounces=std::clamp(bounces,1,6);
+ if(!hasState_||!sameCamera(cam,previous_)||jd!=jd_||bounces!=bounces_||reflected!=reflected_){samples_=0;previous_=cam;jd_=jd;bounces_=bounces;reflected_=reflected;hasState_=true;}
+ Vec observer=worldToEcliptic(cam.position);
+ float spheres[N*4]{},spins[N]{};int nearest=0;double distance=1e30;
+ for(int i=0;i<N;++i){
+  Vec p=solarBodyPosition(i,jd)-observer;double radius=solarBodyRadius(i)/auKm;
+  spheres[4*i]=float(p.x);spheres[4*i+1]=float(p.y);spheres[4*i+2]=float(p.z);spheres[4*i+3]=float(radius);spins[i]=float(bodySpin(i,jd));
+  if(p.length()-radius<distance){distance=p.length()-radius;nearest=i;}
+ }
+ if(samples_<256){
+  float dirs[32]{},flux[24]{};
+  for(std::size_t i=0;i<std::min<std::size_t>(8,stars.size());++i){auto delta=stars[i].positionAu-observer;auto d=delta.unit(),f=stars[i].tint*stellarFlux(stars[i].luminosity,delta.length());
+   dirs[4*i]=float(d.x);dirs[4*i+1]=float(d.y);dirs[4*i+2]=float(d.z);dirs[4*i+3]=1;flux[3*i]=float(f.x);flux[3*i+1]=float(f.y);flux[3*i+2]=float(f.z);}
+  float viewport[]={float(w),float(h)};int reflect=reflected?1:0;
+  uniform(trace_,"spheres[0]",spheres,SHADER_UNIFORM_VEC4,N);uniform(trace_,"spins[0]",spins,SHADER_UNIFORM_FLOAT,N);
+  uniform(trace_,"starDirections[0]",dirs,SHADER_UNIFORM_VEC4,8);uniform(trace_,"starFlux[0]",flux,SHADER_UNIFORM_VEC3,8);
+  uniform(trace_,"viewport",viewport,SHADER_UNIFORM_VEC2);uniform(trace_,"sampleCount",&samples_,SHADER_UNIFORM_INT);uniform(trace_,"maxBounces",&bounces,SHADER_UNIFORM_INT);uniform(trace_,"reflectedOn",&reflect,SHADER_UNIFORM_INT);
+  vec(trace_,"forwardDir",worldToEcliptic(cam.forward()).unit());vec(trace_,"rightDir",worldToEcliptic(cam.right()).unit());vec(trace_,"upDir",worldToEcliptic(cam.up()).unit());
+  int next=1-front_;BeginTextureMode(targets_[next]);BeginShaderMode(trace_);
+  SetShaderValueTexture(trace_,GetShaderLocation(trace_,"bodyAtlas"),atlas_);
+  rlDrawRenderBatchActive();rlDisableColorBlend();
+  DrawTexturePro(targets_[front_].texture,{0,0,float(w),-float(h)},{0,0,float(w),float(h)},{0,0},0,WHITE);
+  rlDrawRenderBatchActive();rlEnableColorBlend();EndShaderMode();EndTextureMode();front_=next;++samples_;
+  if(samples_==4||samples_==256)TraceLog(LOG_INFO,"Path tracing accumulated %d samples",samples_);
+ }
+ int reference=selected>0&&selected<N?selected:nearest;
+ double adaptGain=adapt&&reference>0?std::pow(solarBodyPosition(reference,jd).length(),2):1.;
+ float gain=float(std::clamp(adaptGain,1e-4,1e4)*std::exp2(exposure));uniform(display_,"gain",&gain,SHADER_UNIFORM_FLOAT);
+ BeginShaderMode(display_);
+ DrawTexturePro(targets_[front_].texture,{0,0,float(w),-float(h)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{0,0},0,WHITE);
+ EndShaderMode();return true;
+}
+}
