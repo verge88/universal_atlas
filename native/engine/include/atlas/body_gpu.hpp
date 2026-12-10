@@ -7,7 +7,11 @@ namespace ua {
 class BodyGpu {
  Shader shader_{};
  std::array<Texture2D,15> maps_{};
- std::array<bool,15> attempted_{};
+ std::array<bool,15> attempted_{},ultraAttempted_{};
+ std::array<Texture2D,15> ultra_{};
+ std::array<unsigned long long,15> ultraUsed_{};
+ unsigned long long mapTick_=0;
+ int quality_=2;
  bool shaderFailed_{};
  bool atmosphere_=true,clouds_=true,earthExtrasAttempted_=false;
  Texture2D night_{},cloudMap_{};
@@ -18,6 +22,7 @@ class BodyGpu {
  ~BodyGpu();
  void atmosphere(bool on){atmosphere_=on;}
  void clouds(bool on){clouds_=on;}
+ void quality(int value){quality_=value<0?0:value>2?2:value;}
  void spaceWeather(double time,bool enabled,double activity){plasmaTime_=time;aurora_=enabled;plasmaActivity_=activity;}
  void lighting(bool reflected,bool adapt,double ev,const std::vector<StellarEmitter>& stars){reflected_=reflected;adapt_=adapt;exposure_=ev;emitters_=&stars;}
  bool draw(int id,Vec position,double radius,const Camera& cam,int w,int h,double jd,bool world);

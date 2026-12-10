@@ -37,7 +37,7 @@ class Renderer {
  double labelScale_=1;
  public:
  ~Renderer();
- void stellarSurface(double time,bool detail,bool corona,double activity,int quality=2){spaceWeather_=corona;plasmaTime_=time;plasmaActivity_=activity;plasmaQuality_=quality;globes_.spaceWeather(time,corona,activity);stars_.plasmaQuality(quality);archiveStars_.plasmaQuality(quality);localSun_.plasmaQuality(quality);stars_.surfaceEffects(time,detail,corona,activity);archiveStars_.surfaceEffects(time,detail,corona,activity);localSun_.surfaceEffects(time,detail,corona,activity);}
+ void stellarSurface(double time,bool detail,bool corona,double activity,int quality=2){spaceWeather_=corona;plasmaTime_=time;plasmaActivity_=activity;plasmaQuality_=quality;globes_.spaceWeather(time,corona,activity);globes_.quality(quality);stars_.plasmaQuality(quality);archiveStars_.plasmaQuality(quality);localSun_.plasmaQuality(quality);stars_.surfaceEffects(time,detail,corona,activity);archiveStars_.surfaceEffects(time,detail,corona,activity);localSun_.surfaceEffects(time,detail,corona,activity);}
  void stellarPhotography(double ev,bool halos,bool hdr,double backgroundBias=0,bool solarContrast=false,bool autoExposure=false){starAutoExposure_=autoExposure;starExposure_=ev;starHalos_=halos;starHdr_=hdr;starBackgroundBias_=backgroundBias;solarContrastActive_=solarContrast;}
  void atmosphere(bool on){globes_.atmosphere(on);}
  void clouds(bool on){globes_.clouds(on);}

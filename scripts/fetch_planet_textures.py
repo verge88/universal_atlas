@@ -14,7 +14,7 @@ MANIFEST = ROOT / "native/engine/assets/planet-textures.json"
 
 def validated(data):
     with Image.open(io.BytesIO(data)) as im:
-        if im.format != "JPEG" or im.width < 1024 or im.width != 2 * im.height or im.width > 4096:
+        if im.format != "JPEG" or im.width < 1024 or im.width != 2 * im.height or im.width > 8192:
             raise ValueError(f"Unexpected map format: {im.format} {im.size}")
         im.load()
         return im.size
@@ -27,15 +27,17 @@ def fetch(item, dest):
                 try:
                     data = path.read_bytes()
                     size = validated(data)
+                    if size[0] < item.get("required_width", 1024): raise ValueError("map below requested resolution")
                     return {**item, "size": size, "sha256": hashlib.sha256(data).hexdigest()}
                 except (OSError, ValueError):
                     path.unlink()
             req = urllib.request.Request(item["url"], headers={"User-Agent": "UniversalAtlas/0.9.4 (CC BY 4.0 planet maps)"})
             with urllib.request.urlopen(req, timeout=30) as response:
-                data = response.read(16 * 1024 * 1024 + 1)
-            if len(data) > 16 * 1024 * 1024:
+                data = response.read(64 * 1024 * 1024 + 1)
+            if len(data) > 64 * 1024 * 1024:
                 raise ValueError("Map too large")
             size = validated(data)
+            if size[0] < item.get("required_width", 1024): raise ValueError("map below requested resolution")
             tmp = path.with_suffix(".tmp")
             tmp.write_bytes(data)
             tmp.replace(path)
@@ -50,10 +52,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=ROOT / "build/native-data/textures")
     parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--ultra", action="store_true", help="fetch optional 8K maps")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    if args.ultra:
+        manifest["maps"] = [{**item, "url": item["ultra_url"], "required_width": 8192}
+                            for item in manifest["maps"] if "ultra_url" in item]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2 if args.ultra else 4) as pool:
         results = list(pool.map(lambda item: fetch(item, args.out), manifest["maps"]))
     manifest["maps"] = results
     (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")

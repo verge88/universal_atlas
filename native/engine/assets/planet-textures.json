@@ -15,7 +15,8 @@
       "file": "mercury.jpg",
       "url": "https://www.solarsystemscope.com/textures/download/2k_mercury.jpg",
       "projection": "equirectangular",
-      "kind": "surface color"
+      "kind": "surface color",
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_mercury.jpg"
     },
     {
       "file": "venus_atmosphere.jpg",
@@ -27,25 +28,29 @@
       "file": "earth_daymap.jpg",
       "url": "https://www.solarsystemscope.com/textures/download/2k_earth_daymap.jpg",
       "projection": "equirectangular",
-      "kind": "surface color"
+      "kind": "surface color",
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_earth_daymap.jpg"
     },
     {
       "file": "mars.jpg",
       "url": "https://www.solarsystemscope.com/textures/download/2k_mars.jpg",
       "projection": "equirectangular",
-      "kind": "surface color"
+      "kind": "surface color",
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_mars.jpg"
     },
     {
       "file": "jupiter.jpg",
       "url": "https://www.solarsystemscope.com/textures/download/2k_jupiter.jpg",
       "projection": "equirectangular",
-      "kind": "cloud tops"
+      "kind": "cloud tops",
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_jupiter.jpg"
     },
     {
       "file": "saturn.jpg",
       "url": "https://www.solarsystemscope.com/textures/download/2k_saturn.jpg",
       "projection": "equirectangular",
-      "kind": "cloud tops"
+      "kind": "cloud tops",
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_saturn.jpg"
     },
     {
       "file": "uranus.jpg",
@@ -69,7 +74,8 @@
       "file": "moon.jpg",
       "url": "https://www.solarsystemscope.com/textures/download/2k_moon.jpg",
       "projection": "equirectangular",
-      "kind": "lunar surface color"
+      "kind": "lunar surface color",
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_moon.jpg"
     },
     {
       "file": "earth_nightmap.jpg",

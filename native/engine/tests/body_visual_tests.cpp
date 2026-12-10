@@ -4,6 +4,9 @@
 #include <stdexcept>
 using namespace ua;
 int main(){try{
+ if(planetDetailWeight(100.,128.)!=0.||planetDetailWeight(800.,128.)!=1.)throw std::runtime_error("planet detail footprint");
+ if(planetAtmosphereSamples(0)!=8||planetAtmosphereSamples(2)!=24||planetCloudSamples(2)!=8)throw std::runtime_error("planet quality budgets");
+ if(planetUltraMap(200.,1)||planetUltraMap(179.,2)||!planetUltraMap(180.,2))throw std::runtime_error("planet texture LOD");
  auto b=bodyBounds({0,0,4},1,800,600);
  if(!b||b->x0>=400||b->x1<=400)throw std::runtime_error("centered globe");
  if(bodyBounds({0,0,-4},1,800,600))throw std::runtime_error("behind camera");
