@@ -273,6 +273,35 @@ int main(int argc,char** argv){
      TraceLog(LOG_INFO,"Inside corona facing outward: changed=%zu",outwardChanged);
      ok=ok&&outwardChanged>15;
     }
+    // Regression for a hot blue star resembling the reported HIP 26405 view.
+    // Approximate fixture only; no observed photospheric image is implied.
+    {
+     StarGpu hotProbe;Object hot;hot.id="hot-star-photographic-regression";hot.kind=Kind::star;
+     hot.colorIndex=-.29;hot.luminositySolar=328.;hot.absoluteMagnitude=-1.46;
+     double hotRadius=estimatedRadiusPc(hot);hot.position={0,0,3*hotRadius};
+     std::vector<Object> scene{hot};ua::Camera hotCamera;hotCamera.lookAt({0,0,1});
+     BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);
+     hotProbe.surfaceEffects(2.4,true,true,1.);
+     hotProbe.draw(scene,{0},hotCamera,720,480,false,false,true,-.4);
+     EndTextureMode();EndDrawing();
+     Image im=LoadImageFromTexture(target.texture);
+     if(!im.data)throw std::runtime_error("Hot star regression readback unavailable");
+     ImageFlipVertical(&im);
+     if(!ExportImage(im,safe?"native-smoke-hot-star-compatible.png":"native-smoke-hot-star-glsl.png")){
+      UnloadImage(im);throw std::runtime_error("Hot star preview export failed");
+     }
+     double disk=0.,halo=0.;std::size_t nd=0,nh=0;
+     int minBlue=255,maxBlue=0;
+     for(int y=60;y<420;++y)for(int x=170;x<550;++x){
+      auto col=GetImageColor(im,x,y);double rad=std::hypot(x-360.,y-240.);
+      double l=.2126*col.r+.7152*col.g+.0722*col.b;
+      if(rad<65.){disk+=l;++nd;minBlue=std::min(minBlue,int(col.b));maxBlue=std::max(maxBlue,int(col.b));}
+      if(rad>155.&&rad<190.){halo+=l;++nh;}
+     }
+     UnloadImage(im);disk/=std::max<std::size_t>(nd,1);halo/=std::max<std::size_t>(nh,1);
+     TraceLog(LOG_INFO,"Hot star photographic regression: safe=%d disk=%.2f halo=%.2f blue span=%d",int(safe),disk,halo,maxBlue-minBlue);
+     ok=ok&&disk>110.&&halo>0.1&&halo<disk*.65&&maxBlue-minBlue<130;
+    }
     UnloadRenderTexture(target);
    }
    CloseWindow();if(!ok)throw std::runtime_error("Stellar animation pixel regression");
