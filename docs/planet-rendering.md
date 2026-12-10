@@ -7,3 +7,7 @@ The shader uses analytic sphere ray differentials and explicit seam-aware textur
 Validation: standalone orbital GLSL compilation and body visual math tests. Hardware screenshots and FPS remain necessary. Credits: Solar System Scope CC BY 4.0, observation-derived with artistic color and gap filling.
 
 The high-resolution pack targets orbital Mercury, Earth, Mars, Jupiter, Saturn and Moon maps. It reports any missing originals instead of generating substitutes.
+
+## Coherent orbital weather integration
+
+The atmosphere and cloud layer now share a front-to-back Beer-Lambert accumulation with separate optical coefficients. Ray intervals split at both boundaries of the thin Earth cloud shell (roughly 2–18 km at terrestrial radius), and terminate at the opaque surface; this prevents low sample counts from skipping clouds along grazing rays. Local coordinates transform the complete planet-relative vector before evaluating density. Added altitude-dependent synthetic erosion, approximate cloud self-shadowing and forward scattering. The forward-ray test allows a camera inside the optical shell to look away from the surface. The actual terrain-transition policy is unchanged. CPU tests cover clipping, outgoing shell rays, misses and cloud-height bounds. This remains an illustrative model, not measured 3D clouds. The independent aurora and ring compositing is still approximate.

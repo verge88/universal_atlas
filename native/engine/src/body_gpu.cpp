@@ -68,7 +68,7 @@ float surfaceDetail(vec3 p,float resolution){
 }
 float cloudCoverage(vec3 p,float resolution){
  // Advect the observation map gently; extra structure is synthetic, not weather data.
- float a=.012*sin(p.y*11.+weatherTime*.10)+weatherTime*.0012;
+ float a=.012*sin(p.y*11.+weatherTime*.10)+mod(weatherTime*.0012,2.*PI);
  float c=cos(a),s=sin(a);vec3 q=vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z);
  vec2 uv=uvMap(q);
  float lod=max(0.,log2(float(textureSize(cloudMap,0).x)/max(1.,resolution*5.)));
@@ -76,11 +76,15 @@ float cloudCoverage(vec3 p,float resolution){
  float detail=surfaceDetail(spinPoint(q),resolution);
  return smoothstep(.12,.78,map+detail*.55);
 }
+const float CLOUD_BASE=1.00035,CLOUD_TOP=1.0028;
+float cloudVertical(float altitude){
+ return smoothstep(.00035,.00090,altitude)*(1.-smoothstep(.0017,.0028,altitude));
+}
 float cloudShadow(vec3 p,float resolution){
- float b=dot(p,sun);float h=b*b+1.009*1.009-dot(p,p);
+ float b=dot(p,sun);float h=b*b+1.0014*1.0014-dot(p,p);
  if(b<=0.||h<=0.)return 1.;
  vec3 at=normalize(p+sun*(-b+sqrt(h)));
- return 1.-.52*cloudCoverage(at,resolution);
+ return exp(-cloudCoverage(at,resolution)*.85/max(.22,b));
 }
 vec3 srgbLinear(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));}
 vec3 illumination(vec3 n,float shadow){
@@ -114,6 +118,84 @@ float ringOpacity(float r,float footprint){
  if(km>139900.)return .3*bands;
  return .02;
 }
+// Integrate atmosphere and cloud extinction in the same front-to-back order.
+// Split at the cloud shell intersections so a thin layer is never missed by
+// widely spaced atmospheric samples along a grazing ray.
+void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,inout vec3 light,inout float trans){
+ if(hi<=lo||trans<.002)return;
+ int samples=cloudBand?cloudSamples:airSamples;
+ float ds=(hi-lo)/float(max(samples,1));
+ vec3 rayE=localVector(ray);
+ float mu=dot(rayE,sun),g=.72;
+ float rayleigh=.75*(1.+mu*mu);
+ float mie=(1.-g*g)/pow(max(.025,1.+g*g-2.*g*mu),1.5);
+ float cloudG=.68;
+ float cloudPhase=(1.-cloudG*cloudG)/pow(max(.07,1.+cloudG*cloudG-2.*cloudG*mu),1.5);
+ for(int i=0;i<24;i++){
+  if(i>=samples||trans<.002)break;
+  // Transform the relative vector, NOT the ray and center separately.
+  vec3 q=localVector(ray*(lo+(float(i)+.5)*ds)-center);
+  float r=length(q),alt=max(0.,r-1.);
+  vec3 n=q/max(r,.001);
+  float lightCos=dot(n,sun);
+  float horizon=-sqrt(max(0.,1.-1./max(1.,r*r)));
+  float lit=smoothstep(horizon-.012,horizon+.025,lightCos);
+  float sunPath=1./max(.12,lightCos-horizon+.18);
+  float scale=max(airScale,1e-6);
+  float dens=airDensity>0.&&r<1.+airHeight?exp(-alt/scale)/sqrt(scale):0.;
+  float aerosol=exp(-alt/(scale*.45))/sqrt(scale);
+  float airExt=dens*airDensity;
+  vec3 warm=exp(-vec3(.12,.36,.95)*sunPath*.25);
+  vec3 airSource=(airTint*rayleigh+vec3(.8,.71,.58)*mie*.075*aerosol/max(dens,1e-7))*warm*solarFlux*lit;
+  float cloudExt=0.;vec3 cloudSource=vec3(0.);
+  if(cloudBand&&cloudOn>.5){
+   float mask=cloudCoverage(n,resolution);
+   // Height-dependent local erosion forms independently animated cloud wisps.
+   float fine=0.;
+   if(planetQuality>0&&resolution>200.){
+    vec3 advect=spinPoint(n)*160.+vec3(alt*2700.,weatherTime*.035,bodyId);
+    fine=(noiseP(advect)-.5)*smoothstep(200.,650.,resolution);
+   }
+   float vertical=cloudVertical(alt);
+   cloudExt=max(0.,mask+fine*.36)*vertical*1050.;
+   float above=clamp((CLOUD_TOP-r)/(CLOUD_TOP-CLOUD_BASE),0.,1.);
+   float sunTrans=exp(-mask*above*1.1/max(.18,lightCos+.2));
+   cloudSource=vec3(.90,.94,1.)*solarFlux*(.018+lit*(.35+.65*sunTrans)*(.65+.13*cloudPhase));
+   cloudSource+=illumination(n,1.)*.10;
+  }
+  float extinction=airExt+cloudExt;
+  float opacity=1.-exp(-extinction*ds);
+  vec3 source=(airExt*airSource+cloudExt*cloudSource)/max(extinction,1e-7);
+  light+=trans*opacity*source;
+  trans*=1.-opacity;
+ }
+}
+void integrateWeather(vec3 ray,float b,float impact2,float solidLimit,float resolution,inout vec3 color,inout float alpha){
+ float outer=max(1.+airHeight,cloudOn>.5?CLOUD_TOP:1.);
+ if(airDensity<=0.&&cloudOn<.5)return;
+ float h=outer*outer-impact2;if(h<=0.)return;
+ float lo=max(0.,b-sqrt(h)),hi=min(solidLimit,b+sqrt(h));
+ if(hi<=lo)return;
+ float cuts[6];cuts[0]=lo;cuts[5]=hi;
+ float ch=CLOUD_TOP*CLOUD_TOP-impact2,ci=CLOUD_BASE*CLOUD_BASE-impact2;
+ if(cloudOn>.5&&ch>0.){
+  cuts[1]=clamp(b-sqrt(ch),lo,hi);
+  cuts[4]=clamp(b+sqrt(ch),lo,hi);
+  float inner=sqrt(max(0.,ci));
+  cuts[2]=clamp(b-inner,cuts[1],cuts[4]);
+  cuts[3]=clamp(b+inner,cuts[2],cuts[4]);
+ }else{for(int j=1;j<5;j++)cuts[j]=hi;}
+ vec3 light=vec3(0.);float trans=1.;
+ for(int j=0;j<5;j++){
+  float a=cuts[j],z=cuts[j+1];
+  if(z<=a)continue;
+  float r=length(ray*(.5*(a+z))-center);
+  bool band=cloudOn>.5&&r>=CLOUD_BASE&&r<=CLOUD_TOP;
+  volumeSegment(ray,a,z,resolution,band,light,trans);
+ }
+ float combined=1.-trans+alpha*trans;
+ color=(light+color*alpha*trans)/max(combined,1e-6);alpha=combined;
+}
 void main(){
  vec2 uv=(gl_FragCoord.xy-.5*viewport)/viewport.y;
  vec3 ray=normalize(vec3(uv*1.1547005,1.));
@@ -121,13 +203,15 @@ void main(){
  vec3 closest=ray*b-center;
  float impact2=dot(closest,closest),h=1.-impact2,outer=1.+airHeight,ha=outer*outer-impact2;
  float auroraOuter=1.+auroraHeight,hm=auroraOuter*auroraOuter-impact2;
- float hc=1.014*1.014-impact2;
- if(b<=0.||(ha<0.&&ringOn<.5&&(auroraStrength<=0.||hm<0.)&&(cloudOn<.5||hc<0.)))discard;
- bool solid=h>=0.;
- float t=solid?b-sqrt(max(0.,h)):b+sqrt(max(0.,ha));
- if(t<=0.&&ringOn<.5)discard;
+ float hc=CLOUD_TOP*CLOUD_TOP-impact2;
+ bool solid=h>=0.&&b-sqrt(max(0.,h))>0.;
+ float t=solid?b-sqrt(max(0.,h)):1e8;
+ bool airHit=airDensity>0.&&ha>=0.&&b+sqrt(max(0.,ha))>0.;
+ bool cloudHit=cloudOn>.5&&hc>=0.&&b+sqrt(max(0.,hc))>0.;
+ bool auroraHit=auroraStrength>0.&&hm>=0.&&b+sqrt(max(0.,hm))>0.;
+ if(!solid&&!airHit&&!cloudHit&&!auroraHit&&ringOn<.5)discard;
  float focal=viewport.y/1.1547005;
- float resolution=focal/max(.001,b-1.);
+ float resolution=focal/max(.001,length(center)-1.);
  vec3 color=vec3(0.);float alpha=0.;
  if(solid){
   vec3 n=normalize(ray*t-center),p=axisRight*n.x+axisUp*n.y+axisForward*n.z;
@@ -171,56 +255,8 @@ void main(){
   if(emissive>.5)color=pow(base,vec3(2.2))*4.*(.65+.35*sqrt(max(0.,-dot(ray,n))));
   alpha=1.;
  }
- // Integrate an animated cloud shell independently of the solid surface.
- if(cloudOn>.5&&hc>=0.){
-  float lo=max(0.,b-sqrt(hc)),hi=solid?t:b+sqrt(hc);
-  float ds=max(0.,hi-lo)/float(max(cloudSamples,1));
-  vec3 cloudLight=vec3(0.);float trans=1.;
-  for(int i=0;i<8;i++){
-   if(i>=cloudSamples)break;
-   vec3 q=localVector(ray*(lo+(float(i)+.5)*ds)-center);
-   float r=length(q),alt=r-1.;
-   if(alt<.002||alt>.014)continue;
-   vec3 cp=q/r;
-   float mask=cloudCoverage(cp,resolution);
-   float vertical=smoothstep(.002,.005,alt)*(1.-smoothstep(.009,.014,alt));
-   float extinction=1.-exp(-mask*vertical*ds*180.);
-   float lit=smoothstep(-.05,.15,dot(cp,sun));
-   vec3 litCloud=vec3(.90,.94,1.)*solarFlux*(.045+.955*lit)+illumination(cp,1.)*.22;
-   cloudLight+=trans*extinction*litCloud;trans*=1.-extinction;
-  }
-  float opacity=1.-trans,combined=opacity+alpha*trans;
-  color=(cloudLight+color*alpha*trans)/max(combined,1e-6);alpha=combined;
- }
- if(airDensity>0.&&ha>=0.&&t>0.){
-  float a=max(0.,b-sqrt(max(0.,ha))),len=max(0.,t-a);
-  float mu=dot(localVector(ray),sun);
-  float rayleigh=.75*(1.+mu*mu);
-  float g=.72,mie=(1.-g*g)/pow(max(.025,1.+g*g-2.*g*mu),1.5);
-  vec3 accumulated=vec3(0.);float trans=1.;
-  // Integrate density with Beer-Lambert extinction and approximate sun path.
-  float ds=len/float(max(airSamples,1));
-  for(int i=0;i<24;i++){
-   if(i>=airSamples)break;
-   vec3 q=localVector(ray*(a+(float(i)+.5)*ds)-center);
-   float r=length(q),alt=max(0.,r-1.);
-   float scale=max(airScale,1e-6);
-   float dens=exp(-alt/scale)*ds/sqrt(scale);
-   float aerosol=exp(-alt/(scale*.45))*ds/sqrt(scale);
-   vec3 n=q/max(r,.001);
-   float lightCos=dot(n,sun);
-   float shadow=smoothstep(-sqrt(max(0.,1.-1./(r*r)))-.015,.035,lightCos);
-   float sunPath=1./max(.12,lightCos+.18);
-   vec3 warm=exp(-vec3(.12,.36,.95)*sunPath*.25);
-   vec3 scattering=airTint*rayleigh+vec3(.8,.71,.58)*mie*.075*aerosol/max(dens,1e-7);
-   float opacity=1.-exp(-dens*airDensity);
-   accumulated+=trans*opacity*scattering*warm*solarFlux*shadow;
-   trans*=1.-opacity;
-  }
-  float opacity=1.-trans,combined=opacity+alpha*trans;
-  color=(accumulated+color*alpha*trans)/max(combined,1e-6);alpha=combined;
- }
- if(auroraStrength>0.&&hm>=0.){
+ if(airHit||cloudHit)integrateWeather(ray,b,impact2,t,resolution,color,alpha);
+ if(auroraHit){
   float lo=max(0.,b-sqrt(hm)),hi=solid?t:b+sqrt(hm);
   float ds=max(0.,hi-lo)/6.;
   vec3 emission=vec3(0.);
@@ -294,7 +330,7 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  double wind=solarWindActivity(distanceAu,plasmaTime_,plasmaActivity_);
  double auroraStrength=atmosphere_&&aurora_?magnetic.strength*wind:0.;
  double auroraHeight=auroraStrength>0.?std::max(air.thickness,.025):0.;
- auto bounds=bodyBounds(c,radius*(id==6?2.42:1+std::max({air.thickness,auroraHeight,id==3&&clouds_?.014:0.})),w,h);if(!bounds)return false;
+ auto bounds=bodyBounds(c,radius*(id==6?2.42:1+std::max({air.thickness,auroraHeight,id==3&&clouds_?earthCloudTop:0.})),w,h);if(!bounds)return false;
  if(!attempted_[id]){
   attempted_[id]=true;
   auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/(std::string(names[id])+".jpg");

@@ -13,6 +13,21 @@ inline double planetDetailWeight(double pixelsPerRadius,double frequency){
 inline int planetAtmosphereSamples(int quality){return quality<=0?8:quality==1?16:24;}
 inline int planetCloudSamples(int quality){return quality<=0?3:quality==1?5:8;}
 inline bool planetUltraMap(double pixelsPerRadius,int quality){return quality>=2&&pixelsPerRadius>=180.;}
+// Positive forward segment of a shell's outer sphere, clipped by the surface.
+// b is ray dot center, impact2 is squared distance to the ray line.
+struct PlanetRayInterval {double near,far;};
+inline std::optional<PlanetRayInterval> planetRayInterval(double b,double impact2,double radius,double limit){
+ double h=radius*radius-impact2;
+ if(h<0.)return {};
+ double lo=std::max(0.,b-std::sqrt(h)),hi=std::min(limit,b+std::sqrt(h));
+ if(hi<=lo)return {};
+ return PlanetRayInterval{lo,hi};
+}
+inline constexpr double earthCloudBase=.00035,earthCloudTop=.0028;
+inline double earthCloudVertical(double altitude){
+ auto smooth=[](double x){x=std::clamp(x,0.,1.);return x*x*(3.-2.*x);};
+ return smooth((altitude-earthCloudBase)/.00055)*(1.-smooth((altitude-.0017)/(earthCloudTop-.0017)));
+}
 inline constexpr double metresPerPc=auKm*pcAu*1000;
 inline constexpr double terrainEnterRatio=1.30,terrainExitRatio=1.75;
 double bodySpin(int id,double jd);
