@@ -29,6 +29,7 @@ uniform float solarFlux,lightGain;
 uniform int bodyId,planetQuality,airSamples,cloudSamples;
 uniform float weatherTime,sunAngularRadius,inspectionFill;
 uniform vec3 extraDir[4],extraRgb[4];
+uniform vec4 eclipseBlockers[4];
 out vec4 finalColor;
 const float PI=3.141592654;
 vec2 uvMap(vec3 p){return vec2(.5-atan(p.z,p.x)/(2.*PI)+spin,.5-asin(clamp(p.y,-1.,1.))/PI);}
@@ -215,6 +216,26 @@ float cloudShadow(vec3 p,float resolution){
  return exp(-cloudCoverage(at,resolution)*.85/max(.22,b));
 }
 vec3 srgbLinear(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));}
+float discVisibility(float a,float b,float d){
+ if(d>=a+b)return 1.;
+ if(d<=abs(a-b))return b>=a?0.:1.-b*b/(a*a);
+ float x=clamp((d*d+a*a-b*b)/(2.*d*a),-1.,1.);
+ float y=clamp((d*d+b*b-a*a)/(2.*d*b),-1.,1.);
+ float overlap=a*a*acos(x)+b*b*acos(y)-.5*sqrt(max(0.,(-d+a+b)*(d+a-b)*(d-a+b)*(d+a+b)));
+ return clamp(1.-overlap/(PI*a*a),0.,1.);
+}
+float eclipseAt(vec3 p){
+ float visibility=1.;
+ for(int i=0;i<4;i++){
+  vec4 blocker=eclipseBlockers[i];if(blocker.w<=0.)continue;
+  vec3 q=blocker.xyz-p;float distance=length(q);
+  if(dot(q,sun)<=0.||distance<=blocker.w)continue;
+  vec3 axis=q/distance;
+  float separation=atan(length(cross(axis,sun)),dot(axis,sun));
+  visibility=min(visibility,discVisibility(max(sunAngularRadius,1e-5),asin(clamp(blocker.w/distance,0.,1.)),separation));
+ }
+ return visibility;
+}
 vec3 illumination(vec3 n,float shadow){
  vec3 l=vec3(solarFlux*max(0.,dot(n,sun))*shadow);
  for(int i=0;i<4;i++)l+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
@@ -273,7 +294,7 @@ vec3 surfaceLighting(vec3 p,vec3 n,vec3 viewDir,float shadow){
  // Diffuse sky irradiance fades through the actual optical horizon.
  float skyWidth=sqrt(2.*max(airScale,1e-6));
  float twilight=smoothstep(-skyWidth*1.6,skyWidth*.5,geometric);
- result+=solarFlux*airTint*min(.12,verticalTau()*.8)*twilight*(.45+.55*shadow);
+ result+=solarFlux*airTint*min(.12,verticalTau()*.8)*twilight*eclipseAt(p)*(.45+.55*shadow);
  for(int i=0;i<4;i++)result+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
  return result;
 }
@@ -341,7 +362,7 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
   vec3 n=q/max(r,.001);
   float lightCos=dot(n,sun);
   float horizon=-sqrt(max(0.,1.-1./max(1.,r*r)));
-  float lit=smoothstep(horizon-sunAngularRadius,horizon+sunAngularRadius,lightCos);
+  float lit=smoothstep(horizon-sunAngularRadius,horizon+sunAngularRadius,lightCos)*eclipseAt(q);
   float scale=max(airScale,1e-6);
   float dens=airDensity>0.&&r<1.+airHeight?exp(-alt/scale)/sqrt(scale):0.;
   float aerosol=exp(-alt/(scale*.45))/sqrt(scale);
@@ -352,7 +373,7 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
   // Bounded second-order scattering approximation, proportional to
   // local optical depth and lit sky fraction; no constant night emission.
   if(airExt>0.&&planetQuality>0){
-   float sky=smoothstep(horizon-.10,horizon+.04,lightCos);
+   float sky=smoothstep(horizon-.10,horizon+.04,lightCos)*eclipseAt(q);
    airSource+=airTint*solarFlux*sky*columns.b*.28;
   }
   float cloudExt=0.;vec3 cloudSource=vec3(0.);
@@ -446,8 +467,8 @@ void main(){
   vec2 dv=uvDelta(uvMap(mapPoint(normalize(p+localVector(dy)))),tex);
   vec3 base=textureGrad(texture0,tex,du,dv).rgb;
   base=orbitalMaterial(spinPoint(texPoint),base,resolution);
-  float day=max(0.,dot(p,sun)),shadow=1.;
-  if(ringOn>.5){float k=dot(sun,ringNormal);if(abs(k)>1e-5){float rs=-dot(p,ringNormal)/k;if(rs>0.)shadow=1.-ringOpacity(length(p+sun*rs),1./max(resolution,1.))*.85;}}
+  float day=max(0.,dot(p,sun)),shadow=eclipseAt(p);
+  if(ringOn>.5){float k=dot(sun,ringNormal);if(abs(k)>1e-5){float rs=-dot(p,ringNormal)/k;if(rs>0.)shadow*=pow(max(.01,1.-ringOpacity(length(p+sun*rs),1./max(resolution,1.))),1./max(.025,abs(k)));}}
   if(cloudOn>.5)shadow*=cloudShadow(p,resolution);
   vec3 material=srgbLinear(base);
   vec3 local=spinPoint(texPoint);
@@ -526,12 +547,13 @@ void main(){
     vec3 rp=rayE*rt-centerE;
     float footprint=rt/(focal*max(.06,abs(k)));
     float op=ringOpacity(length(rp),footprint);
-    float ra=1.-pow(max(0.,1.-op),1./max(.06,abs(k)));
+    float tau=-log(max(.01,1.-op));
+    float ra=1.-exp(-tau/max(.025,abs(k)));
     float ps=dot(rp,sun),blocked=(ps<0.&&dot(rp,rp)-ps*ps<1.)?0.:1.;
     float radial=length(rp);
     float bands=.5+.5*sin(radial*340.)*(1.-smoothstep(.003,.012,footprint));
     float phase=.65+.35*pow(max(0.,dot(rayE,sun)),4.);
-    vec3 ringColor=mix(vec3(.60,.54,.45),vec3(.87,.78,.62),bands)*solarFlux*blocked*phase*(.25+.75*sqrt(abs(dot(sun,ringNormal))));
+    vec3 ringColor=mix(vec3(.60,.54,.45),vec3(.87,.78,.62),bands)*solarFlux*blocked*eclipseAt(rp)*phase*(max(.025,abs(dot(sun,ringNormal)))*(1.-exp(-tau/max(.025,abs(dot(sun,ringNormal)))))/max(.001,tau));
     for(int i=0;i<4;i++)ringColor+=extraRgb[i]*abs(dot(extraDir[i],ringNormal))*.5;
     float combined=ra+alpha*(1.-ra);
     color=(ringColor*ra+color*alpha*(1.-ra))/max(combined,1e-6);alpha=combined;
@@ -608,6 +630,26 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  scalar(shader_,"airHeight",air.thickness);scalar(shader_,"airScale",air.scaleHeight);scalar(shader_,"airDensity",air.density);vec(shader_,"airTint",air.tint);
  static const std::vector<StellarEmitter> empty;
  auto lights=solarLighting(id,jd,reflected_,adapt_,emitters_?*emitters_:empty);
+ // The old whole-body eclipse scalar is replaced by local disk overlap.
+ // Select up to four possible occluders in double precision before upload.
+ float blockers[16]{};std::vector<std::pair<double,int>> candidates;
+ if(id>0){
+  Vec here=solarBodyPosition(id,jd),light=(here*-1).unit();double bodyR=solarBodyRadius(id)/auKm;
+  double sunDist=here.length(),sunAngle=std::asin(std::min(1.,695700./auKm/std::max(sunDist,.0047)));
+  for(int j=1;j<=lastSolarBody;++j)if(j!=id){
+   Vec q=solarBodyPosition(j,jd)-here;double along=q.dot(light),r=solarBodyRadius(j)/auKm;
+   if(along<=0.||along>=sunDist)continue;
+   double lateral=(q-light*along).length(),reach=bodyR*2.5+r+along*std::tan(sunAngle);
+   if(lateral<=reach)candidates.push_back({lateral/std::max(reach,1e-15),j});
+  }
+  std::sort(candidates.begin(),candidates.end());
+  for(std::size_t k=0;k<std::min<std::size_t>(4,candidates.size());++k){
+   int j=candidates[k].second;Vec q=(solarBodyPosition(j,jd)-here)/bodyR;
+   blockers[k*4]=float(q.x);blockers[k*4+1]=float(q.y);blockers[k*4+2]=float(q.z);blockers[k*4+3]=float(solarBodyRadius(j)/auKm/bodyR);
+  }
+  lights.visible=1.;
+ }
+ SetShaderValueV(shader_,GetShaderLocation(shader_,"eclipseBlockers[0]"),blockers,SHADER_UNIFORM_VEC4,4);
  setLightUniforms(shader_,lights,exposure_);
  auto integer=[&](const char* name,int value){SetShaderValue(shader_,GetShaderLocation(shader_,name),&value,SHADER_UNIFORM_INT);};
  integer("bodyId",id);integer("planetQuality",quality_);integer("airSamples",planetAtmosphereSamples(quality_));integer("cloudSamples",planetCloudSamples(quality_));

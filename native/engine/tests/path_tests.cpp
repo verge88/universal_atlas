@@ -42,5 +42,11 @@ int main(){try{
   if(!planets)check(p.planet==0.,"no unavailable planet proposal");
  }
  check(terrainBrdf(n,v,l,.003,.15,.0204)>=0.,"ocean rough dielectric");
+ for(int i=0;i<100;++i){
+  Vec p{.31*i,2.4,-.17*i};double wave=oceanWaveHeight(p,.7,1.);
+  check(std::abs(wave)<=.660001,"wave displacement bound");
+  check(std::abs(wave-oceanWaveHeight(p+Vec{64,0,0},.7,1.))<1e-10,"wave phase period");
+  check(oceanWaveHeight(p,.7,20.)==0.,"unresolved wave geometry filtered");
+ }
  std::cout<<"Path transport math passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

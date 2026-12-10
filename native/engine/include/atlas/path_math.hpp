@@ -51,5 +51,9 @@ inline OrbitalProposal orbitalProposal(double fresnel,bool planets){
  double spec=std::clamp(fresnel,.08,.75),planet=planets?.65*(1.-spec):0.;
  return {1.-spec-planet,spec,planet};
 }
+inline double oceanWaveHeight(Vec p,double time,double spacing){
+ auto keep=[&](double lo,double hi){double x=std::clamp((spacing-lo)/(hi-lo),0.,1.);return 1.-x*x*(3.-2.*x);};
+ return .36*std::sin(p.dot({2,0,1})*pi/32-time*1.1)*keep(6,14)+.21*std::sin(p.dot({-1,1,3})*pi/32-time*1.7)*keep(4,9)+.09*std::sin(p.dot({5,2,-3})*pi/32-time*2.5)*keep(2,5);
+}
 inline Vec averageSample(Vec previous,Vec sample,unsigned count){return previous+(sample-previous)/double(count+1);}
 }

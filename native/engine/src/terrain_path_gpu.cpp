@@ -11,7 +11,7 @@ uniform sampler2D texture0,triangleData,nodeData,surfaceMap;
 uniform vec3 cameraPos,forwardDir,rightDir,upDir,anchorRadius,sun,skyTint;
 uniform vec3 extraDir[4],extraRgb[4];
 uniform vec2 viewport;
-uniform float invRadius,solarFlux,sunAngle,skyStrength,mapOn,planetProfile;
+uniform float invRadius,solarFlux,sunAngle,skyStrength,mapOn,planetProfile,waveClock;
 uniform vec3 materialOrigin;
 uniform int sampleCount,maxBounces,reflectedOn;
 out vec4 finalColor;
@@ -23,6 +23,22 @@ float boxHit(vec3 o,vec3 inv,vec3 lo,vec3 hi,float limit){
  vec3 a=(lo-o)*inv,b=(hi-o)*inv,mn=min(a,b),mx=max(a,b);
  float near=max(0.,max(mn.x,max(mn.y,mn.z))),far=min(limit,min(mx.x,min(mx.y,mx.z)));
  return far>=near?near:1e30;
+}
+float waveHeight(vec3 p,float time,float spacing){
+ float a=sin(dot(p,vec3(2.,0.,1.))*.0981747704-time*1.1)*.36*(1.-smoothstep(6.,14.,spacing));
+ float b=sin(dot(p,vec3(-1.,1.,3.))*.0981747704-time*1.7)*.21*(1.-smoothstep(4.,9.,spacing));
+ float c=sin(dot(p,vec3(5.,2.,-3.))*.0981747704-time*2.5)*.09*(1.-smoothstep(2.,5.,spacing));
+ return a+b+c;
+}
+vec3 waveVertex(vec3 p,float spacing){
+ return p+normalize(anchorRadius+p*invRadius)*waveHeight(materialOrigin+p,waveClock,spacing);
+}
+void trianglePositions(int i,out vec3 a,out vec3 b,out vec3 c){
+ a=data(triangleData,i).xyz;b=data(triangleData,i+1).xyz;c=data(triangleData,i+2).xyz;
+ if(data(triangleData,i+3).w>.5){
+  float spacing=max(length(b-a),max(length(c-a),length(c-b)));
+  a=waveVertex(a,spacing);b=waveVertex(b,spacing);c=waveVertex(c,spacing);
+ }
 }
 struct Hit{int id;float t;vec2 uv;};
 Hit trace(vec3 o,vec3 d,float limit){
@@ -44,7 +60,7 @@ Hit trace(vec3 o,vec3 d,float limit){
   }
   for(int j=0;j<4;j++){
    if(j>=count)break;int id=first+j,i=id*6;
-   vec3 a=data(triangleData,i).xyz,e1=data(triangleData,i+1).xyz-a,e2=data(triangleData,i+2).xyz-a;
+   vec3 a,b,c;trianglePositions(i,a,b,c);vec3 e1=b-a,e2=c-a;
    vec3 p=cross(d,e2);float det=dot(e1,p);
    if(abs(det)<1e-12)continue;vec3 s=o-a;float u=dot(s,p)/det;
    if(u<0.||u>1.)continue;vec3 q=cross(s,e1);float v=dot(d,q)/det,t=dot(e2,q)/det;
@@ -126,9 +142,10 @@ vec3 transport(vec3 d,out float coverage){
   int i=h.id*6;vec4 a=data(triangleData,i),b=data(triangleData,i+1),c=data(triangleData,i+2);
   vec4 na=data(triangleData,i+3);vec3 nb=data(triangleData,i+4).xyz,nc=data(triangleData,i+5).xyz;
   vec3 p=o+h.t*d;
-  vec3 g=normalize(cross(b.xyz-a.xyz,c.xyz-a.xyz));if(dot(g,d)>0.)g=-g;
+  vec3 ta,tb,tc;trianglePositions(i,ta,tb,tc);
+  vec3 g=normalize(cross(tb-ta,tc-ta));if(dot(g,d)>0.)g=-g;
   vec3 n=normalize(na.xyz*(1.-h.uv.x-h.uv.y)+nb*h.uv.x+nc*h.uv.y);if(dot(n,g)<0.)n=-n;
-  if(dot(n,-d)<=0.)n=g;
+  if(dot(n,-d)<=0.||na.w>.5)n=g;
   vec3 base=vec3(a.w,b.w,c.w);
   if(mapOn>.5){vec3 r=radial(p);vec2 uv=vec2(fract(.5-atan(r.z,r.x)/(2.*PI)),.5-asin(clamp(r.y,-1.,1.))/PI);base=texture(surfaceMap,uv).rgb;}
   base=pow(clamp(base,0.,.98),vec3(2.2));
@@ -226,7 +243,8 @@ bool TerrainPathGpu::geometry(std::vector<TraceTriangle> triangles,Vec anchor,st
  for(const auto& t:bvh.triangles){pack(td,t.a,t.color.x);pack(td,t.b,t.color.y);pack(td,t.c,t.color.z);pack(td,t.na,t.water?1:0);pack(td,t.nb,0);pack(td,t.nc,0);}
  const float inf=std::numeric_limits<float>::infinity();
  auto pad=[&](Vec p,float toward){return Vec{std::nextafter(float(p.x),toward),std::nextafter(float(p.y),toward),std::nextafter(float(p.z),toward)};};
- for(const auto& n:bvh.nodes){pack(nd,pad(n.lo,-inf),n.first);pack(nd,pad(n.hi,inf),n.count);}
+ // Displaced water vertices remain inside conservative BVH bounds.
+ for(const auto& n:bvh.nodes){pack(nd,pad(n.lo-Vec{.7,.7,.7},-inf),n.first);pack(nd,pad(n.hi+Vec{.7,.7,.7},inf),n.count);}
  if(triangles_.id)UnloadTexture(triangles_);if(nodes_.id)UnloadTexture(nodes_);
  triangles_=dataTexture(td);nodes_=dataTexture(nd);
  if(!triangles_.id||!nodes_.id){failed_=true;valid_=false;TraceLog(LOG_WARNING,"Terrain BVH data texture unavailable");return false;}
@@ -250,12 +268,12 @@ bool TerrainPathGpu::draw(const SurfaceCamera& cam,const PlanetEffects& e,Textur
  if(!state_||!same(cam.position,previousPosition_)||cam.yaw!=previousYaw_||cam.pitch!=previousPitch_||!same(sun,previousSun_)||!sameLight(e.lighting,previousLighting_)||bounces!=previousBounces_||e.atmosphere!=previousAir_||e.pathReflected!=previousReflected_){
   samples_=0;state_=true;previousPosition_=cam.position;previousYaw_=cam.yaw;previousPitch_=cam.pitch;previousSun_=sun;previousLighting_=e.lighting;previousBounces_=bounces;previousAir_=e.atmosphere;previousReflected_=e.pathReflected;
  }
- if(samples_==0)denoiser_.reset();
+ if(samples_==0){denoiser_.reset();waveClock_=e.clock;}
  if(samples_<256){
   float viewport[]={float(w),float(h)},dirs[12]{},rgb[12]{};
   for(int i=0;i<4;++i){auto d=e.lighting.extra[i].direction,c=e.lighting.extra[i].rgb;dirs[3*i]=float(d.x);dirs[3*i+1]=float(d.y);dirs[3*i+2]=float(d.z);rgb[3*i]=float(c.x);rgb[3*i+1]=float(c.y);rgb[3*i+2]=float(c.z);}
   auto f=cam.forward(),up=cam.viewUp();vec(trace_,"cameraPos",cam.position-anchor_);vec(trace_,"anchorRadius",anchor_/cam.radiusM);scalar(trace_,"invRadius",1/cam.radiusM);
-  vec(trace_,"materialOrigin",{materialPhase(anchor_.x),materialPhase(anchor_.y),materialPhase(anchor_.z)});scalar(trace_,"planetProfile",e.profile);
+  vec(trace_,"materialOrigin",{materialPhase(anchor_.x),materialPhase(anchor_.y),materialPhase(anchor_.z)});scalar(trace_,"planetProfile",e.profile);scalar(trace_,"waveClock",waveClock_);
   vec(trace_,"forwardDir",f);vec(trace_,"rightDir",f.cross(up).unit());vec(trace_,"upDir",up);vec(trace_,"sun",sun);
   scalar(trace_,"solarFlux",e.lighting.solar*e.lighting.visible);scalar(trace_,"sunAngle",std::clamp(.00465047*std::sqrt(e.lighting.solar),.00001,.03));
   auto air=atmospherePreset(e.profile);vec(trace_,"skyTint",e.profile==4?Vec{1,.44,.22}:e.profile==2?Vec{1,.79,.43}:Vec{.25,.48,1});scalar(trace_,"skyStrength",e.atmosphere&&air.height>0?.06:0.);

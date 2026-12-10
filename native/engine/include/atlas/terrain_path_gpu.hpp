@@ -14,7 +14,7 @@ class TerrainPathGpu {
  Vec anchor_{},previousPosition_{},previousSun_{};
  std::uint64_t revision_{};
  int width_{},height_{},samples_{},front_{},previousBounces_{};
- double previousYaw_{},previousPitch_{};
+ double previousYaw_{},previousPitch_{},waveClock_{};
  Lighting previousLighting_{};
  bool previousAir_{},previousReflected_{},failed_{},valid_{},state_{};
  bool init();

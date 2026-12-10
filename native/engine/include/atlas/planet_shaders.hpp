@@ -32,6 +32,6 @@ class PlanetShaders {
  void heightPatch(const HeightTile& tile,int slot);
  bool compatibility()const{return safe_;}
  Texture2D surfaceMap()const{return surfaceMap_;}
- void patch(Vec origin,Vec observer,double radius);
+ void patch(Vec origin,Vec observer,double radius,double spacing=1e9);
 };
 }
