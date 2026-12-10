@@ -44,7 +44,7 @@ def build(source,out,max_depth=4):
     with Image.open(source) as im:
         im=im.convert("RGB")
         w,h=im.size
-        if w<256 or h<128 or abs(w/h-2)>0.05:
+        if w<256 or h<128 or w>32768 or abs(w/h-2)>0.05:
             raise ValueError(f"{source}: expected 2:1 equirectangular map")
         # No page subdivision beyond the approximate native equatorial texel density.
         depth=max(0,min(max_depth,int(math.floor(math.log2(w/(4*RES))))))
@@ -71,11 +71,14 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--textures",type=Path,default=Path("build/native-data/textures"))
     p.add_argument("--out",type=Path,default=Path("build/native-data/surface-pages"))
-    p.add_argument("--max-depth",type=int,default=4,choices=range(5))
+    p.add_argument("--max-depth",type=int,default=4,choices=range(7))
+    p.add_argument("--body",choices=MAPS,help="build only one body; depth 6 may need about 2.1 GiB per body")
     args=p.parse_args()
     count=0
-    for name in MAPS:
+    for name in ((args.body,) if args.body else MAPS):
         src=args.textures/(name+".jpg")
+        ultra=args.textures/"ultra"/(name+".jpg")
+        if ultra.is_file():src=ultra
         if src.is_file():count+=build(src,args.out/name,args.max_depth)
     if not count:raise SystemExit("No source maps; cannot generate pages")
     print(f"Virtual color pages complete: {count} pages",flush=True)
