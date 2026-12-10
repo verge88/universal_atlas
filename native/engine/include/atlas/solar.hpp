@@ -8,4 +8,11 @@ inline constexpr double j2000=2451545.,minJD=2378496.5,maxJD=2470172.49999;
 double kepler(double m,double e);
 Vec orbitPoint(const Planet& p,double jd,double eccentricAnomaly);
 Vec planetPosition(const Planet& p,double jd);
+inline constexpr int moonId=9;
+inline constexpr double moonRadiusKm=1737.4;
+Vec moonRelative(double jd);
+Vec solarBodyPosition(int id,double jd);
+double solarBodyRadius(int id);
+const char* solarBodyName(int id);
+
 }

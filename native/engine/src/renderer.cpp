@@ -49,7 +49,8 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
   bodies.push_back({i,projected,pworld,marker,actual,wr,depth,col,name,bool(p)});
  };
  add(0,{},695700,Color{255,208,91,255},"Sun");
- for(std::size_t i=0;i<planets.size();++i)add(int(i)+1,planetPosition(planets[i],jd),planets[i].radiusKm,rgba(planets[i].rgb),planets[i].name);
+ for(std::size_t i=0;i<planets.size();++i)add(int(i)+1,solarBodyPosition(int(i)+1,jd),planets[i].radiusKm,rgba(planets[i].rgb),solarBodyName(int(i)+1));
+ add(moonId,solarBodyPosition(moonId,jd),moonRadiusKm,Color{177,176,171,255},"Moon");
  std::sort(bodies.begin(),bodies.end(),[](auto a,auto b){return a.depth>b.depth;});
  for(auto b:bodies){
   bool detailed=b.actual>=2&&globes_.draw(b.i,b.position,b.worldRadius,cam,w,h,jd,world);

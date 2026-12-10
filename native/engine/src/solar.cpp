@@ -29,4 +29,24 @@ Vec orbitPoint(const Planet& p,double jd,double E){
  return {u*std::cos(n)-v*std::cos(i)*std::sin(n),v*std::sin(i),-(u*std::sin(n)+v*std::cos(i)*std::cos(n))};
 }
 Vec planetPosition(const Planet& p,double jd){const auto a=elements(p,jd);return orbitPoint(p,jd,kepler(std::remainder((a[3]-a[4])*pi/180,2*pi),a[1]));}
+Vec moonRelative(double jd){
+ if(!std::isfinite(jd)||jd<minJD||jd>maxJD)throw std::range_error("Outside lunar model interval");
+ // Low-precision mean elements at J2000, with apsidal and nodal precession.
+ double d=jd-j2000,rad=pi/180;
+ double L=(218.316+13.176396*d)*rad,M=(134.963+13.064993*d)*rad,N=(125.045-.0529538*d)*rad;
+ double w=L-M-N,E=kepler(std::remainder(M,2*pi),.0549),a=384400./auKm,i=5.145*rad;
+ double x=a*(std::cos(E)-.0549),y=a*std::sqrt(1-.0549*.0549)*std::sin(E);
+ double u=x*std::cos(w)-y*std::sin(w),v=x*std::sin(w)+y*std::cos(w);
+ return {u*std::cos(N)-v*std::cos(i)*std::sin(N),v*std::sin(i),-(u*std::sin(N)+v*std::cos(i)*std::cos(N))};
+}
+Vec solarBodyPosition(int id,double jd){
+ if(id==0)return {};
+ if(id==3||id==moonId){
+  Vec bary=planetPosition(planets[2],jd),rel=moonRelative(jd);
+  Vec earth=bary-rel/82.30056;return id==3?earth:earth+rel;
+ }
+ return planetPosition(planets.at(std::size_t(id-1)),jd);
+}
+double solarBodyRadius(int id){return id==0?695700:id==moonId?moonRadiusKm:planets.at(std::size_t(id-1)).radiusKm;}
+const char* solarBodyName(int id){return id==0?"Sun":id==moonId?"Moon":id==3?"Earth":planets.at(std::size_t(id-1)).name;}
 }

@@ -1,8 +1,10 @@
 #include "atlas/body_visual.hpp"
 #include "atlas/universe.hpp"
+#include "atlas/solar.hpp"
 #include <algorithm>
 namespace ua {
 double bodySpin(int id,double jd){
+ if(id==moonId){Vec toEarth=moonRelative(jd)*-1;return std::atan2(toEarth.z,toEarth.x)/(2*pi);}
  constexpr double periods[]={25.38,58.646,-243.025,.99726968,1.025957,.41354,.444,-.718,.671};
  return id>=0&&id<9?std::remainder((jd-2451545.)/periods[id],1.):0.;
 }
