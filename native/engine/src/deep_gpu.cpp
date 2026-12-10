@@ -84,6 +84,6 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
   for(auto p:positions){Object o;o.position=p;o.kind=Kind::star;points_.push_back(std::move(o));}
   kind_=kind;seed_=seed;count_=count;stars_.invalidate();
  }
- BeginBlendMode(BLEND_ADDITIVE);stars_.draw(points_,ids_,cam,GetScreenWidth(),GetScreenHeight(),true);EndBlendMode();
+ stars_.draw(points_,ids_,cam,GetScreenWidth(),GetScreenHeight(),true);
 }
 }

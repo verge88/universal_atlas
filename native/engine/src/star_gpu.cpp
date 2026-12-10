@@ -1,5 +1,6 @@
 #include "atlas/star_gpu.hpp"
 #include "atlas/precision.hpp"
+#include "atlas/stellar.hpp"
 #include "raylib.h"
 #include "rlgl.h"
 #include <cstddef>
@@ -7,47 +8,115 @@
 #include <stdexcept>
 namespace ua {
 namespace {
-constexpr int capacity=65536;
-struct Instance{float hi[3],lo[3],color[3],radius,luminosity;};
+constexpr int capacity=131072;
+struct Instance{float hi[3],lo[3],color[3],properties[4];};
 constexpr const char* vs=R"GLSL(#version 330 core
 layout(location=0) in vec2 corner;
 layout(location=1) in vec3 positionHigh;
 layout(location=2) in vec3 positionLow;
 layout(location=3) in vec3 pointColor;
-layout(location=4) in float pointRadius;
-layout(location=5) in float luminosity;
+// magnitude, estimated radius in pc, photospheric brightness, type
+layout(location=4) in vec4 properties;
 uniform vec3 cameraHigh,cameraLow,forwardDir,rightDir,upDir;
 uniform vec2 viewport;
-uniform float focal;
-out vec2 uv;
-out vec3 rgb;
+uniform float focal,haloOn;
+out vec2 pixelOffset;
+flat out vec3 rgb,centerRadius;
+flat out vec4 optics;
+flat out float type,discRadius,surfaceBrightness;
 void main(){
  vec3 relative=(positionHigh-cameraHigh)+(positionLow-cameraLow);
  float z=dot(relative,forwardDir);
- uv=corner;rgb=pointColor;
- if(z<=1e-12){gl_Position=vec4(3.,3.,0.,1.);return;}
- vec2 center=vec2(dot(relative,rightDir),dot(relative,upDir))*focal/z;
- float radius=pointRadius;
- if(luminosity>0.){
-  float distance=max(length(relative),1e-8);
-  float mag=4.83-2.5*log(luminosity)/log(10.)+5.*log(distance/10.)/log(10.);
-  // Display mapping preserves atlas visibility, not calibrated telescope photometry.
-  radius=clamp(2.4-.25*mag,1.,7.);
-  rgb*=clamp(.85-.085*mag,.17,1.);
+ rgb=pointColor;type=properties.w;centerRadius=vec3(0.);discRadius=0.;surfaceBrightness=properties.z;
+ optics=vec4(0.);pixelOffset=vec2(0.);
+ float distance=length(relative);
+ if(z<=1e-12||distance<=properties.y){gl_Position=vec4(3.,3.,0.,1.);return;}
+ vec3 cameraRelative=vec3(dot(relative,rightDir),dot(relative,upDir),z);
+ vec2 center=cameraRelative.xy*focal/z;
+ float scale=clamp(viewport.y/1080.,.65,2.);
+ float radius=3.*scale;
+ if(type<.5||type>2.5){
+  float m=properties.x<90.?properties.x+5.*log(max(distance,1e-12)/10.)/log(10.):12.;
+  if(type>2.5)m=properties.x+5.*log(max(distance,.1))/log(10.);
+  // Photographic reference exposure, separate from physical incident irradiance.
+  float flux=clamp(1.6*pow(10.,-.4*(m-10.)),0.,100000.)*scale*scale;
+  float sigma=.64*scale,halo=(2.0+.45*clamp(log2(1.+flux),0.,9.))*scale;
+  float wing=haloOn* smoothstep(.3,3.,flux);
+  optics=vec4(flux,sigma,halo,wing);
+  radius=max(3.2*sigma,wing>0.?3.7*halo:0.);
+  if(type<.5&&properties.y>0.){
+   float projected=properties.y*focal/z;
+   if(projected>=2.5){
+    centerRadius=cameraRelative/properties.y;discRadius=projected;
+    // Conservative projection of the bounding cube, also near the limb.
+    float denom=max(z-properties.y,z*.01);
+    vec2 spread=properties.y*(vec2(1.)+abs(cameraRelative.xy)/z)*focal/denom;
+    radius=max(spread.x,spread.y)+max(5.*scale,.18*projected);
+    radius=min(radius,4.*max(viewport.x,viewport.y));
+   }
+  }
+ }else{
+  radius=(type<1.5?2.8:3.3)*scale;
+  optics=vec4(.55,scale,scale,0.);
  }
- vec2 pixel=center+corner*radius;
- gl_Position=vec4(pixel*2./viewport,0.,1.);
+ pixelOffset=corner*radius;
+ gl_Position=vec4((center+pixelOffset)*2./viewport,0.,1.);
 }
 )GLSL";
 constexpr const char* fs=R"GLSL(#version 330 core
-in vec2 uv;
-in vec3 rgb;
+in vec2 pixelOffset;
+flat in vec3 rgb,centerRadius;
+flat in vec4 optics;
+flat in float type,discRadius,surfaceBrightness;
+uniform vec2 viewport;
+uniform float focal,haloOn,linearOutput,exposure;
 out vec4 outColor;
+const float PI=3.141592653589793;
+float gauss(float r2,float sigma){return exp(-.5*r2/(sigma*sigma))/(2.*PI*sigma*sigma);}
+float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+float noise3(vec3 p){
+ vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+ mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
+}
+vec3 display(vec3 c){
+ c=max(c*exp2(exposure),vec3(0.));
+ c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);
+ return mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
+}
 void main(){
- float r=dot(uv,uv);
- if(r>1.)discard;
- float alpha=exp(-r*3.5)*(1.-smoothstep(.72,1.,r));
- outColor=vec4(rgb,alpha);
+ float r2=dot(pixelOffset,pixelOffset);
+ vec3 light;
+ if(discRadius>0.){
+  vec3 ray=normalize(vec3((gl_FragCoord.xy-.5*viewport)/focal,1.));
+  float b=dot(ray,centerRadius);vec3 p=ray*b-centerRadius;
+  float h=1.-dot(p,p);
+  if(h>=0.&&b>0.){
+   vec3 n=normalize(p-ray*sqrt(h));
+   float mu=max(0.,-dot(ray,n));
+   // Procedural granulation, filtered when the surface is unresolved.
+   float fine=1.-smoothstep(.15,.55,length(dFdx(n*90.))+length(dFdy(n*90.)));
+   float coarse=noise3(n*24.),grain=noise3(n*90.);
+   float detail=.77+.34*coarse+.19*(grain-.5)*fine;
+   float limb=.42+.58*mu;
+   light=rgb*surfaceBrightness*detail*limb;
+  }else{
+   if(haloOn<.5)discard;
+   float angular=length(p);
+   float halo=exp(-max(0.,angular-1.)*max(8.,discRadius/4.));
+   light=rgb*.12*surfaceBrightness*halo;
+  }
+ }else if(type>.5&&type<2.5){
+  light=rgb*optics.x*exp(-r2/(2.*optics.y*optics.y));
+ }else{
+  float wing=optics.w;
+  float core=(1.-.16*wing)*gauss(r2,optics.y);
+  float halo=wing*(.13*gauss(r2,optics.z)+.03*gauss(r2,optics.z*1.6));
+  light=rgb*optics.x*(core+halo);
+ }
+ if(max(light.r,max(light.g,light.b))<.000015)discard;
+ // Float framebuffer receives linear radiance; fallback maps each source to SDR.
+ outColor=vec4(linearOutput>.5?light:display(light),1.);
 }
 )GLSL";
 }
@@ -55,8 +124,8 @@ void StarGpu::init(){
  if(ready_)return;
  shader_=rlLoadShaderCode(vs,fs);
  if(!shader_||shader_==rlGetShaderIdDefault()){shader_=0;throw std::runtime_error("Native star GLSL compilation failed");}
- const char* names[]={"cameraHigh","cameraLow","forwardDir","rightDir","upDir","viewport","focal"};
- for(int i=0;i<7;++i){uniforms_[i]=rlGetLocationUniform(shader_,names[i]);if(uniforms_[i]<0)throw std::runtime_error("Missing native star shader uniform");}
+ const char* names[]={"cameraHigh","cameraLow","forwardDir","rightDir","upDir","viewport","focal","haloOn","linearOutput","exposure"};
+ for(int i=0;i<10;++i){uniforms_[i]=rlGetLocationUniform(shader_,names[i]);if(uniforms_[i]<0)throw std::runtime_error("Missing native star shader uniform");}
  vao_=rlLoadVertexArray();if(!vao_||!rlEnableVertexArray(vao_))throw std::runtime_error("OpenGL vertex arrays unavailable");
  constexpr float corners[]={-1,-1,1,-1,1,1,-1,-1,1,1,-1,1};
  quad_=rlLoadVertexBuffer(corners,sizeof(corners),false);
@@ -65,7 +134,7 @@ void StarGpu::init(){
  if(!quad_||!instances_)throw std::runtime_error("Cannot allocate native star buffers");
  rlEnableVertexBuffer(instances_);
  auto attr=[](int index,int count,int offset){rlSetVertexAttribute(index,count,RL_FLOAT,false,sizeof(Instance),offset);rlEnableVertexAttribute(index);rlSetVertexAttributeDivisor(index,1);};
- attr(1,3,offsetof(Instance,hi));attr(2,3,offsetof(Instance,lo));attr(3,3,offsetof(Instance,color));attr(4,1,offsetof(Instance,radius));attr(5,1,offsetof(Instance,luminosity));
+ attr(1,3,offsetof(Instance,hi));attr(2,3,offsetof(Instance,lo));attr(3,3,offsetof(Instance,color));attr(4,4,offsetof(Instance,properties));
  rlDisableVertexArray();rlDisableVertexBuffer();ready_=true;
 }
 StarGpu::~StarGpu(){
@@ -74,29 +143,41 @@ StarGpu::~StarGpu(){
  if(instances_)rlUnloadVertexBuffer(instances_);
  if(shader_)rlUnloadShaderProgram(shader_);
 }
-void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model){
+void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure){
  init();if(ids.size()>capacity)throw std::runtime_error("Star GPU capacity exceeded");
- if(ids!=resident_){
+ if(ids!=resident_||model!=residentModel_){
   std::vector<Instance> data;data.reserve(ids.size());
   for(auto id:ids){const auto& o=objects.at(id);auto p=splitPosition(o.position);
    const bool star=o.kind==Kind::star,galaxy=o.kind==Kind::galaxy;
-   const std::array<float,3> col=star?std::array<float,3>{.76f,.85f,1.f}:galaxy?std::array<float,3>{.96f,.59f,.88f}:std::array<float,3>{.22f,.88f,.72f};
-   Instance a{};for(int k=0;k<3;++k){a.hi[k]=p.hi[k];a.lo[k]=p.lo[k];a.color[k]=col[k];}a.radius=star?2.f:galaxy?3.f:3.5f;
-   if(star&&!model){a.luminosity=float(o.luminositySolar);if(o.colorIndex<90){float t=float(std::clamp((o.colorIndex+.3)/1.8,0.,1.));a.color[0]=.68f+.32f*t;a.color[1]=.78f+.15f*(1.f-t);a.color[2]=1.f-.54f*t;}}
-   if(model){float warm=float(std::exp(-o.position.length()*4));a.color[0]=.12f+.25f*warm;a.color[1]=.20f+.08f*warm;a.color[2]=.34f-.14f*warm;a.radius=.95f;}data.push_back(a);
+   Vec col=star?stellarTint(o):galaxy?Vec{.96,.59,.88}:Vec{.22,.88,.72};
+   double mag=star?absoluteDisplayMagnitude(o):99.,radius=star?estimatedRadiusPc(o):0.,temp=stellarTemperature(o);
+   double type=star?0.:galaxy?1.:2.;
+   if(model){
+    // Deterministic illustrative stellar population, never added to the observed catalog.
+    unsigned seed=unsigned(id)*747796405u+2891336453u;seed=(seed^(seed>>16))*2246822519u;
+    double u=double(seed&65535u)/65535.;col=stellarColor(3000+11000*u*u);
+    mag=8.+7.*std::sqrt(1.-u);radius=0.;type=3.;
+   }
+   Instance a{};for(int k=0;k<3;++k){a.hi[k]=p.hi[k];a.lo[k]=p.lo[k];}
+   a.color[0]=float(col.x);a.color[1]=float(col.y);a.color[2]=float(col.z);
+   a.properties[0]=float(mag);a.properties[1]=float(radius);
+   a.properties[2]=float(std::clamp(2.4*std::pow(std::max(2500.,temp)/solarTemperature,1.4),.7,12.));
+   a.properties[3]=float(type);data.push_back(a);
   }
   if(!data.empty())rlUpdateVertexBuffer(instances_,data.data(),int(data.size()*sizeof(Instance)),0);
-  resident_=ids;++uploads_;
+  resident_=ids;residentModel_=model;++uploads_;
  }
  if(ids.empty()||w<=0||h<=0)return;
  const auto c=splitPosition(cam.position);
  auto f=cam.forward(),r=cam.right(),u=cam.up();
  const float forward[]={float(f.x),float(f.y),float(f.z)},right[]={float(r.x),float(r.y),float(r.z)},up[]={float(u.x),float(u.y),float(u.z)};
  const float viewport[]={float(w),float(h)},focal=float(h/(2*std::tan(pi/6)));
- rlDrawRenderBatchActive();rlEnableShader(shader_);
+ BeginBlendMode(BLEND_ADDITIVE);rlDrawRenderBatchActive();rlEnableShader(shader_);
  rlSetUniform(uniforms_[0],c.hi.data(),RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[1],c.lo.data(),RL_SHADER_UNIFORM_VEC3,1);
  rlSetUniform(uniforms_[2],forward,RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[3],right,RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[4],up,RL_SHADER_UNIFORM_VEC3,1);
  rlSetUniform(uniforms_[5],viewport,RL_SHADER_UNIFORM_VEC2,1);rlSetUniform(uniforms_[6],&focal,RL_SHADER_UNIFORM_FLOAT,1);
- rlEnableVertexArray(vao_);rlDrawVertexArrayInstanced(0,6,int(ids.size()));rlDisableVertexArray();rlDisableShader();
+ float halo=halos?1.f:0.f,lin=linear?1.f:0.f,ev=float(exposure);
+ rlSetUniform(uniforms_[7],&halo,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[8],&lin,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[9],&ev,RL_SHADER_UNIFORM_FLOAT,1);
+ rlEnableVertexArray(vao_);rlDrawVertexArrayInstanced(0,6,int(ids.size()));rlDisableVertexArray();rlDisableShader();EndBlendMode();
 }
 }

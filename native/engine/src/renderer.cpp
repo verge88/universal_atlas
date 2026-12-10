@@ -16,7 +16,9 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  if(hideSun)std::erase_if(selection.indices,[&](auto id){return objects[id].id=="Sun";});
  candidates_=selection.indices.size();hits_.reserve(candidates_);
  // The GPU receives stable high/low coordinates; only selected labels and click picking use CPU projection.
- stars_.draw(objects,selection.indices,cam,w,h);
+ const bool hdr=starHdr_&&stellarHdr_.begin(w,h);
+ stars_.draw(objects,selection.indices,cam,w,h,false,hdr,starHalos_,starExposure_);
+ if(hdr)stellarHdr_.end(starExposure_,false);
  pickObjects_=&objects;pickIds_=std::move(selection.indices);pickCamera_=cam;pickWidth_=w;pickHeight_=h;
  if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)){
   const auto& o=objects[std::size_t(selected)];auto p=cam.project(o.position,w,h);
