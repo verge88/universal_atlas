@@ -256,12 +256,12 @@ vec2 cellularGranules(vec3 p,float time){
  return vec2(sqrt(a),max(0.,sqrt(b)-sqrt(a)));
 }
 // Explicit gradients are valid even in divergent sphere-hit/LOD branches.
-vec3 triplanarSample(sampler2D image,vec3 p,vec3 dx,vec3 dy,float scale){
+vec3 triplanarSample(sampler2D tex,vec3 p,vec3 dx,vec3 dy,float scale){
  vec3 w=pow(abs(normalize(p)),vec3(4.));w/=max(.001,w.x+w.y+w.z);
  vec3 q=p*scale;dx*=scale;dy*=scale;
- return w.x*textureGrad(image,q.yz,dx.yz,dy.yz).rgb+
-        w.y*textureGrad(image,q.xz,dx.xz,dy.xz).rgb+
-        w.z*textureGrad(image,q.xy,dx.xy,dy.xy).rgb;
+ return w.x*textureGrad(tex,q.yz,dx.yz,dy.yz).rgb+
+        w.y*textureGrad(tex,q.xz,dx.xz,dy.xz).rgb+
+        w.z*textureGrad(tex,q.xy,dx.xy,dy.xy).rgb;
 }
 float observedGranules(vec3 p,vec3 dx,vec3 dy){
  vec3 obs=triplanarSample(observedDetail,p,dx,dy,4.);
@@ -743,6 +743,11 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
   if(cache.view!=view)cache.lastViewMotion=now;
   if(now-cache.lastViewMotion<.18)size=std::min(size,384);
  }else cache.lastViewMotion=-1e9;
+ // Bound the large CPU cache to one per renderer. Other stars can rebuild
+ // their smaller caches when revisited; avoid retaining 100+ MiB each.
+ if(size>1024)for(auto& old:fallbackSurfaces_){
+  if(&old!=&cache&&old.texture.width>1024){UnloadTexture(old.texture);old={};}
+ }
  double hz=size>1024?1.:size>768?2.:size>384?4.:size>256?8.:15.;
  double time=std::floor(double(surface_[0])*profile.rotation*hz)/hz;
  const std::array<double,25> parameters{right.x,right.y,right.z,up.x,up.y,up.z,
@@ -760,7 +765,8 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
     double x=x0+(col+.5)*width/size,y=y0+(row+.5)*height/size;
     Vec ray=Vec{(x-w*.5)/focal,(h*.5-y)/focal,1}.unit();
     auto hit=compatibilitySphereHit(center,ray,pixelWidth);if(!hit)continue;
-    double distance=std::max(0.,ray.dot(center)-std::sqrt(std::max(0.,1.-(ray*ray.dot(center)-center).dot(ray*ray.dot(center)-center))));
+    double near=ray.dot(center);Vec impact=ray*near-center;
+    double distance=std::max(0.,near-std::sqrt(std::max(0.,1.-impact.dot(impact))));
     double localRadius=stellarLocalRadius(ray,hit->normal,distance,focal,width/size,height/size);
     auto n=hit->normal;n=right*n.x+up*n.y+forward*n.z;
     cache.geometry[std::size_t(row)*size+col]={float(n.x),float(n.y),float(n.z),float(hit->mu),float(hit->coverage),float(localRadius)};

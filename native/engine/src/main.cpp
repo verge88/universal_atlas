@@ -319,6 +319,27 @@ int main(int argc,char** argv){
      UnloadImage(im);
      TraceLog(LOG_INFO,"Closeup renderer: safe=%d cache=%d observation=%d",int(safe),closeProbe.fallbackResolution(),closeProbe.observationResolution());
      ok=ok&&exported&&(safe?closeProbe.fallbackResolution()>=640:!closeProbe.usingFallback());
+     if(!safe){
+      // A surface flyby at 1.002 stellar radii is far beyond the old
+      // screen-radius-based LOD. Capture the zoomed-in field for review.
+      view.position=giant.position-Vec{0,0,r*1.002};view.lookAt(giant.position);
+      BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);
+      closeProbe.surfaceEffects(1.0,true,false,1.);
+      closeProbe.draw(scene,{0},view,720,480,false,false,false,-.7);
+      EndTextureMode();EndDrawing();
+      Image zoom=LoadImageFromTexture(target.texture);
+      if(!zoom.data)throw std::runtime_error("Extreme closeup readback failed");
+      ImageFlipVertical(&zoom);
+      bool saved=ExportImage(zoom,"native-smoke-ultra-closeup-glsl.png");
+      double mean=0.,variation=0.;std::size_t n=0;
+      for(int y=120;y<360;++y)for(int x=240;x<480;++x){
+       auto a=GetImageColor(zoom,x,y),b=GetImageColor(zoom,x+1,y);
+       mean+=a.r;variation+=std::abs(int(a.r)-int(b.r));++n;
+      }
+      UnloadImage(zoom);
+      TraceLog(LOG_INFO,"Extreme photosphere closeup: mean=%.3f pixel variation=%.3f",mean/n,variation/n);
+      ok=ok&&saved&&mean/n>40.&&variation/n>.05;
+     }
     }
     UnloadRenderTexture(target);
    }

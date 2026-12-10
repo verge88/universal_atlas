@@ -109,6 +109,53 @@ def demo_observations(args):
     (args.out/"photosphere.json").write_text(json.dumps({"channels":"R/G: two Hinode G-band frames; B: SDO/HMI intensity; A: 1","sources":metadata,
         "warning":"Illustrative intensity detail; crossfade is not a measured continuous time series or other-star observation."},indent=2),encoding="utf-8")
 
+def microtexture(size=4096, seed=2619):
+    """Native-resolution periodic synthetic turbulence, not resampled science data.
+
+    Independent seeded lattices are interpolated on the final texel grid.
+    The highest lattice is half the output size, retaining a genuine finest
+    scale. Periodic indexing makes repeat filtering continuous at tile edges.
+    """
+    if size < 256 or size > 4096 or size & (size-1):
+        raise ValueError("microtexture size must be a power of two, 256..4096")
+    rng = np.random.default_rng(seed)
+    field = np.zeros((size,size), dtype=np.float32)
+    coords = np.arange(size,dtype=np.float32)/size
+    for level in range(4, int(np.log2(size))):
+        n = 2**level
+        grid = rng.random((n,n),dtype=np.float32)-.5
+        a = coords*n
+        i = a.astype(np.int32)
+        j = (i+1)%n
+        t = a-i
+        t = (t*t*(3-2*t)).astype(np.float32)
+        # Keep working arrays bounded by processing 64 output rows at a time.
+        amplitude = np.float32(.80**(level-4))
+        for first in range(0,size,64):
+            last = min(size,first+64)
+            a0 = grid[i[first:last,None],i[None,:]]
+            a1 = grid[i[first:last,None],j[None,:]]
+            b0 = grid[j[first:last,None],i[None,:]]
+            b1 = grid[j[first:last,None],j[None,:]]
+            top = a0+(a1-a0)*t[None,:]
+            bottom = b0+(b1-b0)*t[None,:]
+            field[first:last] += amplitude*(top+(bottom-top)*t[first:last,None])
+    # Moderate contrast with deterministic nonlinear compression, no blur/upscale.
+    return np.rint(255*np.clip(.5+.43*np.tanh(field*2.2),0,1)).astype(np.uint8)
+
+def bake_microtexture(args):
+    a = microtexture(args.size,args.seed)
+    args.out.parent.mkdir(parents=True,exist_ok=True)
+    with args.out.open("wb") as stream:
+        stream.write(struct.pack("<4sII",b"UAG1",args.size,args.size))
+        stream.write(a.tobytes())
+    args.out.with_suffix(".json").write_text(json.dumps({
+        "synthetic":True,"size":[args.size,args.size],"seed":args.seed,
+        "max_lattice":args.size//2,"format":"UAG1 linear grayscale",
+        "method":"independent periodic multiscale lattice turbulence; no observational resolution claim"
+    },indent=2),encoding="utf-8")
+    print(f"Native synthetic microtexture: {args.size}x{args.size}, {a.nbytes} bytes")
+
 def exr_import(args):
     with OpenEXR.File(str(args.exr)) as file:
         channels=file.channels()
@@ -143,6 +190,7 @@ def main():
     p=sub.add_parser("exr");p.add_argument("exr",type=Path);p.add_argument("--out",type=Path,required=True);p.set_defaults(run=exr_import)
     p=sub.add_parser("ocio");p.add_argument("config",type=Path);p.add_argument("--input-space",required=True);p.add_argument("--display");p.add_argument("--view");p.add_argument("--out",type=Path,required=True);p.set_defaults(run=lut)
     p=sub.add_parser('demo-observations');p.add_argument('--out',type=Path,required=True);p.set_defaults(run=demo_observations)
+    p=sub.add_parser("microtexture");p.add_argument("--out",type=Path,required=True);p.add_argument("--size",type=int,default=4096);p.add_argument("--seed",type=int,default=2619);p.set_defaults(run=bake_microtexture)
     args=parser.parse_args();args.run(args)
 if __name__=="__main__":
     main()
