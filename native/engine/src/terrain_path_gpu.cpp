@@ -1,4 +1,5 @@
 #include "atlas/terrain_path_gpu.hpp"
+#include "atlas/materials.hpp"
 #include "rlgl.h"
 #include <algorithm>
 #include <limits>
@@ -10,7 +11,8 @@ uniform sampler2D texture0,triangleData,nodeData,surfaceMap;
 uniform vec3 cameraPos,forwardDir,rightDir,upDir,anchorRadius,sun,skyTint;
 uniform vec3 extraDir[4],extraRgb[4];
 uniform vec2 viewport;
-uniform float invRadius,solarFlux,sunAngle,skyStrength,mapOn;
+uniform float invRadius,solarFlux,sunAngle,skyStrength,mapOn,planetProfile;
+uniform vec3 materialOrigin;
 uniform int sampleCount,maxBounces,reflectedOn;
 out vec4 finalColor;
 const float PI=3.141592653589793;
@@ -61,18 +63,62 @@ vec3 sunSample(){float m=rnd()*sunAngle*sunAngle*.5;return around(sun,sqrt(max(0
 vec3 radial(vec3 p){return normalize(anchorRadius+p*invRadius);}
 vec3 sky(vec3 d,vec3 p){
  float day=max(0.,dot(radial(p),sun)),h=max(0.,dot(d,radial(p)));
- return skyTint*skyStrength*solarFlux*(.15+.85*day)*(.5+.5*sqrt(h));
+ return skyTint*skyStrength*solarFlux*smoothstep(-.025,.12,dot(radial(p),sun))*(.5+.5*sqrt(h));
+}
+float ggxD(float nh,float rough){
+ float a=rough*rough,a2=a*a,k=nh*nh*(a2-1.)+1.;
+ return a2/max(1e-8,PI*k*k);
+}
+float ggxG1(float nv,float rough){
+ float a=rough*rough;return 2.*nv/max(1e-6,nv+sqrt(a*a+(1.-a*a)*nv*nv));
+}
+float fresnel(float vh,float f0){return f0+(1.-f0)*pow(1.-clamp(vh,0.,1.),5.);}
+vec3 groundBRDF(vec3 n,vec3 v,vec3 l,vec3 base,float rough,float f0){
+ float nv=max(0.,dot(n,v)),nl=max(0.,dot(n,l));if(nv<=0.||nl<=0.)return vec3(0.);
+ vec3 h=normalize(v+l);float nh=max(0.,dot(n,h)),vh=max(0.,dot(v,h));
+ float F=fresnel(vh,f0);
+ float spec=F*ggxD(nh,rough)*ggxG1(nv,rough)*ggxG1(nl,rough)/max(1e-6,4.*nv*nl);
+ return base*(1.-F)/PI+vec3(spec);
+}
+vec3 sampleGGX(vec3 n,vec3 v,float rough){
+ float r=min(.999999,rnd()),a=rough*rough;
+ float c=sqrt((1.-r)/(1.+(a*a-1.)*r));
+ vec3 h=around(n,sqrt(max(0.,1.-c*c)),c,2.*PI*rnd());
+ return reflect(-v,h);
+}
+float mixturePDF(vec3 n,vec3 v,vec3 l,float rough,float specChance){
+ float nl=max(0.,dot(n,l));if(nl<=0.)return 0.;
+ vec3 h=normalize(v+l);
+ float specPDF=ggxD(max(0.,dot(n,h)),rough)*max(0.,dot(n,h))/max(1e-6,4.*abs(dot(v,h)));
+ return mix(nl/PI,specPDF,specChance);
+}
+// Stable procedural roughness and normal microstructure in metre units.
+// The CPU origin is reduced modulo 64m before conversion to float.
+void groundResponse(vec3 p,vec3 radialNormal,vec3 viewDir,float footprint,bool water,inout vec3 n,inout vec3 base,out float rough,out float f0){
+ rough=water?.13:planetProfile==4.?.91:planetProfile==11.||planetProfile==14.?.32:.84;
+ f0=water?.0204:planetProfile==11.||planetProfile==14.?.018:.04;
+ if(water)base=vec3(.003,.018,.028);
+ vec3 q=materialOrigin+p;
+ vec3 a=vec3(.25,.5,.75)*(2.*PI),b=vec3(-.5,.75,.25)*(2.*PI);
+ float weight=1.-smoothstep(.15,.60,footprint);
+ float v=sin(dot(q,a)),w=sin(dot(q,b));
+ rough=clamp(rough+.08*v*w*weight,.12,.99);
+ if(!water)base*=1.+.13*v*w*weight;
+ vec3 gradient=(a*cos(dot(q,a))*w+b*cos(dot(q,b))*v)*.022*weight;
+ if(water)gradient*=.55;
+ gradient-=n*dot(n,gradient);
+ vec3 perturbed=normalize(n-gradient);
+ if(dot(perturbed,viewDir)>0.&&dot(perturbed,radialNormal)>0.)n=perturbed;
 }
 vec3 transport(vec3 d,out float coverage){
- vec3 o=cameraPos,L=vec3(0.),beta=vec3(1.);coverage=0.;bool mirror=false;
+ vec3 o=cameraPos,L=vec3(0.),beta=vec3(1.);coverage=0.;
  for(int bounce=0;bounce<6;bounce++){
   if(bounce>=maxBounces)break;
   Hit h=trace(o,d,1e30);
   if(h.id<0){
    if(bounce>0){
+    // Solar direct lighting is sampled explicitly at every surface hit.
     L+=beta*sky(d,o);
-    vec3 k=cross(d,sun);if(mirror&&dot(d,sun)>0.&&dot(k,k)<sunAngle*sunAngle)
-     L+=beta*solarFlux/max(PI*sunAngle*sunAngle,1e-9);
    }
    break;
   }
@@ -86,19 +132,25 @@ vec3 transport(vec3 d,out float coverage){
   vec3 base=vec3(a.w,b.w,c.w);
   if(mapOn>.5){vec3 r=radial(p);vec2 uv=vec2(fract(.5-atan(r.z,r.x)/(2.*PI)),.5-asin(clamp(r.y,-1.,1.))/PI);base=texture(surfaceMap,uv).rgb;}
   base=pow(clamp(base,0.,.98),vec3(2.2));
-  float F=na.w>.5?.0204:.04;F+=(1.-F)*pow(1.-max(0.,dot(n,-d)),5.);
+  vec3 v=-d;float rough,f0;
+  float footprint=bounce==0?h.t*1.154700538/max(1.,viewport.y*max(.1,dot(n,v))):1.;
+  groundResponse(p,g,v,footprint,na.w>.5,n,base,rough,f0);
   o=p+g*max(.0001,length(p)*2e-7);
   vec3 light=sunSample();float nl=max(0.,dot(n,light));
   if(nl>0.&&dot(g,light)>0.&&trace(o,light,1e30).id<0)
-   L+=beta*base*(1.-F)*(solarFlux*nl/PI);
+   L+=beta*groundBRDF(n,v,light,base,rough,f0)*(solarFlux*nl);
   for(int k=0;k<4;k++){
    float nd=max(0.,dot(n,extraDir[k]));if(nd>0.&&dot(g,extraDir[k])>0.&&dot(extraRgb[k],extraRgb[k])>0.&&trace(o,extraDir[k],1e30).id<0)
-    L+=beta*base*(1.-F)*extraRgb[k]*(nd/PI);
+    L+=beta*groundBRDF(n,v,extraDir[k],base,rough,f0)*extraRgb[k]*nd;
   }
   if(reflectedOn==0||bounce+1>=maxBounces)break;
-  if(rnd()<F){d=reflect(d,n);mirror=true;}
-  else{d=sampleCosine(n);beta*=base;mirror=false;}
-  if(dot(g,d)<=0.)break;
+  float specChance=clamp(fresnel(max(0.,dot(n,v)),f0),.08,.85);
+  d=rnd()<specChance?sampleGGX(n,v,rough):sampleCosine(n);
+  float outCos=max(0.,dot(n,d));
+  if(dot(g,d)<=0.||outCos<=0.)break;
+  float pdf=mixturePDF(n,v,d,rough,specChance);
+  if(pdf<=1e-8)break;
+  beta*=groundBRDF(n,v,d,base,rough,f0)*outCos/pdf;
   if(bounce>=2){float survive=clamp(max(beta.r,max(beta.g,beta.b)),.05,.95);if(rnd()>survive)break;beta/=survive;}
  }
  return max(L,vec3(0.));
@@ -203,6 +255,7 @@ bool TerrainPathGpu::draw(const SurfaceCamera& cam,const PlanetEffects& e,Textur
   float viewport[]={float(w),float(h)},dirs[12]{},rgb[12]{};
   for(int i=0;i<4;++i){auto d=e.lighting.extra[i].direction,c=e.lighting.extra[i].rgb;dirs[3*i]=float(d.x);dirs[3*i+1]=float(d.y);dirs[3*i+2]=float(d.z);rgb[3*i]=float(c.x);rgb[3*i+1]=float(c.y);rgb[3*i+2]=float(c.z);}
   auto f=cam.forward(),up=cam.viewUp();vec(trace_,"cameraPos",cam.position-anchor_);vec(trace_,"anchorRadius",anchor_/cam.radiusM);scalar(trace_,"invRadius",1/cam.radiusM);
+  vec(trace_,"materialOrigin",{materialPhase(anchor_.x),materialPhase(anchor_.y),materialPhase(anchor_.z)});scalar(trace_,"planetProfile",e.profile);
   vec(trace_,"forwardDir",f);vec(trace_,"rightDir",f.cross(up).unit());vec(trace_,"upDir",up);vec(trace_,"sun",sun);
   scalar(trace_,"solarFlux",e.lighting.solar*e.lighting.visible);scalar(trace_,"sunAngle",std::clamp(.00465047*std::sqrt(e.lighting.solar),.00001,.03));
   auto air=atmospherePreset(e.profile);vec(trace_,"skyTint",e.profile==4?Vec{1,.44,.22}:e.profile==2?Vec{1,.79,.43}:Vec{.25,.48,1});scalar(trace_,"skyStrength",e.atmosphere&&air.height>0?.06:0.);

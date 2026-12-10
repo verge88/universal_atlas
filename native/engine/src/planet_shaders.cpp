@@ -242,8 +242,8 @@ vec2 materialUV(int id,vec2 p){
  return (slot+1.+fract(p)*128.)/vec2(390.,260.);
 }
 struct SurfaceMaterial {float multiplier,rough,ao,f0;vec3 gradient;};
-SurfaceMaterial sampleMaterial(int id,vec3 p,vec3 weights,float footprint){
- float period=id==2?2.:id==0||id==3?8.:4.;
+SurfaceMaterial sampleMaterialBand(int id,vec3 p,vec3 weights,float footprint,float scale){
+ float period=(id==2?2.:id==0||id==3?8.:4.)*scale;
  float nominalRough=id==0?.79:id==1?.91:id==2?.93:id==3?.32:id==4?.84:.88;
  float f0=id==3?.018:id==2?.035:id==5?.045:.04;
  float fade=1.-smoothstep(period/128.*.7,period/128.*3.,footprint);
@@ -257,6 +257,24 @@ SurfaceMaterial sampleMaterial(int id,vec3 p,vec3 weights,float footprint){
  m.rough=mix(nominalRough,dot(vec3(ra.b,rb.b,rc.b),weights),fade);
  m.ao=mix(1.,dot(vec3(ra.a,rb.a,rc.a),weights),fade);
  m.gradient=(vec3(0.,ga.x,ga.y)*weights.x+vec3(gb.x,0.,gb.y)*weights.y+vec3(gc.x,gc.y,0.)*weights.z)*fade;
+ return m;
+}
+SurfaceMaterial sampleMaterial(int id,vec3 p,vec3 weights,float footprint){
+ SurfaceMaterial m=sampleMaterialBand(id,p,weights,footprint,1.);
+ // Preserve the periodic 64-metre patch origin. Finer bands use offset,
+ // axis-permuted coordinates; each fades independently at its pixel footprint.
+ float period=id==2?2.:id==0||id==3?8.:4.;
+ if(footprint<period/128.*.75){
+  SurfaceMaterial fine=sampleMaterialBand(id,p.zxy+vec3(.371,1.119,.533),weights.zxy,footprint,.25);
+  m.multiplier*=mix(1.,fine.multiplier,.48);
+  m.rough=clamp(m.rough+(fine.rough-(id==3?.32:id==2?.93:id==0?.79:id==1?.91:id==4?.84:.88))*.40,.12,.99);
+  m.ao*=mix(1.,fine.ao,.40);m.gradient+=fine.gradient.yzx*.48;
+ }
+ if(footprint<period/512.*.75){
+  SurfaceMaterial grain=sampleMaterialBand(id,p.yzx+vec3(.113,.217,.719),weights.yzx,footprint,.0625);
+  m.multiplier*=mix(1.,grain.multiplier,.24);
+  m.gradient+=grain.gradient.zxy*.26;m.ao*=mix(1.,grain.ao,.20);
+ }
  return m;
 }
 SurfaceMaterial blendMaterial(SurfaceMaterial a,SurfaceMaterial b,float t){
@@ -325,14 +343,24 @@ void main(){
   }
  }
  float nl=max(0.,dot(n,sun)),nv=max(0.,dot(n,v));
- vec3 illumination=vec3(4.5,4.25,3.8)*cloudShadow(worldPos);
- vec3 color=brdf(n,v,sun,base,rough,f0)*illumination*solarFlux;
+ float day=smoothstep(-.025,.08,dot(radial,sun));
+ // No invented sky irradiance on airless bodies or with atmosphere disabled.
+ // Optical-depth dependent diffuse sky proxy and direct solar extinction.
+ float mu=dot(radial,sun),alt=max(0.,h);
+ float pathR=2./max(.001,max(mu,0.)+sqrt(max(mu,0.)*max(mu,0.)+2.*scaleR));
+ float pathM=2./max(.001,max(mu,0.)+sqrt(max(mu,0.)*max(mu,0.)+2.*scaleM));
+ vec3 tauR=betaR*scaleR*exp(-alt/max(scaleR,1e-6));
+ float tauM=betaM*scaleM*exp(-alt/max(scaleM,1e-6));
+ vec3 directTrans=exp(-tauR*pathR-vec3(tauM*pathM));
+ vec3 skyIrradiance=(1.-exp(-tauR-vec3(tauM)))*day*.65;
+ vec3 illumination=vec3(4.5)*cloudShadow(worldPos)*directTrans;
+ // A micro-normal cannot illuminate the deep night of the reference body.
+ float directHorizon=smoothstep(-.006,.006,mu);
+ vec3 color=brdf(n,v,sun,base,rough,f0)*illumination*solarFlux*directHorizon;
  for(int i=0;i<4;i++)if(dot(extraRgb[i],extraRgb[i])>0.)color+=brdf(n,v,extraDir[i],base,rough,f0)*extraRgb[i]*4.5;
- // Approximate sky irradiance, not path-traced global illumination.
- float day=smoothstep(-.13,.18,dot(radial,sun));
- color+=base*(day*.22)*vec3(.72,.86,1.)*solarFlux*ao;
+ color+=base*skyIrradiance*solarFlux*ao;
  if(water){
-  vec3 F=fresnelSchlick(nv,f0);color+=F*vec3(.11,.20,.33)*day*solarFlux;
+  vec3 F=fresnelSchlick(nv,f0);color+=F*skyIrradiance*solarFlux;
  }
  vec3 tr;vec3 air=scatter(d,distanceToSurface,tr);
  vec4 cl=clouds(d,distanceToSurface);

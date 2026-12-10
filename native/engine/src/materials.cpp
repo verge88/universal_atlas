@@ -16,17 +16,33 @@ double value(double u,double v,int n,int seed){
  auto at=[&](int a,int b){return double(hash(wrap(a,n),wrap(b,n),seed))/4294967295.;};
  return mix(mix(at(i,j),at(i+1,j),smooth(x-i)),mix(at(i,j+1),at(i+1,j+1),smooth(x-i)),smooth(y-j));
 }
+// Periodic, jittered grains: raised rounded cores and narrow boundaries.
+// Cell identities wrap, while the distance is evaluated in the local tile.
+double grains(double u,double v,int n,int seed){
+ double x=u*n,y=v*n;int i=int(std::floor(x)),j=int(std::floor(y));
+ double first=10.,second=10.;
+ for(int b=-1;b<=1;++b)for(int a=-1;a<=1;++a){
+  int ix=i+a,iy=j+b;
+  double px=ix+.20+.60*double(hash(wrap(ix,n),wrap(iy,n),seed))/4294967295.;
+  double py=iy+.20+.60*double(hash(wrap(ix,n),wrap(iy,n),seed+19))/4294967295.;
+  double q=(x-px)*(x-px)+(y-py)*(y-py);
+  if(q<first){second=first;first=q;}else second=std::min(second,q);
+ }
+ double core=std::exp(-first*4.5);
+ double ridge=smooth(std::clamp((std::sqrt(second)-std::sqrt(first))/.24,0.,1.));
+ return core*(.35+.65*ridge);
+}
 double height(int k,double u,double v){
  u-=std::floor(u);v-=std::floor(v);int seed=41+k*37;
  double a=value(u,v,8,seed),b=value(u,v,16,seed+7),c=value(u,v,32,seed+11),d=value(u,v,64,seed+13);
  double f=.48*a+.27*b+.16*c+.09*d;
  switch(k){
- case 0:return std::clamp(.65*(1-std::abs(2*a-1))+.35*f,0.,1.); // fractured rock
- case 1:return .46+.23*std::sin(2*pi*(8*v+2*u+.4*a))+.18*(b-.5)+.10*(d-.5); // ripples
- case 2:return .56+.20*(a-.5)+.14*(c-.5)+.10*(d-.5); // powder
+ case 0:return std::clamp(.36*(1-std::abs(2*a-1))+.30*f+.34*grains(u,v,8,seed+21),0.,1.); // fractured stones
+ case 1:return .46+.23*std::sin(2*pi*(8*v+2*u+.4*a+.12*b))+.14*(b-.5)+.10*(d-.5); // irregular dune ripples
+ case 2:return .52+.20*(a-.5)+.14*(c-.5)+.12*grains(u,v,32,seed+21); // fine powder
  case 3:return .7-.36*std::exp(-std::pow((a-.5)*12,2))+.12*(c-.5); // ice fissures
- case 4:return f; // aggregated soil
- default:return std::clamp(.65*f+.35*std::max(0.,2*b-1),0.,1.); // regolith
+ case 4:return .62*f+.38*grains(u,v,16,seed+21); // aggregated soil
+ default:return std::clamp(.52*f+.48*grains(u,v,16,seed+21),0.,1.); // pebbly regolith
  }
 }
 unsigned char byte(double x){return static_cast<unsigned char>(std::lround(255*std::clamp(x,0.,1.)));}
