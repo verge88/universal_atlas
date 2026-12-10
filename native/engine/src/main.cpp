@@ -243,9 +243,9 @@ int main(int argc,char** argv){
     if(safe)ok=ok&&geometryBuilds==1&&probe.fallbackGeometryBuilds()==geometryBuilds;
     TraceLog(LOG_INFO,"Photosphere geometry builds: %zu",probe.fallbackGeometryBuilds());
     TraceLog(LOG_INFO,"Stellar animation: safe=%d frozen=%d changed=%zu mode=%zu lit=%zu",int(safe),int(first==repeat),changed,modeChanged,lit);
-    auto coronaFrame=[&](bool enabled){
+    auto coronaFrame=[&](bool enabled,double phase=0.){
      BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);
-     probe.surfaceEffects(0,true,enabled,1);probe.draw(fixture,{0},camera,720,480,false,false,true,0);
+     probe.surfaceEffects(phase,true,enabled,1);probe.draw(fixture,{0},camera,720,480,false,false,true,0);
      EndTextureMode();EndDrawing();
      Image im=LoadImageFromTexture(target.texture);if(!im.data)throw std::runtime_error("Corona readback unavailable");
      std::vector<Color> result;result.reserve(720*480);
@@ -261,6 +261,16 @@ int main(int argc,char** argv){
     }
     TraceLog(LOG_INFO,"Corona toggle: safe=%d limb changed=%zu disk changed=%zu",int(safe),limbChanged,diskChanged);
     ok=ok&&limbChanged>15&&diskChanged==0;
+    auto coronaLater=coronaFrame(true,2.4),coronaFrozen=coronaFrame(true);
+    std::size_t flowChanged=0,frozenChanged=0;
+    for(int y=0;y<480;++y)for(int x=0;x<720;++x){
+     if(std::hypot(x-360.,y-240.)<150.)continue;
+     auto a=on[y*720+x],c=coronaLater[y*720+x],d=coronaFrozen[y*720+x];
+     if(std::abs(int(a.r)-int(c.r))+std::abs(int(a.g)-int(c.g))+std::abs(int(a.b)-int(c.b))>2)++flowChanged;
+     if(a.r!=d.r||a.g!=d.g||a.b!=d.b)++frozenChanged;
+    }
+    TraceLog(LOG_INFO,"Corona motion: safe=%d changed=%zu frozen differences=%zu",int(safe),flowChanged,frozenChanged);
+    ok=ok&&flowChanged>15&&frozenChanged==0;
     if(!safe){
      camera.position=star.position+Vec{0,0,1.4*radius};
      camera.lookAt(camera.position+Vec{0,0,radius});

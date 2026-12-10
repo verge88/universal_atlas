@@ -244,13 +244,25 @@ vec3 rotateStellar(vec3 n,float t){
  float angle=t*.035*profile.x*(1.-.24*n.y*n.y)+stellarSeed*.013,c=cos(angle),s=sin(angle);
  return vec3(c*n.x+s*n.z,n.y,-s*n.x+c*n.z);
 }
+vec3 convectionMap(vec3 n,float time,float scale,float phase){
+ float k=max(.75,scale);
+ float a=sin(time*.61+phase),b=sin(time*.43+phase*1.7),c=sin(time*.79-phase);
+ vec3 v=vec3(sin(n.y*17.*k+phase)*a+.45*sin(n.z*31.*k+phase)*b,
+             sin(n.z*19.*k+phase)*b+.45*sin(n.x*29.*k-phase)*c,
+             sin(n.x*23.*k-phase)*c+.45*sin(n.y*37.*k+phase)*a);
+ return normalize(n+(v-n*dot(n,v))*(.012/k));
+}
+float regionCycle(float phase){return .55+.45*smoothstep(0.,1.,.5+.5*sin(phase));}
 vec2 cellularGranules(vec3 p,float time){
  vec3 cell=floor(p),f=fract(p);float a=10.,b=10.;
  for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
   vec3 g=vec3(x,y,z),k=cell+g;
   vec3 rnd=vec3(hash(k+vec3(19,3,7)),hash(k+vec3(5,31,11)),hash(k+vec3(13,17,29)));
-  vec3 point=g+.5+.28*sin(6.2831853*rnd+time*(.8+.4*rnd));
-  vec3 q=point-f;float d=dot(q,q);
+  vec3 phase=6.2831853*rnd;
+  // Bounded center motion plus breathing cells (weighted nearest sites).
+  vec3 point=g+.5+.23*sin(phase+time*(.8+.4*rnd));
+  float breathe=.055*sin(time*.91+phase.x)+.025*sin(time*1.47+phase.z);
+  vec3 q=point-f;float d=max(0.,dot(q,q)-breathe);
   if(d<a){b=a;a=d;}else if(d<b)b=d;
  }
  return vec2(sqrt(a),max(0.,sqrt(b)-sqrt(a)));
@@ -298,24 +310,28 @@ float surfacePattern(vec3 n,float mu,vec3 dx,vec3 dy){
  float resolvedPixels=localRadius/max(profile.y,.3);
  float blend=smoothstep(65.,180.,resolvedPixels);
  float micro=smoothstep(210.,520.,resolvedPixels);
- vec3 drift=vec3(uaStellarValueNoise(p*3.+t*.08),uaStellarValueNoise(p*3.+vec3(4,8,2)-t*.07),uaStellarValueNoise(p*3.+vec3(1,7,5)+t*.06))-.5;
- vec3 q=p+drift*.045;
- vec2 coarse=cellularGranules(q*(18.*profile.y),t*.40);
+ float phase=stellarSeed*.013;
+ vec3 flowed=convectionMap(rotated,t,profile.y,phase);
+ vec3 fx=convectionMap(normalize(rotated+rx),t,profile.y,phase)-flowed;
+ vec3 fy=convectionMap(normalize(rotated+ry),t,profile.y,phase)-flowed;
+ vec3 q=flowed+stellarOffset();
+ vec2 coarse=cellularGranules(q*(18.*profile.y),t*.63);
  vec2 fine=coarse;
- if(blend>0.)fine=cellularGranules(q*(52.*profile.y),t*.58);
+ if(blend>0.)fine=cellularGranules((convectionMap(flowed,t*1.43,profile.y*2.7,phase+1.9)+stellarOffset())*(52.*profile.y),t*.91);
  float lane=mix(smoothstep(.015,.22,coarse.y),smoothstep(.018,.19,fine.y),blend*.65);
  float core=mix(1.-smoothstep(.22,.80,coarse.x),1.-smoothstep(.18,.75,fine.x),blend);
- float activeRegion=uaStellarValueNoise(p*5.+vec3(t*.014,0,0));
+ float activeRegion=uaStellarValueNoise(p*5.);
+ float life=regionCycle(t*.21+activeRegion*12.+phase);
  float penumbra=smoothstep(.69,.80,activeRegion);
  float umbra=smoothstep(.80,.91,activeRegion);
- float spots=(.38*penumbra+.62*umbra)*(.58+.42*uaStellarValueNoise(p*21.));
- float faculae=smoothstep(.57,.74,activeRegion)*(1.-smoothstep(.76,.88,activeRegion))*(.5+.5*uaStellarValueNoise(p*32.));
- float pulse=.035*sin(t*1.6+6.2831853*uaStellarValueNoise(p*16.));
+ float spots=(.38*penumbra+.62*umbra)*life*(.58+.42*uaStellarValueNoise(q*21.));
+ float faculae=smoothstep(.57,.74,activeRegion)*(1.-smoothstep(.76,.88,activeRegion))*(.5+.5*uaStellarValueNoise(q*32.))*life;
+ float pulse=.085*sin(t*1.4+6.2831853*uaStellarValueNoise(q*16.)+phase)*(.35+.65*lane);
  // Fine turbulent structure is inexpensive compared with a third cellular search.
  float sub=0.;
  if(micro>0.){
-  float a=uaStellarValueNoise(q*(108.*profile.y)+vec3(t*.17,0.,t*.31));
-  float b=uaStellarValueNoise(q*(161.*profile.y)+vec3(7.,t*.26,3.));
+  float a=uaStellarValueNoise(q*(108.*profile.y)+vec3(.3*sin(t*.71+phase),0.,.3*cos(t*.83-phase)));
+  float b=uaStellarValueNoise(q*(161.*profile.y)+vec3(7.,.3*sin(t*1.11+phase),3.));
   sub=(.7*a+.3*b-.5)*.28*micro;
  }
  float facularLimb=.55+1.15*(1.-mu);
@@ -323,11 +339,11 @@ float surfacePattern(vec3 n,float mu,vec3 dx,vec3 dy){
  // Preserve small turbulent cells even on a large supergiant.
  float fineScale=max(.75,profile.y);
  float f0=84.*fineScale;
- float actualRadius=min(localRadius,textureRadius);
+ float actualRadius=min(min(localRadius,textureRadius),1./max(1e-7,max(length(fx),length(fy))));
  float w0=fineWeight(actualRadius,f0);
  float sharp=0.;
  if(w0>0.){
-  vec3 fineP=q*f0+vec3(t*.12,5.,t*.18);
+  vec3 fineP=q*f0+vec3(.3*sin(t*.8+phase),5.,.3*cos(t*.9-phase));
   // Cellular edge structure, gently distorted with simplex noise.
   vec2 tiny=cellularGranules(fineP,.30*t);
   float aa=clamp(f0/max(actualRadius,1.),.015,.25);
@@ -339,14 +355,14 @@ float surfacePattern(vec3 n,float mu,vec3 dx,vec3 dy){
  const float frequencies[7]=float[7](168.,336.,672.,1344.,2688.,5376.,8192.);
  const float amplitudes[7]=float[7](.18,.15,.13,.115,.10,.085,.07);
  int octaveCount=plasmaQuality==0?2:plasmaQuality==1?5:7;
- vec3 smallCoord=rotated+drift*.045;
+ vec3 smallCoord=flowed;
  for(int k=0;k<7;++k){
   if(k>=octaveCount)break;
   float freq=frequencies[k]*fineScale;
   float weight=fineWeight(actualRadius,freq);
   if(weight<=0.)break;
   vec3 offset=stellarOffset()+vec3(float(k)*17.31,7.3*float(k),11.7*float(k));
-  sharp+=amplitudes[k]*weight*snoise(smallCoord*freq+offset+vec3(t*.13,0.,t*.19));
+  sharp+=amplitudes[k]*weight*snoise(smallCoord*freq+offset+vec3(.27*sin(t*(.8+.17*float(k))+phase),0.,.27*cos(t*(.6+.11*float(k))-phase)));
  }
  // Optional genuine 4096-square synthetic microtexture, layered at separate
  // scales. Its sampling density is 10x the old 2048 tile at scale 4.
@@ -354,16 +370,16 @@ float surfacePattern(vec3 n,float mu,vec3 dx,vec3 dy){
  if(microOn==1&&plasmaQuality>0&&surfaceOptions.y>.5){
   float blendMicro=smoothstep(220.,800.,actualRadius);
   if(blendMicro>0.){
-   vec3 driftCoord=rotated+vec3(t*.0008,0.,t*.001);
-   float a=triplanarSample(microDetail,driftCoord,rx,ry,2.).r;
-   float b=triplanarSample(microDetail,driftCoord+vec3(.173,.291,.419),rx,ry,20.).r;
+   vec3 driftCoord=flowed;
+   float a=triplanarSample(microDetail,driftCoord,fx,fy,2.).r;
+   float b=triplanarSample(microDetail,driftCoord+vec3(.173,.291,.419),fx,fy,20.).r;
    sharp+=blendMicro*(.23*(a-.5)+.28*(b-.5));
   }
  }
  float heat=clamp(.73+.34*lane+.18*core+(-.36*spots+.12*faculae*facularLimb)*surfaceOptions.w*profile.z+pulse+sub+sharp,.17,1.55);
  // A small disc should not sparkle with unresolved high-frequency granulation.
  if(observedOn==1&&surfaceOptions.y>.5){
-  float observed=observedGranules(rotated+vec3(t*.003),rx,ry);
+  float observed=observedGranules(flowed,fx,fy);
   heat=mix(heat,heat*(.80+.40*observed),smoothstep(85.,230.,resolvedPixels)*.8);
  }
  return mix(.94,mix(.92+.08*lane,heat,surfaceOptions.y),smoothstep(24.,65.,resolvedPixels));
@@ -476,38 +492,80 @@ float volumeWind(vec3 ray,vec3 p,float b,float time,float stopAt){
  }
  // A few optically thin magnetic-loop illustrations in fixed star coordinates.
 // Evaluate the plane crossing of each arc; only off-limb emission is drawn.
+// Three-dimensional strand centerlines, anchored at the two photospheric feet.
+vec3 loopPoint(vec3 radial,vec3 tangent,vec3 side,float span,float height,float sway,float twist,float phase,float u,float strand){
+ float a=PI*u,s=sin(a),x=span*cos(a);
+ return radial*(sqrt(max(0.,1.-x*x))+height*s)+tangent*(x+span*sway*s*s)
+       +side*(span*s*(twist*sin(2.*a)+strand*.15*cos(2.*a+phase)));
+}
+float loopFlow(float u,float time,float phase){
+ float a=.5+.5*cos(2.*PI*(2.5*u-time*.72)+phase);
+ float b=.5+.5*cos(2.*PI*(2.*u+time*.49)-phase*.73);
+ return .32+.50*pow(a,5.)+.18*pow(b,3.);
+}
+// Distance to an actual 3D strand segment, not a ray/plane silhouette.
+// Max across adjacent pieces avoids bright knots at tessellation joins.
+float strandEmission(vec3 dir,vec3 closest,float b,vec3 radial,vec3 tangent,vec3 side,
+ float span,float height,float sway,float twist,float phase,float time,float strand,int segments){
+ float peak=0.;
+ vec3 prev=loopPoint(radial,tangent,side,span,height,sway,twist,phase,0.,strand);
+ for(int k=1;k<=20;k++){
+  if(k>segments)break;
+  vec3 next=loopPoint(radial,tangent,side,span,height,sway,twist,phase,float(k)/float(segments),strand);
+  vec3 v=next-prev,w=prev-closest;
+  vec3 vp=v-dir*dot(v,dir),wp=w-dir*dot(w,dir);
+  float q=clamp(-dot(wp,vp)/max(dot(vp,vp),1e-9),0.,1.);
+  vec3 pos=prev+v*q;
+  float along=dot(pos-closest,dir);
+  float u=(float(k-1)+q)/float(segments);
+  if(along+b>0.&&length(pos)>1.0001){
+   float dist=length(pos-(closest+dir*along));
+   float width=max(.0025,span*(.038+.026*sin(PI*u)));
+   // Wider, faint sheath around a luminous core. Footpoints fade into the disk.
+   float z=dist/width,wide=z*.35;
+   float envelope=smoothstep(0.,.08,u)*(1.-smoothstep(.92,1.,u));
+   float emission=(.76*exp(-z*z)+.24*exp(-wide*wide))*loopFlow(u,time,phase)*envelope;
+   peak=max(peak,emission);
+  }
+  prev=next;
+ }
+ return peak;
+}
 float prominence(vec3 ray,vec3 p,float b,float time){
  vec3 dir=stellarWorld(ray),closest=stellarWorld(p);
  float sum=0.;
+ int segments=plasmaQuality==0?8:plasmaQuality==1?12:20;
+ int strands=plasmaQuality==0?1:plasmaQuality==1?2:3;
  for(int j=0;j<6;j++){
   float id=float(j)+stellarSeed;
   float latitude=(hash(vec3(id,8,23))-.5)*1.5;
   float longitude=6.2831853*hash(vec3(id,12,4))+time*.035*profile.x*(1.-.24*sin(latitude)*sin(latitude))+stellarSeed*.013;
   vec3 radial=vec3(cos(latitude)*cos(longitude),sin(latitude),cos(latitude)*sin(longitude));
-  vec3 tangent=normalize(cross(vec3(0,1,0),radial));
-  vec3 plane=normalize(cross(radial,tangent));
-  float denom=dot(dir,plane);if(abs(denom)<.035)continue;
-  float delta=-dot(closest,plane)/denom;if(b+delta<=0.)continue;
-  vec3 hit=closest+dir*delta;
-  float x=dot(hit,tangent),y=dot(hit,radial);
+  vec3 tangent=normalize(cross(vec3(0,1,0),radial)),side=cross(radial,tangent);
   float span=.09+.10*hash(vec3(id,19,7));
-  float height=span*(.82+.18*sin(time*.45+id));
+  float shapePhase=2.*PI*hash(vec3(id,9,13));
+  float height=span*(.72+.35*smoothstep(0.,1.,.5+.5*sin(time*.55+shapePhase)));
+  float sway=.16*sin(time*.41+shapePhase),twist=.24*sin(time*.29+shapePhase*1.3);
   float phase=fract(time*.055+hash(vec3(id,21,5)));
   float flare=flareEnvelope(phase);
-  if(abs(x)>span*1.65||y>1.65)continue;
-  float foot=sqrt(max(0.,1.-x*x));if(y<foot)continue;
-  float arc=length(vec2(x/span,(y-foot)/height));
-  float distanceToArc=(arc-1.)/.095;
-  float sheath=(arc-1.)/.24;
-  float strand=uaStellarValueNoise(hit*32.+vec3(time*.21,id*.37,0.));
-  float tube=(.45*exp(-distanceToArc*distanceToArc)+.55*exp(-sheath*sheath))*(.45+.55*strand);
-  // A transient brightening followed by an expanding, fading magnetic arc.
   float ejectPhase=smoothstep(.04,.31,phase);
-  float ejectHeight=height+.36*ejectPhase;
-  float ejectArc=length(vec2(x/(span*(1.+.38*ejectPhase)),(y-foot)/ejectHeight));
-  float shellDistance=(ejectArc-1.)/.095;
-  float shell=exp(-shellDistance*shellDistance)*smoothstep(.035,.09,phase)*(1.-smoothstep(.13,.34,phase));
-  sum+=tube*(.65+.35*sin(time*1.4+x*25.+id)+2.2*flare)+.5*shell;
+  float ejectOpacity=smoothstep(.035,.09,phase)*(1.-smoothstep(.13,.34,phase));
+  // Conservative bounding sphere skips almost all off-limb pixels before
+  // the strand search, including when a loop is viewed edge-on.
+  vec3 anchor=radial*(1.+height*.45),v=anchor-closest;
+  float bound=span+height+.10+(ejectOpacity>0.?.42:0.);
+  if(length(v-dir*dot(v,dir))>bound)continue;
+  float emission=0.;
+  for(int k=0;k<3;k++){
+   if(k>=strands)break;
+   float strand=float(k)-.5*float(strands-1);
+   emission+=strandEmission(dir,closest,b,radial,tangent,side,span,height,sway,twist,shapePhase+strand*.5,time,strand,segments);
+  }
+  sum+=emission/float(strands)*(.65+.35*regionCycle(time*.63+shapePhase)+2.2*flare);
+  if(ejectOpacity>0.){
+   float e=strandEmission(dir,closest,b,radial,tangent,side,span*(1.+.38*ejectPhase),height+.36*ejectPhase,sway,twist,shapePhase,time,0.,segments);
+   sum+=.65*ejectOpacity*e;
+  }
  }
  return sum;
 }
@@ -836,26 +894,33 @@ void StarGpu::drawFallbackCorona(const Object& star,const Camera& cam,int w,int 
   double energy=.18*loop.pulse*surface_[3]*profile.magnetic*(1.+2.2*flare)*smoothUnit((pixels-40.)/45.);
   Color core{displayByte(tint.x*energy,gain,linear),displayByte(tint.y*energy*.68,gain,linear),displayByte(tint.z*energy*.46,gain,linear),255};
   Color glow{core.r,core.g,core.b,50};
-  auto arc=[&](const Prominence& shape,Color soft,Color bright){
-   auto prev=project(prominencePoint(shape,0.));
-   for(int j=1;j<=48;++j){
-    auto p=project(prominencePoint(shape,double(j)/48.));
-    if(prev&&p&&prominenceOffLimb(observer,prominencePoint(shape,(j-.5)/48.))){
-     DrawLineEx(*prev,*p,float(5.5*scale),Color{soft.r,soft.g,soft.b,static_cast<unsigned char>(soft.a/2)});
-     DrawLineEx(*prev,*p,float(3.0*scale),soft);
-     DrawLineEx(*prev,*p,float(std::max(1.,1.4*scale)),bright);
+  auto arc=[&](const Prominence& shape,Color soft,Color bright,double strand,double weight){
+   int segments=plasmaQuality_==0?32:plasmaQuality_==1?48:64;
+   auto prev=project(prominencePoint(shape,0.,strand));
+   for(int j=1;j<=segments;++j){
+    double u=double(j)/segments,mid=(j-.5)/segments;
+    auto p=project(prominencePoint(shape,u,strand));
+    if(prev&&p&&prominenceOffLimb(observer,prominencePoint(shape,mid,strand))){
+     double flow=prominenceFlow(mid,time,shape.phase+strand*.5)*weight;
+     Color sheath=soft,filament=bright;
+     sheath.a=static_cast<unsigned char>(soft.a*flow);
+     filament.a=static_cast<unsigned char>(bright.a*flow);
+     DrawLineEx(*prev,*p,float(5.5*scale),Color{sheath.r,sheath.g,sheath.b,static_cast<unsigned char>(sheath.a/2)});
+     DrawLineEx(*prev,*p,float(3.0*scale),sheath);
+     DrawLineEx(*prev,*p,float(std::max(1.,1.4*scale)),filament);
     }
     prev=p;
    }
   };
-  arc(loop,glow,core);
+  int strands=plasmaQuality_+1;
+  for(int k=0;k<strands;++k)arc(loop,glow,core,k-.5*(strands-1),1./strands);
   double opacity=stellarEjectionOpacity(phase);
   if(opacity>0.){
    auto ejected=stellarEjection(loop,phase);
    Color soft=glow,bright=core;
    soft.a=static_cast<unsigned char>(50.*opacity);
    bright.a=static_cast<unsigned char>(100.*opacity);
-   arc(ejected,soft,bright);
+   arc(ejected,soft,bright,0.,1.);
   }
  }
  // Sparse, low-cost tracers are an illustrative CPU alternative to ray integration.

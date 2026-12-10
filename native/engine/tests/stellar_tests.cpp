@@ -135,11 +135,25 @@ int main(){try{
  auto inside=compatibilitySphereHit({0,0,3},Vec{.15,0,1}.unit(),.02);
  check(inside&&inside->coverage==1&&inside->mu<1,"perspective limb");
  check(stellarSpotMask(.60)==0&&stellarSpotMask(.95)==1&&stellarSpotMask(.75)>0&&stellarSpotMask(.75)<stellarSpotMask(.85),"umbra/penumbra mask");
+ // Bounded convective maps, continuous time and traveling loop emission.
+ Vec n0=Vec{.2,.7,.5}.unit();
+ auto conv=stellarConvection(n0,1.2,1.,.7);
+ check(std::abs(conv.length()-1.)<1e-12&&(conv-n0).length()<.04,"bounded tangent convection");
+ check((conv-stellarConvection(n0,1.2,1.,.7)).length()==0.,"paused convection");
+ check((conv-stellarConvection(n0,1.201,1.,.7)).length()<.001,"smooth convection time");
+ check(std::abs(prominenceFlow(.35,2.,.7)-prominenceFlow(.35,2.001,.7))<.01,"continuous plasma flow");
+ bool flowChanged=false;for(int j=0;j<20;++j)flowChanged|=std::abs(prominenceFlow(j/20.,0.,.7)-prominenceFlow(j/20.,.4,.7))>.1;
+ check(flowChanged,"moving plasma packets");
  std::size_t visibleArcs=0;
  for(int k=0;k<8;++k){
   auto loop=stellarProminence(seed,k,0.),again=stellarProminence(seed,k,0.),later=stellarProminence(seed,k,4.);
   auto a=prominencePoint(loop,0.),b=prominencePoint(loop,1.),top=prominencePoint(loop,.5);
   check(std::abs(a.length()-1.)<1e-12&&std::abs(b.length()-1.)<1e-12,"magnetic footpoints");
+  for(double strand:{-1.,0.,1.}){
+   check((a-prominencePoint(loop,0.,strand)).length()<1e-12&&(b-prominencePoint(loop,1.,strand)).length()<1e-12,"braided strands anchored");
+   for(int j=0;j<=32;++j)check(prominencePoint(loop,j/32.,strand).length()>=1.-1e-12,"braid remains outside surface");
+  }
+  check((prominencePoint(loop,.5,-1.)-prominencePoint(loop,.5,1.)).length()>.00001,"distinct strand centers");
   check(top.length()>1.05&&top.length()<1.25,"bounded prominence height");
   check((top-prominencePoint(again,.5)).length()==0.,"frozen prominence");
   check((top-prominencePoint(later,.5)).length()>.001,"rotating prominence");

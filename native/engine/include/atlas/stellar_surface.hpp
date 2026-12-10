@@ -171,8 +171,30 @@ inline double stellarDisplayRadiance(double temperature){
  return std::clamp(1.7*std::pow(std::max(2500.,temperature)/5772.,.32),1.25,2.7);
 }
 
+// A bounded tangent displacement in the corotating frame. Neighboring
+// granules expand/contract and shear locally rather than a whole map sliding.
+inline Vec stellarConvection(Vec n,double time,double scale,double phase){
+ double k=std::max(.75,scale);
+ double a=std::sin(time*.61+phase),b=std::sin(time*.43+phase*1.7),c=std::sin(time*.79-phase);
+ Vec v{std::sin(n.y*17.*k+phase)*a+ .45*std::sin(n.z*31.*k+phase)*b,
+       std::sin(n.z*19.*k+phase)*b+ .45*std::sin(n.x*29.*k-phase)*c,
+       std::sin(n.x*23.*k-phase)*c+ .45*std::sin(n.y*37.*k+phase)*a};
+ return (n+(v-n*n.dot(v))*(.012/k)).unit();
+}
+// Slow coherent emergence and decay of magnetic contrast, not measured flux.
+inline double stellarRegionCycle(double phase){
+ return .55+.45*smoothUnit(.5+.5*std::sin(phase));
+}
+// Local packets travel in opposite directions from the two footpoints.
+// All phases are continuous, including at a packet's periodic wrap.
+inline double prominenceFlow(double u,double time,double phase){
+ u=std::clamp(u,0.,1.);
+ double a=.5+.5*std::cos(2*pi*(2.5*u-time*.72)+phase);
+ double b=.5+.5*std::cos(2*pi*(2.*u+time*.49)-phase*.73);
+ return .32+.50*std::pow(a,5.)+.18*std::pow(b,3.);
+}
 // Smooth, seeded magnetic-region geometry in stellar-radius units.
-struct Prominence {Vec radial,tangent;double span,height,pulse;};
+struct Prominence {Vec radial,tangent;double span,height,pulse;double sway{},twist{},phase{};};
 inline Prominence stellarProminence(std::uint32_t seed,int index,double time){
  auto random=[&](unsigned channel){
   std::uint32_t h=seed^(std::uint32_t(index+1)*0x9e3779b9u)^(channel*0x85ebca6bu);
@@ -185,7 +207,8 @@ inline Prominence stellarProminence(std::uint32_t seed,int index,double time){
  double span=.085+.12*random(3),phase=2*pi*random(4);
  return {radial,Vec{0,1,0}.cross(radial).unit(),span,
   span*(.72+.35*smoothUnit(.5+.5*std::sin(time*.55+phase))),
-  .6+.4*smoothUnit(.5+.5*std::sin(time*1.1+phase))};
+  .6+.4*smoothUnit(.5+.5*std::sin(time*.63+phase)),
+  .16*std::sin(time*.41+phase),.24*std::sin(time*.29+phase*1.3),phase};
 }
 // Detached emission is represented as an expanding illustrative magnetic arch.
 inline double stellarEjectionOpacity(double phase){
@@ -199,9 +222,17 @@ inline Prominence stellarEjection(Prominence loop,double phase){
  loop.height+=.36*expansion;
  return loop;
 }
-inline Vec prominencePoint(const Prominence& loop,double t){
- double x=loop.span*std::cos(pi*t);
- return loop.radial*(std::sqrt(std::max(0.,1.-x*x))+loop.height*std::sin(pi*t))+loop.tangent*x;
+inline Vec prominencePoint(const Prominence& loop,double t,double strand=0.){
+ t=std::clamp(t,0.,1.);
+ double a=pi*t,s=std::sin(a);
+ double x=loop.span*std::cos(a);
+ // Footpoints stay exactly on the sphere. The upper loop sways and twists;
+ // individual strands spread into a braided ribbon near the apex.
+ double bend=loop.span*loop.sway*s*s;
+ double side=loop.span*s*(loop.twist*std::sin(2*a)+strand*.15*std::cos(2*a+loop.phase));
+ Vec base=loop.radial*std::sqrt(std::max(0.,1.-x*x))+loop.tangent*x;
+ Vec offset=loop.radial*(loop.height*s)+loop.tangent*bend+loop.radial.cross(loop.tangent)*side;
+ return base+offset;
 }
 // Restrict these illustrative optically thin arcs to the limb, so no loop
 // is painted through an opaque stellar disk. Observer and point are star-relative.
@@ -220,22 +251,23 @@ struct PhotosphereSample {double lane,heat,spots,faculae;};
 inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,double time,double fine,double activity,double mu=1.,double micro=0.,double cellScale=1.,double resolvedPixels=0.){
  double angle=.035*time*(1.-.24*normal.y*normal.y),c=std::cos(angle),ss=std::sin(angle);
  Vec q{c*normal.x+ss*normal.z,normal.y,-ss*normal.x+c*normal.z};
- Vec drift{surfaceNoise(q*5.+Vec{time*.11,0.,0.},seed)-.5,
-  surfaceNoise(q*5.+Vec{0.,time*.09,0.},seed^0x9a51u)-.5,
-  surfaceNoise(q*5.+Vec{0.,0.,time*.13},seed^0xc721u)-.5};
- Vec warped=q+drift*.045;
- // Crossfade two smoothly evolving, spatially isotropic cellular layers.
- Vec a=warped*(18.*cellScale)+Vec{time*.17,time*.08,0.};
- Vec b=warped*(52.*cellScale)+Vec{0.,time*.15,time*.10};
+ double phase=2*pi*double(seed%4093u)/4093.;
+ Vec warped=stellarConvection(q,time,cellScale,phase);
+ // Two convective cell scales share a smooth local flow. An independent
+ // smaller warp causes cell boundaries to move at different rates.
+ Vec a=warped*(18.*cellScale);
+ Vec b=stellarConvection(warped,time*1.43,cellScale*2.7,phase+1.9)*(52.*cellScale);
  double coarse=smoothUnit(stellarCellEdge(a,seed)/.20);
  double small=fine>0.?smoothUnit(stellarCellEdge(b,seed^0x2479u)/.18):coarse;
  double lane=std::lerp(coarse,small,std::clamp(fine,0.,1.)*.65);
- double cell=surfaceNoise(warped*(21.*cellScale)+Vec{0.,time*.22,0.},seed);
- double region=surfaceNoise(q*6.+Vec{time*.018,0.,0.},seed^0x37a2u);
- double spots=stellarSpotMask(region)*(.58+.42*surfaceNoise(q*23.,seed^0x5219u));
- double facula=smoothUnit((region-.56)*8.)*(1.-smoothUnit((region-.76)*9.));
+ double cell=surfaceNoise(warped*(21.*cellScale),seed);
+ double region=surfaceNoise(q*6.,seed^0x37a2u);
+ double life=stellarRegionCycle(time*.21+region*12.+phase);
+ double spots=stellarSpotMask(region)*life*(.58+.42*surfaceNoise(warped*23.,seed^0x5219u));
+ double facula=smoothUnit((region-.56)*8.)*(1.-smoothUnit((region-.76)*9.))*life;
+ double convection=.085*std::sin(time*1.4+2*pi*cell+phase)*(.35+.65*lane);
  double sub=0.;
- if(micro>0.)sub=(surfaceNoise(warped*(95.*cellScale)+Vec{time*.17,0.,time*.31},seed^0x913du)-.5)*.24*std::clamp(micro,0.,1.);
+ if(micro>0.)sub=(surfaceNoise(stellarConvection(warped,time*1.8,cellScale*4.,phase+3.)*(95.*cellScale),seed^0x913du)-.5)*.24*std::clamp(micro,0.,1.);
  double act=std::clamp(activity,0.,2.);
  // In addition to large convective cells, resolved stars have independent
  // fine-scale structure; large giants must not lose all high frequencies.
@@ -249,10 +281,10 @@ inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,
    double weight=stellarFootprintWeight(resolvedPixels,frequency);
    if(weight<=0.)break;
    // Avoid multiplying a large seed offset by a high octave frequency.
-   sub+=(surfaceNoise(warped*frequency+Vec{time*.11,double(k)*7.3,time*.15},seed^std::uint32_t(0x3719u+97u*k))-.5)*weight*amplitudes[k];
+   sub+=(surfaceNoise(warped*frequency+Vec{.27*std::sin(time*(.8+.17*k)+phase),double(k)*7.3,.27*std::cos(time*(.6+.11*k)-phase)},seed^std::uint32_t(0x3719u+97u*k))-.5)*weight*amplitudes[k];
   }
  }
- double heat=std::clamp(.73+.34*lane+.18*cell-.36*spots*act+.12*facula*stellarFaculaBoost(mu)*act+sub,.17,1.55);
+ double heat=std::clamp(.73+.34*lane+.18*cell-.36*spots*act+.12*facula*stellarFaculaBoost(mu)*act+sub+convection,.17,1.55);
  return {lane,heat,spots,facula};
 }
 struct PhotosphereHit {Vec normal;double mu,coverage;};
