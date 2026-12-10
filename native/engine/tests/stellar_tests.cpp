@@ -32,6 +32,10 @@ int main(){try{
  check(cp.cellScale>solarProfile.cellScale&&cp.rotation>solarProfile.rotation&&cp.magnetic<solarProfile.magnetic,"compact hot star profile");
  check(stellarVisualProfile(unknown).rotation==1.,"unknown profile neutral");
  check(stellarFlareEnvelope(0.)==0.&&stellarFlareEnvelope(.045)>.99&&stellarFlareEnvelope(.5)==0.,"flare rise and decay");
+ check(stellarEjectionOpacity(.0)==0.&&stellarEjectionOpacity(.1)>.99&&stellarEjectionOpacity(.5)==0.,"ejection opacity envelope");
+ auto initialLoop=stellarProminence(123u,0,0.);
+ auto expanded=stellarEjection(initialLoop,.3);
+ check(expanded.height>initialLoop.height&&expanded.span>initialLoop.span&&expanded.height<.65,"bounded ejection expansion");
  check(std::abs(stellarFlareEnvelope(.1)-stellarFlareEnvelope(1.1))<1e-12,"repeatable flare phase");
  check(stellarInspectionExposure(10.,1080.,1.)==0.&&stellarInspectionExposure(400.,1080.,2.)<-.5,"inspection exposure");
  check(stellarInspectionExposure(400.,1080.,2.)>=-1.5,"bounded exposure");

@@ -82,6 +82,18 @@ inline Prominence stellarProminence(std::uint32_t seed,int index,double time){
   span*(.72+.35*smoothUnit(.5+.5*std::sin(time*.55+phase))),
   .6+.4*smoothUnit(.5+.5*std::sin(time*1.1+phase))};
 }
+// Detached emission is represented as an expanding illustrative magnetic arch.
+inline double stellarEjectionOpacity(double phase){
+ phase-=std::floor(phase);
+ return smoothUnit((phase-.035)/.055)*(1.-smoothUnit((phase-.13)/.21));
+}
+inline Prominence stellarEjection(Prominence loop,double phase){
+ phase-=std::floor(phase);
+ double expansion=smoothUnit((phase-.04)/.27);
+ loop.span*=1.+.38*expansion;
+ loop.height+=.36*expansion;
+ return loop;
+}
 inline Vec prominencePoint(const Prominence& loop,double t){
  double x=loop.span*std::cos(pi*t);
  return loop.radial*(std::sqrt(std::max(0.,1.-x*x))+loop.height*std::sin(pi*t))+loop.tangent*x;

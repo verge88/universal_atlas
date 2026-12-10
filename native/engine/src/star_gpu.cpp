@@ -203,7 +203,8 @@ float prominence(vec3 ray,vec3 p,float b,float time){
   float ejectPhase=smoothstep(.04,.31,phase);
   float ejectHeight=height+.36*ejectPhase;
   float ejectArc=length(vec2(x/(span*(1.+.38*ejectPhase)),(y-foot)/ejectHeight));
-  float shell=exp(-pow((ejectArc-1.)/.095,2.))*smoothstep(.035,.09,phase)*(1.-smoothstep(.13,.34,phase));
+  float shellDistance=(ejectArc-1.)/.095;
+  float shell=exp(-shellDistance*shellDistance)*smoothstep(.035,.09,phase)*(1.-smoothstep(.13,.34,phase));
   sum+=tube*(.65+.35*sin(time*1.4+x*25.+id)+2.2*flare)+.5*shell;
  }
  return sum;
@@ -456,18 +457,30 @@ void StarGpu::drawFallbackCorona(const Object& star,const Camera& cam,int w,int 
  };
  for(int i=0;i<8;++i){
   auto loop=stellarProminence(seed,i,time);
-  double flare=stellarFlareEnvelope(time*.055+double((seed+unsigned(i)*37u)%101u)/101.);
+  double phase=time*.055+double((seed+unsigned(i)*37u)%101u)/101.;
+  double flare=stellarFlareEnvelope(phase);
   double energy=.18*loop.pulse*surface_[3]*profile.magnetic*(1.+2.2*flare)*smoothUnit((pixels-40.)/45.);
   Color core{displayByte(tint.x*energy,gain,linear),displayByte(tint.y*energy*.68,gain,linear),displayByte(tint.z*energy*.46,gain,linear),255};
   Color glow{core.r,core.g,core.b,50};
-  auto prev=project(prominencePoint(loop,0.));
-  for(int j=1;j<=48;++j){
-   auto p=project(prominencePoint(loop,double(j)/48.));
-   if(prev&&p&&prominenceOffLimb(observer,prominencePoint(loop,(j-.5)/48.))){
-    DrawLineEx(*prev,*p,float(3.2*scale),glow);
-    DrawLineEx(*prev,*p,float(std::max(1.,scale)),core);
+  auto arc=[&](const Prominence& shape,Color soft,Color bright){
+   auto prev=project(prominencePoint(shape,0.));
+   for(int j=1;j<=48;++j){
+    auto p=project(prominencePoint(shape,double(j)/48.));
+    if(prev&&p&&prominenceOffLimb(observer,prominencePoint(shape,(j-.5)/48.))){
+     DrawLineEx(*prev,*p,float(3.2*scale),soft);
+     DrawLineEx(*prev,*p,float(std::max(1.,scale)),bright);
+    }
+    prev=p;
    }
-   prev=p;
+  };
+  arc(loop,glow,core);
+  double opacity=stellarEjectionOpacity(phase);
+  if(opacity>0.){
+   auto ejected=stellarEjection(loop,phase);
+   Color soft=glow,bright=core;
+   soft.a=static_cast<unsigned char>(50.*opacity);
+   bright.a=static_cast<unsigned char>(100.*opacity);
+   arc(ejected,soft,bright);
   }
  }
 }
