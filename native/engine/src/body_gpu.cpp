@@ -36,11 +36,32 @@ float noiseP(vec3 p){
  return mix(mix(mix(hashP(i),hashP(i+vec3(1,0,0)),f.x),mix(hashP(i+vec3(0,1,0)),hashP(i+vec3(1,1,0)),f.x),f.y),
  mix(mix(hashP(i+vec3(0,0,1)),hashP(i+vec3(1,0,1)),f.x),mix(hashP(i+vec3(0,1,1)),hashP(i+vec3(1,1,1)),f.x),f.y),f.z);
 }
+vec3 vortex(vec3 p,vec3 axis,float radius,float phase,float aspect){
+ axis=normalize(axis);
+ vec3 east=normalize(cross(vec3(0,1,0),axis)),north=cross(axis,east);
+ vec2 uv=vec2(dot(p,east)/aspect,dot(p,north));
+ float r=length(uv);
+ if(dot(p,axis)<=0.||r>=radius)return p;
+ float w=1.-smoothstep(.15*radius,radius,r);
+ float a=w*w*(.55+.28*sin(phase));
+ float c=cos(a),s=sin(a);
+ vec2 v=vec2(c*uv.x-s*uv.y,s*uv.x+c*uv.y)*vec2(aspect,1.);
+ return normalize(axis*sqrt(max(0.,1.-dot(v,v)))+east*v.x+north*v.y);
+}
 vec3 jetFlow(vec3 p){
  // Small latitude-dependent shear, bounded over long animation sessions.
  float lat=asin(clamp(p.y,-1.,1.));
  float a=.035*sin(lat*18.+weatherTime*.085)+.012*sin(lat*43.-weatherTime*.13);
- float c=cos(a),s=sin(a);return vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z);
+ float c=cos(a),s=sin(a);
+ p=vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z);
+ if(planetQuality>0&&bodyId>=5){
+  vec3 q=spinPoint(p);
+  q=vortex(q,vec3(.90,-.35,.2),.12,weatherTime*.08,1.7);
+  q=vortex(q,vec3(-.2,.48,.85),.09,-weatherTime*.11,1.3);
+  float ca=cos(spin*2.*PI),sa=sin(spin*2.*PI);
+  p=vec3(ca*q.x-sa*q.z,q.y,sa*q.x+ca*q.z);
+ }
+ return p;
 }
 vec3 mapPoint(vec3 p){
  if(ringOn>.5){
@@ -248,8 +269,18 @@ void main(){
   if(water>0.){
    vec3 viewDir=-localVector(ray),halfway=normalize(sun+viewDir+vec3(1e-6));
    float nv=max(0.,dot(p,viewDir)),nh=max(0.,dot(p,halfway));
-   float fresnel=.02+.98*pow(1.-nv,5.);
-   color+=vec3(.85,.94,1.)*solarFlux*shadow*day*water*(.10+fresnel)*pow(nh,85.)*2.;
+   float phase=weatherTime*.65;
+   vec3 tangent=normalize(cross(abs(p.y)>.95?vec3(1,0,0):vec3(0,1,0),p));
+   vec3 side=cross(p,tangent);
+   float wx=sin(dot(local,vec3(117.,41.,-93.))+phase)*detailWeight(resolution,120.);
+   float wy=sin(dot(local,vec3(-227.,193.,73.))-phase*1.3)*detailWeight(resolution,260.);
+   vec3 wn=normalize(p+.025*(wx*tangent+wy*side));
+   nh=max(0.,dot(wn,halfway));nv=max(0.,dot(wn,viewDir));
+   float fresnel=.0204+.9796*pow(1.-nv,5.);
+   float rough=.10+.10*(1.-detailWeight(resolution,120.));
+   float a2=rough*rough;float den=nh*nh*(a2-1.)+1.;
+   float distribution=a2/max(.001,PI*den*den);
+   color+=vec3(.85,.94,1.)*solarFlux*shadow*day*water*fresnel*min(distribution,8.)*.7;
   }
   if(nightOn>.5)color+=srgbLinear(textureGrad(nightMap,tex,du,dv).rgb)*(1.-smoothstep(-.15,.10,dot(p,sun)))*.018;
   if(emissive>.5)color=pow(base,vec3(2.2))*4.*(.65+.35*sqrt(max(0.,-dot(ray,n))));
