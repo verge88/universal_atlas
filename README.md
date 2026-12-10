@@ -74,7 +74,9 @@ Intel Arc stellar GLSL startup hotfix; use --safe-stars to force compatible star
 
 Native animated stellar photospheres, coronal loops and persistent F10 Stars controls; Shift+F for close stellar inspection.
 
-native v0.11.0 adds adaptive Solar System contrast: dimmer halo-free catalog background inside 250 AU, smooth fade to 500 AU, and higher-contrast orbit/body labels.
+native v0.11.1 adds adaptive Solar System contrast: dimmer halo-free catalog background inside 250 AU, smooth fade to 500 AU, and higher-contrast orbit/body labels.
 
 
-Native Terrain Engine 2.0 (v0.11.0): shared 33x33 grid, R32F height tile atlas, GPU displacement and incremental quadtree refinement. Automatic native builds and ZIP releases target Windows x64 only. See native/engine/README.md.
+Native Terrain Engine 2.0 (v0.11.1): shared 33x33 grid, R32F height tile atlas, GPU displacement and incremental quadtree refinement. Automatic native builds and ZIP releases target Windows x64 only. See native/engine/README.md.
+
+Virtual surface color tiles: disk-backed 128x128 pages, independent 8–32 MiB GPU atlas, asynchronous reads and parent/global fallback. See native documentation.

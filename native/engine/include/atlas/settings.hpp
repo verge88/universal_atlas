@@ -13,7 +13,8 @@ struct Preferences {
  int pathBounces=4;
  double pathScale=.5;
  double sensitivity=1,movement=1,timeRate=30,exposure=0;
- bool bloom=true,materialDetail=true,hdr=true,compatibility=true,gpuTerrain=true;
+ bool bloom=true,materialDetail=true,hdr=true,compatibility=true,gpuTerrain=true,virtualTextures=true;
+ int textureCacheMiB=16;
  bool atmosphere=true,clouds=true,ocean=true,dust=true,modelStars=true,lensing=true,disk=true,shift=true,diskMotion=true;
 };
 bool validPreferences(const Preferences& p);

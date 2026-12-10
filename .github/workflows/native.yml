@@ -6,6 +6,7 @@ on:
       - 'native/engine/**'
       - 'scripts/export_native.py'
       - 'scripts/fetch_planet_textures.py'
+      - 'scripts/build_surface_pages.py'
       - 'scripts/fetch_mola.py'
       - 'scripts/fetch_lola.py'
       - 'scripts/fetch_minor.py'
@@ -20,6 +21,7 @@ on:
       - 'native/engine/**'
       - 'scripts/export_native.py'
       - 'scripts/fetch_planet_textures.py'
+      - 'scripts/build_surface_pages.py'
       - 'scripts/fetch_mola.py'
       - 'scripts/fetch_lola.py'
       - 'scripts/fetch_minor.py'
@@ -124,9 +126,14 @@ jobs:
       - name: Fetch and validate planet maps
         timeout-minutes: 5
         run: |
-          python -m pip install Pillow
+          python -m pip install Pillow numpy
           python scripts/fetch_planet_textures.py --strict
           python scripts/fetch_satellite_maps.py
+      - name: Build bordered surface texture pages
+        timeout-minutes: 8
+        run: |
+          python native/engine/tests/test_surface_page_builder.py
+          python scripts/build_surface_pages.py --max-depth 4
       - uses: actions/cache@v4
         with:
           path: build/native-data/elevation
@@ -174,6 +181,7 @@ jobs:
         timeout-minutes: 10
         run: |
           $cases = @(
+            @{arg='--surface-pages-test';log='native-surface-pages.log';match='Virtual surface color cache pixels validated'},
             @{arg='--terrain-gpu-test';log='native-terrain-gpu.log';match='Terrain GPU displacement pixels and LOD validated'},
             @{arg='--star-animation-test';log='native-star-animation.log';match='Stellar animation pixels validated'},
             @{arg='--star-fallback-test';log='native-star-fallback.log';match='Stellar compatibility pixels validated'},
