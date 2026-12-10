@@ -207,7 +207,7 @@ inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,
  if(micro>0.)sub=(surfaceNoise(warped*(95.*cellScale)+Vec{time*.17,0.,time*.31},seed^0x913du)-.5)*.24*std::clamp(micro,0.,1.);
  double act=std::clamp(activity,0.,2.);
  double heat=std::clamp(.73+.34*lane+.18*cell-.36*spots*act+.12*facula*stellarFaculaBoost(mu)*act+sub,.17,1.55);
- return {lane,heat,spots,faculae};
+ return {lane,heat,spots,facula};
 }
 struct PhotosphereHit {Vec normal;double mu,coverage;};
 inline std::optional<PhotosphereHit> compatibilitySphereHit(Vec center,Vec ray,double footprint){
