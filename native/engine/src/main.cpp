@@ -12,6 +12,7 @@
 #include "atlas/stellar.hpp"
 #include "atlas/path_gpu.hpp"
 #include "atlas/minor.hpp"
+#include "atlas/additional_visual.hpp"
 #include "atlas/gaia_pages.hpp"
 #include "raylib.h"
 #include "rlgl.h"
@@ -117,7 +118,7 @@ int main(int argc,char** argv){
    int quality=(smoke||inputTest)?1:2;bool autoQuality=false;QualityController adaptive;Preferences prefs;SettingsMenu settingsMenu;bool menuOpen=false;
    auto go=[&](Vec p,double d,bool instant){terrain=false;linkedBody=0;autoLinked=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
    auto preset=[&](int p,bool instant=false){selected=-1;filter=0;go({},presetDistance(p),instant);};
-   auto target=[&]{if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=eclipticToWorld(solarBodyPosition(i,jd));go(p,i==0?stellarFocusDistance(solarRadiusKm/(auKm*pcAu)):bodyFocusDistance(solarBodyRadius(i)),false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},stellarFocusDistance(solarRadiusKm/(auKm*pcAu)),false);return;}double radius=o.kind==Kind::star?estimatedRadiusPc(o):0.;double d=isMinor(o.kind)?std::max(1e-10,4*o.radiusKm/auKm/pcAu):o.kind==Kind::nebula||o.kind==Kind::cluster?5.:o.kind==Kind::galaxy?1e6:2.;Vec destination=isMinor(o.kind)?minorPosition(minor.at(std::size_t(selected)-minorStart),jd):o.position;go(destination,radius>0?stellarFocusDistance(radius):d,false);}};
+   auto target=[&]{if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=eclipticToWorld(solarBodyPosition(i,jd));go(p,i==0?stellarFocusDistance(solarRadiusKm/(auKm*pcAu)):bodyFocusDistance(solarBodyRadius(i)),false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},stellarFocusDistance(solarRadiusKm/(auKm*pcAu)),false);return;}double radius=o.kind==Kind::star?estimatedRadiusPc(o):0.;double d=isMinor(o.kind)?std::max(1e-10,4*o.radiusKm/auKm/pcAu):o.kind==Kind::nebula||o.kind==Kind::cluster?3*illustrationRadiusPc(o):o.kind==Kind::galaxy?1e6:2.;Vec destination=isMinor(o.kind)?minorPosition(minor.at(std::size_t(selected)-minorStart),jd):o.position;go(destination,radius>0?stellarFocusDistance(radius):d,false);}};
    auto bodyCenter=[&](int id){return eclipticToWorld(solarBodyPosition(id,jd));};
    auto enterTerrain=[&](int automaticId=0){
     if(terrain)return;

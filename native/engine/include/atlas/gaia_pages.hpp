@@ -34,20 +34,20 @@ class GaiaPages {
   if(cache_.empty())return;
   budget=std::min(budget,maxDraw);
   // Fairly interleave only camera-visible sources from each resident page.
-  std::vector<std::vector<const Object*>> lists;
+  struct Ranked {const Object* object;double mag;};
+  std::vector<std::vector<Ranked>> lists;
+  const Vec forward=c.forward(),right=c.right(),up=c.up();const double focal=h/(2*std::tan(pi/6));
   for(int index:wanted_){
    auto it=std::find_if(cache_.begin(),cache_.end(),[&](const auto& r){return r.index==index;});if(it==cache_.end())continue;
-   std::vector<const Object*> list;list.reserve(it->objects.size());
-   for(const auto& o:it->objects){auto p=c.project(o.position,w,h);if(p&&p->x>=-32&&p->x<=w+32&&p->y>=-32&&p->y<=h+32)list.push_back(&o);}
+   std::vector<Ranked> list;list.reserve(it->objects.size());
+   for(const auto& o:it->objects){Vec d=o.position-c.position;double z=d.dot(forward);if(z<=1e-12||std::abs(d.dot(right))*focal>(w*.5+32)*z||std::abs(d.dot(up))*focal>(h*.5+32)*z)continue;
+    double mag=o.apparentMagnitude<90?o.apparentMagnitude+5*std::log10(std::max(1e-12,d.length())/o.distancePc):99.;list.push_back({&o,mag});}
    // Bright sources get priority within a page; stable source id breaks ties.
-   std::sort(list.begin(),list.end(),[&](auto a,auto b){
-    auto mag=[&](auto o){return o->apparentMagnitude<90?o->apparentMagnitude+5*std::log10(std::max(1e-12,(o->position-c.position).length())/o->distancePc):99.;};
-    double x=mag(a),y=mag(b);return x==y?a->id<b->id:x<y;
-   });
+   std::size_t limit=std::min(budget,list.size());std::partial_sort(list.begin(),list.begin()+limit,list.end(),[](auto a,auto b){return a.mag==b.mag?a.object->id<b.object->id:a.mag<b.mag;});list.resize(limit);
    lists.push_back(std::move(list));
   }
   std::vector<Object> next;next.reserve(budget);std::unordered_set<std::string> seen;
-  for(std::size_t i=0;next.size()<budget;++i){bool any=false;for(auto& list:lists){if(i>=list.size())continue;any=true;const auto& o=*list[i];if(seen.insert(o.id).second)next.push_back(o);if(next.size()==budget)break;}if(!any)break;}
+  for(std::size_t i=0;next.size()<budget;++i){bool any=false;for(auto& list:lists){if(i>=list.size())continue;any=true;const auto& o=*list[i].object;if(seen.insert(o.id).second)next.push_back(o);if(next.size()==budget)break;}if(!any)break;}
   // Avoid invalidating the GPU if the set is unchanged.
   bool same=next.size()==active_.size()&&std::equal(next.begin(),next.end(),active_.begin(),[](const auto& a,const auto& b){return a.id==b.id;});
   if(!same||generation_<0){active_=std::move(next);ids_.resize(active_.size());for(std::size_t i=0;i<ids_.size();++i)ids_[i]=i;++generation_;}

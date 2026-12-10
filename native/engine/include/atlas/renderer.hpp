@@ -4,6 +4,7 @@
 #include "atlas/star_gpu.hpp"
 #include "atlas/terrain_gpu.hpp"
 #include "atlas/body_gpu.hpp"
+#include "atlas/additional_gpu.hpp"
 #include "atlas/hdr.hpp"
 #include "raylib.h"
 #include <vector>
@@ -19,6 +20,8 @@ class Renderer {
  const std::vector<Object>* sunCatalog_{};
  std::optional<std::size_t> sunIndex_;
  BodyGpu globes_;
+ AdditionalGpu additionalGpu_;
+ bool additionalAdapt_=true;
  const std::vector<Object>* pickObjects_{};
  std::vector<std::size_t> pickIds_;
  Camera pickCamera_;
@@ -32,7 +35,7 @@ class Renderer {
  void atmosphere(bool on){globes_.atmosphere(on);}
  void clouds(bool on){globes_.clouds(on);}
  void labelScale(double scale){labelScale_=scale;}
- void lighting(bool reflected,bool adapt,double ev,const std::vector<StellarEmitter>& stars){globes_.lighting(reflected,adapt,ev,stars);}
+ void lighting(bool reflected,bool adapt,double ev,const std::vector<StellarEmitter>& stars){globes_.lighting(reflected,adapt,ev,stars);additionalAdapt_=adapt;}
  Renderer()=default;
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;
