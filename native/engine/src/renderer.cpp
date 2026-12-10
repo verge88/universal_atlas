@@ -13,7 +13,12 @@ Renderer::~Renderer()=default;
 void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun){
  hits_.clear();auto selection=spatial.select(cam,mode,gaia,filter,w,h,budget);tiles_=selection.tiles;
  if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)&&std::find(selection.indices.begin(),selection.indices.end(),std::size_t(selected))==selection.indices.end()&&budget){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(std::size_t(selected));}
- if(hideSun)std::erase_if(selection.indices,[&](auto id){return objects[id].id=="Sun";});
+ // The Sun uses the same emissive photosphere/optics as every other star.
+ sunRendered_=false;
+ if(hideSun&&budget){
+  if(sunCatalog_!=&objects){sunCatalog_=&objects;sunIndex_.reset();auto it=std::find_if(objects.begin(),objects.end(),[](const auto& o){return o.id=="Sun";});if(it!=objects.end())sunIndex_=std::size_t(it-objects.begin());}
+  if(sunIndex_){if(std::find(selection.indices.begin(),selection.indices.end(),*sunIndex_)==selection.indices.end()){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(*sunIndex_);}sunRendered_=true;}
+ }
  candidates_=selection.indices.size();hits_.reserve(candidates_);
  // The GPU receives stable high/low coordinates; only selected labels and click picking use CPU projection.
  const bool hdr=starHdr_&&stellarHdr_.begin(w,h);
@@ -55,7 +60,7 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
  for(int id=moonId;id<=lastSolarBody;++id)add(id,solarBodyPosition(id,jd),solarBodyRadius(id),id==10?Color{218,194,116,255}:Color{177,176,171,255},solarBodyName(id));
  std::sort(bodies.begin(),bodies.end(),[](auto a,auto b){return a.depth>b.depth;});
  for(auto b:bodies){
-  bool detailed=traced||(b.actual>=2&&globes_.draw(b.i,b.position,b.worldRadius,cam,w,h,jd,world));
+  bool detailed=traced||(b.i==0&&sunRendered_)||(b.actual>=2&&globes_.draw(b.i,b.position,b.worldRadius,cam,w,h,jd,world));
   if(!b.projected)continue;
   if(!detailed&&onscreen(b.p,w,h))DrawCircleV(point(b.p),float(std::min(b.radius,3000.)),b.col);
   if(onscreen(b.p,w,h)){

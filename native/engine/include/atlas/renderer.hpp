@@ -14,7 +14,9 @@ class Renderer {
  StarGpu stars_;
  PlanetHdr stellarHdr_;
  double starExposure_=0;
- bool starHalos_=true,starHdr_=true;
+ bool starHalos_=true,starHdr_=true,sunRendered_=false;
+ const std::vector<Object>* sunCatalog_{};
+ std::optional<std::size_t> sunIndex_;
  BodyGpu globes_;
  const std::vector<Object>* pickObjects_{};
  std::vector<std::size_t> pickIds_;

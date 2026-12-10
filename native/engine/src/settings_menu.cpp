@@ -63,7 +63,7 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
   r.choice("Quality preset",draft_.quality,quality,3);r.toggle("Automatic quality",draft_.automatic);
   int v=p.fps==30?0:p.fps==60?1:p.fps==120?2:3;r.choice("Frame rate limit",v,fps,4);p.fps= v==0?30:v==1?60:v==2?120:0;
   r.toggle("Vertical sync",p.vsync);
-  text("Presets adjust stars, terrain, volume and ray tracing.",x,r.y+10,13,muted);break;
+  text("High: up to 131072 real catalog objects.",x,r.y+10,13,muted);break;
  }
  case 1:r.choice("Window resolution",p.windowSize,sizes,5);r.toggle("Fullscreen",p.fullscreen);text("Fullscreen uses the current display mode.",x,r.y+10,13,muted);break;
  case 2:r.slider("Mouse sensitivity",p.sensitivity,.25,3,.05);r.slider("Movement multiplier",p.movement,.25,3,.05);r.toggle("Invert vertical look",p.invertY);text("WASD / QE fly, RMB look, Shift boost.",x,r.y+10,14,muted);break;
@@ -71,7 +71,7 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
  case 4:r.toggle("Atmospheric scattering",p.atmosphere);r.toggle("Clouds",p.clouds);r.toggle("Oceans (supported worlds)",p.ocean);text("Synthetic surfaces and approximate atmospheres.",x,r.y+10,13,muted);break;
  case 5:r.toggle("Interstellar dust",p.dust);r.toggle("Synthetic star particles",p.modelStars);text("Model illustrations, not observed internal structure.",x,r.y+10,13,muted);break;
  case 6:r.toggle("Gravitational lensing",p.lensing);r.toggle("Accretion disk",p.disk);r.toggle("Relativistic brightness",p.shift);r.toggle("Disk texture animation",p.diskMotion);break;
- case 8:r.toggle("Compatibility mode",p.compatibility);r.toggle("HDR planet framebuffer",p.hdr,!p.compatibility);r.slider("Exposure (EV)",p.exposure,-3,3,.1);r.toggle("Bloom (HDR only)",p.bloom,!p.compatibility);r.toggle("Terrain microdetail",p.materialDetail,!p.compatibility);text(p.compatibility?"Safe planet rendering; advanced effects disabled.":"Experimental PBR/HDR; compatibility mode if unstable.",x,r.y+3,12,muted);break;
+ case 8:r.toggle("Compatibility mode",p.compatibility);r.toggle("HDR scene framebuffer",p.hdr);r.slider("Exposure (EV)",p.exposure,-3,3,.1);r.toggle("Optical glow / bloom",p.bloom);r.toggle("Terrain microdetail",p.materialDetail,!p.compatibility);text(p.compatibility?"Safe planet rendering; advanced effects disabled.":"Experimental PBR/HDR; compatibility mode if unstable.",x,r.y+3,12,muted);break;
  case 9:{
   r.toggle("Global path tracing",p.pathTracing);
   double b=p.pathBounces;r.slider("Path vertices",b,2,6,1);p.pathBounces=int(b);
