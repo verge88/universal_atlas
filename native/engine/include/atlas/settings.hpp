@@ -2,8 +2,10 @@
 #include "atlas/core.hpp"
 namespace ua {
 struct Preferences {
- int fps=60,windowSize=1;
+ int fps=60,windowSize=4;
  bool vsync=false,fullscreen=false,invertY=false,showFps=true,showProvenance=true;
+ double uiScale=1.5,fontScale=1.;
+ bool reflectedLight=true,autoExposure=true;
  double sensitivity=1,movement=1,timeRate=30,exposure=0;
  bool bloom=true,materialDetail=true,hdr=true,compatibility=true;
  bool atmosphere=true,clouds=true,ocean=true,dust=true,modelStars=true,lensing=true,disk=true,shift=true,diskMotion=true;
@@ -12,7 +14,7 @@ bool validPreferences(const Preferences& p);
 struct Settings {
  Camera camera;
  double jd=2451545.;
- int quality=1;
+ int quality=2;
  bool automatic=false,gaia=false,physical=false,hud=true;
  Preferences prefs;
 };
