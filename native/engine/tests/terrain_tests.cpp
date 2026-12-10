@@ -44,5 +44,18 @@ int main(){try{
  std::vector<std::int16_t> holes(4096,-32768);
  ElevationGrid missing(4,2,{100,100,100,100,100,100,100,100},1.,std::make_shared<const RegionalElevation>(64,64,-1.,1.,-1.,1.,1000.,holes));
  check(std::abs(missing.sample({1,0,0})-100.)<1e-8,"regional nodata fallback");
+ // Validate the disk format as well as interpolation.
+ auto file=std::filesystem::temp_directory_path()/"ua-regional-elevation-test.uad";
+ {
+  std::ofstream out(file,std::ios::binary);
+  out<<"UAR1 32 32 -1 1 -1 1 1000\n";
+  const char sample[]={char(250),char(0)};
+  for(int i=0;i<32*32;++i)out.write(sample,2);
+ }
+ auto loaded=RegionalElevation::load(file);
+ check(loaded&&loaded->sample({1,0,0})&&std::abs(loaded->sample({1,0,0})->first-1025.)<1e-8,"regional file endian and scale");
+ {std::ofstream out(file,std::ios::binary|std::ios::app);out.put(0);}
+ check(!RegionalElevation::load(file),"reject regional trailing bytes");
+ std::filesystem::remove(file);
  std::cout<<"Terrain tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

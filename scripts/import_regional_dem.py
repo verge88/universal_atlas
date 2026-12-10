@@ -8,9 +8,11 @@ import hashlib
 import json
 from pathlib import Path
 import numpy as np
-from osgeo import gdal, osr
+from osgeo import gdal
 
 def convert(source,out,credit,offset,confirmed):
+    if not np.isfinite(offset):
+        raise ValueError("vertical offset must be finite")
     if not confirmed:
         raise ValueError("verify geographic coordinate convention and MOLA vertical datum")
     ds=gdal.Open(str(source))
@@ -35,7 +37,7 @@ def convert(source,out,credit,offset,confirmed):
     if nodata is not None: valid &= raw!=nodata
     valid &= band.GetMaskBand().ReadAsArray()!=0
     values=raw*(band.GetScale() if band.GetScale() is not None else 1.)+(band.GetOffset() or 0.)+offset
-    if not valid.any() or np.min(values[valid]) < -12000 or np.max(values[valid]) > 25000:
+    if not valid.any() or not np.isfinite(values[valid]).all() or np.min(values[valid]) < -12000 or np.max(values[valid]) > 25000:
         raise ValueError("invalid elevations; check areoid, units, nodata")
     datum=float(np.round((np.min(values[valid])+np.max(values[valid]))/2))
     q=np.round((values[valid]-datum)*10)

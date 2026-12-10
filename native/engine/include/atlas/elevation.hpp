@@ -18,7 +18,7 @@ class ElevationGrid {
  ElevationGrid(std::size_t w,std::size_t h,std::vector<std::int16_t> v,double scale=1,std::shared_ptr<const RegionalElevation> region={}):w_(w),h_(h),values_(std::move(v)),scale_(scale),region_(std::move(region)){
   if(!std::isfinite(scale)||scale<=0||w<2||h<2||w>11520||w!=2*h||values_.size()!=w*h)throw std::runtime_error("Invalid DEM grid");
  }
- static std::shared_ptr<const ElevationGrid> loadMola(const std::filesystem::path& path){return load16(path,false,1.,-12000,25000,10000,RegionalElevation::load(path.parent_path()/"mars-region.uad"));}
+ static std::shared_ptr<const ElevationGrid> loadMola(const std::filesystem::path& path,bool regional=true){return load16(path,false,1.,-12000,25000,10000,regional?RegionalElevation::load(path.parent_path()/"mars-region.uad"):nullptr);}
  static std::shared_ptr<const ElevationGrid> loadLola(const std::filesystem::path& path){return load16(path,true,.5,-20000,24000,18000);}
  static std::shared_ptr<const ElevationGrid> load16(const std::filesystem::path& path,bool little,double scale,int minRaw,int maxRaw,int requiredHigh,std::shared_ptr<const RegionalElevation> region={}){
   constexpr std::size_t w=5760,h=2880;

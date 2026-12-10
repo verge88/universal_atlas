@@ -34,6 +34,14 @@ with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / (name + ".frag")
         path.write_text(match.group(1), encoding="utf-8")
         subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
+    terrain_tracer = (Path(__file__).resolve().parents[1] / "src/terrain_path_gpu.cpp").read_text(encoding="utf-8")
+    for name in ("traceFS", "displayFS"):
+        match = re.search(r'constexpr const char\* ' + name + r'=R"GLSL\((.*?)\)GLSL";', terrain_tracer, re.S)
+        if not match:
+            raise RuntimeError(f"Missing terrain path shader {name}")
+        path = Path(tmp) / ("terrain_" + name + ".frag")
+        path.write_text(match.group(1), encoding="utf-8")
+        subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
     deep = (Path(__file__).resolve().parents[1] / "src/deep_gpu.cpp").read_text(encoding="utf-8")
     match = re.search(r'constexpr const char\* evolutionFragment=R"GLSL\((.*?)\)GLSL";', deep, re.S)
     if not match:

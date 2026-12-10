@@ -9,7 +9,7 @@ inline Texture2D loadOrbitalRelief(int id,double radiusM,double& lower,double& u
  lower=upper=0.;
  if((id!=4&&id!=moonId)||!(radiusM>0.))return {};
  auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"elevation";
- auto dem=id==4?ElevationGrid::loadMola(path/"mars-mola.img"):ElevationGrid::loadLola(path/"moon-lola.img");
+ auto dem=id==4?ElevationGrid::loadMola(path/"mars-mola.img",false):ElevationGrid::loadLola(path/"moon-lola.img");
  if(!dem)return {};
  std::vector<float> data(dem->width()*dem->height());
  double lo=0.,hi=0.;
