@@ -1,5 +1,6 @@
 #pragma once
 #include "atlas/solar.hpp"
+#include "atlas/stellar.hpp"
 #include "atlas/universe.hpp"
 #include <algorithm>
 #include <array>
@@ -19,13 +20,14 @@ inline double visibleDisc(double source,double blocker,double separation){
  double overlap=a*a*std::acos(x)+b*b*std::acos(y)-.5*std::sqrt(std::max(0.,(-d+a+b)*(d+a-b)*(d-a+b)*(d+a+b)));
  return std::clamp(1.-overlap/(pi*a*a),0.,1.);
 }
-inline std::vector<StellarEmitter> brightestEmitters(const std::vector<Object>& objects){
+inline std::vector<StellarEmitter> brightestEmitters(const std::vector<Object>& objects,Vec observerPc={}){
+ Vec observer=worldToEcliptic(observerPc);
  std::vector<StellarEmitter> result;
  for(const auto& o:objects)if(o.kind==Kind::star&&o.distancePc>.01&&o.luminositySolar>0){
-  auto p=worldToEcliptic(o.position);double t=o.colorIndex<90?std::clamp((o.colorIndex+.3)/1.8,0.,1.):.35;
-  StellarEmitter e{p,o.luminositySolar,{.68+.32*t,.93-.15*t,1.-.54*t}};
-  if(result.size()<8||stellarFlux(e.luminosity,e.positionAu.length())>stellarFlux(result.back().luminosity,result.back().positionAu.length())){
-   result.push_back(e);std::sort(result.begin(),result.end(),[](auto a,auto b){return stellarFlux(a.luminosity,a.positionAu.length())>stellarFlux(b.luminosity,b.positionAu.length());});if(result.size()>8)result.pop_back();
+  auto p=worldToEcliptic(o.position);
+  StellarEmitter e{p,o.luminositySolar,stellarEmissionTint(o)};
+  if(result.size()<8||stellarFlux(e.luminosity,(e.positionAu-observer).length())>stellarFlux(result.back().luminosity,(result.back().positionAu-observer).length())){
+   result.push_back(e);std::sort(result.begin(),result.end(),[&](auto a,auto b){return stellarFlux(a.luminosity,(a.positionAu-observer).length())>stellarFlux(b.luminosity,(b.positionAu-observer).length());});if(result.size()>8)result.pop_back();
   }
  }
  return result;

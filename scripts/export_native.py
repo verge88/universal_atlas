@@ -23,7 +23,7 @@ def export(inputs, output):
                     raise ValueError(f"Invalid record {id}")
                 note=o.get("note","")
                 if kind=="star":
-                    for field, tag, lo, hi in (("luminosity_solar","Lsun",0,1e8),("color_index","B-V",-.5,3)):
+                    for field, tag, lo, hi in (("luminosity_solar","Lsun",0,1e8),("color_index","B-V",-.5,3),("mag","AppMag",-30,40),("absolute_magnitude","AbsMag",-30,40),("bp_rp","BP-RP",-1,8)):
                         value=o.get(field)
                         if isinstance(value,(int,float)) and math.isfinite(value) and lo<=value<=hi:
                             note+=f" {tag}={value:.12g};"

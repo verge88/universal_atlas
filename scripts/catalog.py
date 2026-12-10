@@ -39,7 +39,7 @@ def build():
         except (ValueError, TypeError): continue
         item=record("HYG "+row["id"], row.get("proper") or ("HIP "+row["hip"] if row.get("hip") else "HYG "+row["id"]), "star", ra,row["dec"],row["dist"],"HYG v4.1 / Astronexus")
         if item and item["distance"]<100000:
-            for source, field, lo, hi in (("lum","luminosity_solar",0,1e8),("ci","color_index",-.5,3)):
+            for source, field, lo, hi in (("lum","luminosity_solar",0,1e8),("ci","color_index",-.5,3),("mag","mag",-30,40),("absmag","absolute_magnitude",-30,40)):
                 try:
                     value=float(row.get(source,""))
                     if math.isfinite(value) and lo<=value<=hi:

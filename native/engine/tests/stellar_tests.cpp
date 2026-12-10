@@ -1,0 +1,21 @@
+#include "atlas/stellar.hpp"
+#include "atlas/lighting.hpp"
+#include <iostream>
+#include <stdexcept>
+using namespace ua;
+static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
+int main(){try{
+ check(std::abs(bvTemperature(.65)-5772)<30,"solar color temperature");
+ check(bvTemperature(0)>bvTemperature(1.5),"temperature order");
+ auto hot=stellarColor(15000),cool=stellarColor(3000);check(hot.z>hot.x&&cool.x>cool.z,"spectral color");
+ Object sun;sun.id="Sun";sun.luminositySolar=1;check(std::abs(estimatedRadiusPc(sun)*pcAu*auKm-solarRadiusKm)<1e-6,"Sun radius");
+ Object o;o.kind=Kind::star;o.colorIndex=.65;o.luminositySolar=4;o.absoluteMagnitude=5;
+ check(estimatedRadiusPc(o)>1.9*estimatedRadiusPc(sun)&&estimatedRadiusPc(o)<2.1*estimatedRadiusPc(sun),"estimated radius");
+ check(std::abs(apparentMagnitudeAt(5,100)-10)<1e-12,"distance modulus");
+ check(std::abs(visualFluxRatio(5)-.01)<1e-12,"magnitude flux");
+ check(std::abs(stellarIrradiance(1,1/pcAu)-1361)<1e-9,"solar flux reference");
+ check(std::abs(stellarIrradiance(1,2/pcAu)-340.25)<1e-9,"inverse square");
+ Object unknown;unknown.gaiaColor=1.;check(estimatedRadiusPc(unknown)==0&&stellarTemperature(unknown)==0,"no invented radius");
+ auto tint=stellarEmissionTint(o);check(std::abs(.2126*tint.x+.7152*tint.y+.0722*tint.z-1)<1e-12,"normalized emission");
+ std::cout<<"Stellar photometry tests passed\n";return 0;
+}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
