@@ -77,7 +77,8 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
   r.toggle("Global path tracing",p.pathTracing);
   double b=p.pathBounces;r.slider("Path vertices",b,2,6,1);p.pathBounces=int(b);
   r.slider("Ray tracing render scale",p.pathScale,.25,1,.05);
-  r.toggle("Reflected planetary light",p.reflectedLight);r.toggle("Adapt exposure / inspect night side",p.autoExposure);
+  r.toggle("Reflected planetary light",p.reflectedLight);r.toggle("Adapt exposure to distance",p.autoExposure);
+  r.toggle("Night-side inspection (visual)",p.nightInspection);
   text("Globes + terrain; atmospheric volumes remain raster.",x,r.y+3,12,muted);break;
  }
  case 7:r.toggle("HUD / navigation menu",draft_.hud);r.toggle("FPS counter",p.showFps);r.toggle("Catalog provenance",p.showProvenance);r.slider("Interface scale",p.uiScale,.75,2.5,.05);r.slider("Font scale",p.fontScale,.75,1.25,.05);text("F10 opens settings even when HUD is hidden.",x,r.y+3,12,muted);break;

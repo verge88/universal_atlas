@@ -226,7 +226,7 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
    cloudExt=max(0.,mask+fine*.36)*vertical*1050.;
    float above=clamp((CLOUD_TOP-r)/(CLOUD_TOP-CLOUD_BASE),0.,1.);
    float sunTrans=exp(-mask*above*1.1/max(.18,lightCos+.2));
-   cloudSource=vec3(.90,.94,1.)*solarFlux*(.018+lit*(.35+.65*sunTrans)*(.65+.13*cloudPhase));
+   cloudSource=vec3(.90,.94,1.)*solarFlux*(lit*(.35+.65*sunTrans)*(.65+.13*cloudPhase));
    cloudSource+=illumination(n,1.)*.10;
   }
   float extinction=airExt+cloudExt;
@@ -312,7 +312,7 @@ void main(){
   }
   color=material*surfaceLighting(p,normal,-localVector(ray),shadow);
   // Inspection fill is a display aid, not incident radiation or thermal emission.
-  // Tied to existing Adapt exposure to distance switch; off in physical mode.
+  // Controlled independently of distance-adapted exposure.
   float night=1.-smoothstep(-.16,.08,dot(p,sun));
   color+=material*inspectionFill*night;
   if(water>0.){
@@ -451,7 +451,7 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  integer("bodyId",id);integer("planetQuality",quality_);integer("airSamples",planetAtmosphereSamples(quality_));integer("cloudSamples",planetCloudSamples(quality_));
  scalar(shader_,"weatherTime",plasmaTime_);
  scalar(shader_,"sunAngularRadius",std::asin(std::min(1.,695700./auKm/std::max(distanceAu,.0047))));
- scalar(shader_,"inspectionFill",adapt_&&id!=0?lights.solar*.025:0.);
+ scalar(shader_,"inspectionFill",nightInspection_&&id!=0?lights.solar*.035:0.);
  scalar(shader_,"spin",bodySpin(id,jd));scalar(shader_,"emissive",id==0?1:0);
  // Constant approximate Saturn pole in ecliptic coordinates (no IAU precession).
  vec(shader_,"ringNormal",Vec{std::sin(26.73*pi/180),std::cos(26.73*pi/180),0});

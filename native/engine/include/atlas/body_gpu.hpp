@@ -15,7 +15,7 @@ class BodyGpu {
  bool shaderFailed_{};
  bool atmosphere_=true,clouds_=true,earthExtrasAttempted_=false;
  Texture2D night_{},cloudMap_{};
- bool reflected_=true,adapt_=true;double exposure_=0;
+ bool reflected_=true,adapt_=true,nightInspection_=true;double exposure_=0;
  bool aurora_=true;double plasmaTime_=0,plasmaActivity_=1;
  const std::vector<StellarEmitter>* emitters_=nullptr;
  public:
@@ -25,6 +25,7 @@ class BodyGpu {
  void quality(int value){quality_=value<0?0:value>2?2:value;}
  void spaceWeather(double time,bool enabled,double activity){plasmaTime_=time;aurora_=enabled;plasmaActivity_=activity;}
  void lighting(bool reflected,bool adapt,double ev,const std::vector<StellarEmitter>& stars){reflected_=reflected;adapt_=adapt;exposure_=ev;emitters_=&stars;}
+ void nightInspection(bool on){nightInspection_=on;}
  bool draw(int id,Vec position,double radius,const Camera& cam,int w,int h,double jd,bool world);
 };
 }

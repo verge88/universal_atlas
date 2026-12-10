@@ -43,6 +43,7 @@ class Renderer {
  void clouds(bool on){globes_.clouds(on);}
  void labelScale(double scale){labelScale_=scale;}
  void lighting(bool reflected,bool adapt,double ev,const std::vector<StellarEmitter>& stars){globes_.lighting(reflected,adapt,ev,stars);additionalAdapt_=adapt;}
+ void nightInspection(bool on){globes_.nightInspection(on);}
  Renderer()=default;
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;
