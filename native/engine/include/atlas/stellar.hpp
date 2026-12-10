@@ -38,6 +38,9 @@ inline double estimatedRadiusPc(const Object& o){
  if(!(o.luminositySolar>0&&t>0))return 0.;
  return solarRadiusKm/(auKm*pcAu)*std::sqrt(o.luminositySolar)*std::pow(solarTemperature/t,2);
 }
+// Photographic focus keeps the apparent disc small; manual flight can resolve it.
+inline double stellarFocusDistance(double radiusPc){return radiusPc>0?std::max(150.*radiusPc,1e-10):2.;}
+inline constexpr double resolvedStarPixels=24.;
 inline double absoluteDisplayMagnitude(const Object& o){
  if(o.absoluteMagnitude<90)return o.absoluteMagnitude;
  if(o.apparentMagnitude<90&&o.distancePc>0)return o.apparentMagnitude-5*std::log10(o.distancePc/10.);

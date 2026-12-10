@@ -41,19 +41,46 @@ static std::string units(double pc){
 }
 int main(int argc,char** argv){
  std::filesystem::path catalogPath=std::filesystem::path(GetApplicationDirectory())/"data"/"catalog.tsv";
- bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false;int smoke=0;
+ bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false;int smoke=0;
  try{
-  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
-  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.10.2 startup");}
+  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
+  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.10.3 startup");}
   auto objects=loadCatalog(catalogPath);
   std::string dataStatus="Catalog provenance: local/unknown";std::ifstream provenance(catalogPath.parent_path()/"catalog-status.txt");if(provenance)std::getline(provenance,dataStatus);
   std::cout<<"Native catalog: "<<objects.size()<<" records\n";
   if(check)return 0;
   const SpatialIndex spatial(objects);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.10.2");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.10.3");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   StarGpu::forceCompatibility(safeLaunch||safeStars||starFallbackTest);
+  if(starOcclusionTest){
+   // Same pixels before/after adding one foreground and one background star.
+   bool ok=true;
+   for(bool safe:{false,true})for(bool hdrMode:{false,true}){
+    StarGpu::forceCompatibility(safe);
+    {StarGpu probe;PlanetHdr hdr;std::vector<Object> a(3);for(auto& o:a){o.kind=Kind::star;o.colorIndex=.65;o.absoluteMagnitude=4;}
+     ua::Camera testCam;testCam.position={};testCam.lookAt({0,0,1});
+     a[0].luminositySolar=1;double r=estimatedRadiusPc(a[0]),focal=GetScreenHeight()/(2*std::tan(pi/6));
+     a[0].position={0,0,4*r};a[1].position=Vec{0,0,1}+testCam.right()*(34/focal);
+     a[2].position=Vec{0,0,2*r}+testCam.right()*(-34*2*r/focal);
+     a[1].absoluteMagnitude=0;a[2].absoluteMagnitude=0;
+     auto frame=[&](const std::vector<std::size_t>& ids){
+      BeginDrawing();ClearBackground(BLACK);bool active=hdrMode&&hdr.begin(GetScreenWidth(),GetScreenHeight());
+      probe.draw(a,ids,testCam,GetScreenWidth(),GetScreenHeight(),false,active,true,-.5);
+      if(active)hdr.end(-.5,false);EndDrawing();
+      if(hdrMode&&!active)ok=false;
+      Image im=LoadImageFromScreen();std::array<int,2> result{};if(!im.data){ok=false;return result;}
+      for(int k=0;k<2;++k){auto c=GetImageColor(im,im.width/2+(k==0?34:-34),im.height/2);result[k]=int(c.r)+c.g+c.b;}UnloadImage(im);return result;
+     };
+     auto before=frame({0}),after=frame({0,1,2});
+     TraceLog(LOG_INFO,"Stellar occlusion: safe=%d hdr=%d behind=%d->%d front=%d->%d",int(safe),int(hdrMode),before[0],after[0],before[1],after[1]);
+     ok=ok&&(probe.usingFallback()==safe)&&before[0]>80&&std::abs(after[0]-before[0])<=6&&after[1]>before[1]+20;
+    }
+   }
+   CloseWindow();if(!ok)throw std::runtime_error("Stellar occlusion pixel regression");
+   TraceLog(LOG_INFO,"Stellar occlusion pixels validated");return 0;
+  }
   if(starFallbackTest){
    bool ok=false;
    {StarGpu probe;std::vector<Object> stars(1);stars[0].kind=Kind::star;stars[0].position={0,0,10};stars[0].absoluteMagnitude=4;stars[0].colorIndex=.65;
@@ -73,7 +100,7 @@ int main(int argc,char** argv){
    int quality=(smoke||inputTest)?1:2;bool autoQuality=false;QualityController adaptive;Preferences prefs;SettingsMenu settingsMenu;bool menuOpen=false;
    auto go=[&](Vec p,double d,bool instant){terrain=false;linkedBody=0;autoLinked=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
    auto preset=[&](int p,bool instant=false){selected=-1;filter=0;go({},presetDistance(p),instant);};
-   auto target=[&]{if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=eclipticToWorld(solarBodyPosition(i,jd));go(p,bodyFocusDistance(solarBodyRadius(i)),false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},bodyFocusDistance(695700),false);return;}double radius=o.kind==Kind::star?estimatedRadiusPc(o):0.;go(o.position,radius>0?std::max(4*radius,1e-10):o.kind==Kind::galaxy?1e6:2.,false);}};
+   auto target=[&]{if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=eclipticToWorld(solarBodyPosition(i,jd));go(p,i==0?stellarFocusDistance(solarRadiusKm/(auKm*pcAu)):bodyFocusDistance(solarBodyRadius(i)),false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},stellarFocusDistance(solarRadiusKm/(auKm*pcAu)),false);return;}double radius=o.kind==Kind::star?estimatedRadiusPc(o):0.;go(o.position,radius>0?stellarFocusDistance(radius):o.kind==Kind::galaxy?1e6:2.,false);}};
    auto bodyCenter=[&](int id){return eclipticToWorld(solarBodyPosition(id,jd));};
    auto enterTerrain=[&](int automaticId=0){
     if(terrain)return;
@@ -302,7 +329,7 @@ int main(int argc,char** argv){
     }
     Camera2D uiCamera{};uiCamera.zoom=uiZoom;BeginMode2D(uiCamera);
     if(hud){
-     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.10.2",24,24,20,RAYWHITE);
+     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.10.3",24,24,20,RAYWHITE);
      uiText(black?"Schwarzschild black hole":deep?deepName(deepKind):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
      uiText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);uiText("5 Terrain  6 Deep  7 Black hole  / Search",24,99,15,LIGHTGRAY);
      uiText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);uiText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);

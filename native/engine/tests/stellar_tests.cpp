@@ -17,5 +17,8 @@ int main(){try{
  check(std::abs(stellarIrradiance(1,2/pcAu)-340.25)<1e-9,"inverse square");
  Object unknown;unknown.gaiaColor=1.;check(estimatedRadiusPc(unknown)==0&&stellarTemperature(unknown)==0,"no invented radius");
  auto tint=stellarEmissionTint(o);check(std::abs(.2126*tint.x+.7152*tint.y+.0722*tint.z-1)<1e-12,"normalized emission");
+ check(std::abs(stellarFocusDistance(1e-7)/1e-7-150)<1e-10,"star focus distance");
+ check(2000/(2*std::tan(pi/6)*150)<resolvedStarPixels,"focus remains unresolved at 2000p");
+ check(stellarFocusDistance(0)==2.,"unknown radius focus");
  std::cout<<"Stellar photometry tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

@@ -5,7 +5,7 @@
 namespace ua {
 class StarGpu {
  unsigned vao_{},quad_{},instances_{},shader_{};
- std::array<int,10> uniforms_{};
+ std::array<int,11> uniforms_{};
  std::vector<std::size_t> resident_;
  bool ready_{},residentModel_{},fallback_{};
  inline static bool forceCompatibility_=false;

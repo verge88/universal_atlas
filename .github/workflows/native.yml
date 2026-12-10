@@ -196,6 +196,15 @@ jobs:
           set -o pipefail
           timeout 45s xvfb-run -a ./UniversalAtlas --star-fallback-test 2>&1 | tee native-star-fallback.log
           grep -q 'Stellar compatibility pixels validated' native-star-fallback.log
+      - name: Stellar occlusion regression test
+        if: runner.os == 'Linux'
+        working-directory: dist
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -o pipefail
+          timeout 45s xvfb-run -a ./UniversalAtlas --star-occlusion-test 2>&1 | tee native-star-occlusion.log
+          grep -q 'Stellar occlusion pixels validated' native-star-occlusion.log
       - name: Real keyboard regression test
         if: runner.os == 'Linux'
         working-directory: dist
@@ -211,11 +220,12 @@ jobs:
             dist/native-smoke.log
             dist/native-input.log
             dist/native-star-fallback.log
+            dist/native-star-occlusion.log
           if-no-files-found: ignore
       - name: Package native app
         shell: bash
         run: |
-          rm -f dist/native-smoke-*.png dist/native-smoke.log dist/native-input.log dist/native-star-fallback.log
+          rm -f dist/native-smoke-*.png dist/native-smoke.log dist/native-input.log dist/native-star-fallback.log dist/native-star-occlusion.log
           python -c "import shutil; shutil.make_archive('UniversalAtlasNative-${{ runner.os }}-${{ runner.arch }}','zip','dist')"
       - uses: actions/upload-artifact@v4
         with:
