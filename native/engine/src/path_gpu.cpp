@@ -2,6 +2,7 @@
 #include "atlas/body_visual.hpp"
 #include "atlas/orbital_relief.hpp"
 #include "atlas/scientific_maps.hpp"
+#include "atlas/orbital_air.hpp"
 #include "rlgl.h"
 #include <algorithm>
 #include <filesystem>
@@ -20,6 +21,9 @@ uniform vec4 spheres[15];
 uniform vec4 starDirections[8];
 uniform vec3 starFlux[8];
 uniform float spins[15];
+uniform vec4 airProfile[15]; // H, outer altitude, density, reserved
+uniform vec3 airTint[15];
+uniform int airQuality;
 uniform vec3 forwardDir,rightDir,upDir;
 uniform vec2 viewport;
 uniform int sampleCount,maxBounces,reflectedOn;
@@ -149,6 +153,101 @@ vec3 orbitalMaterial(vec3 p,vec3 base,float resolution){
  int lo=int(floor(lod)),hi=min(orbitalDepth,lo+1);
  return mix(orbitalLevel(cube,lo,base),orbitalLevel(cube,hi,base),fract(lod));
 }
+// Radius-normalized optical coefficients; match the raster profile scale.
+vec3 airExtinction(int id){
+ if(id==3)return vec3(.45,.80,1.45);
+ if(id==4)return vec3(.75,.95,1.20);
+ return vec3(.85,1.,1.15);
+}
+vec3 airCoefficients(int id,float alt,out vec3 molecular,out vec3 aerosol){
+ vec4 a=airProfile[id];
+ float H=max(a.x,1e-6),tau=a.z*sqrt(H);
+ molecular=airExtinction(id)*(.85*tau/H)*exp(-max(0.,alt)/H);
+ aerosol=vec3(.15*tau/(.45*H)*exp(-max(0.,alt)/(.45*H)));
+ return molecular+aerosol;
+}
+// Integrate the curved outward light path. Shadowing by solid bodies is
+// handled separately; this routine never introduces illumination at night.
+vec3 lightTransmission(int id,vec3 p,vec3 direction){
+ vec4 a=airProfile[id];
+ if(a.z<=0.)return vec3(1.);
+ float r=length(p),outer=1.+a.y;
+ if(r>=outer)return vec3(1.);
+ float b=dot(p,direction);
+ float h=b*b+outer*outer-r*r;
+ float len=max(0.,-b+sqrt(max(0.,h)));
+ vec3 optical=vec3(0.);
+ int steps=airQuality>=2?12:6;
+ for(int k=0;k<12;k++){
+  if(k>=steps)break;
+  // Quadratically distribute samples toward the starting point.
+  float u=float(k)/float(steps),v=float(k+1)/float(steps);
+  float lo=len*u*u,hi=len*v*v;
+  float alt=length(p+direction*(.5*(lo+hi)))-1.;
+  vec3 mol,aer;
+  optical+=airCoefficients(id,alt,mol,aer)*(hi-lo);
+ }
+ return exp(-optical);
+}
+float sunVisibility(vec3 p,vec3 direction,float angularRadius){
+ float r=max(1.,length(p));
+ float horizon=-sqrt(max(0.,1.-1./(r*r)));
+ float mu=dot(normalize(p),direction);
+ return smoothstep(horizon-max(1e-5,angularRadius),horizon+max(1e-5,angularRadius),mu);
+}
+// One nearest visible atmosphere on the primary ray, clipped by the first
+// opaque hit. Use closest-point coordinates for limb precision.
+void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
+ int id=-1;float best=1e30,begin=0.,end=0.,b=0.;vec3 perp=vec3(0.);
+ for(int i=1;i<15;i++){
+  vec4 a=airProfile[i];if(a.z<=0.)continue;
+  float r=spheres[i].w;
+  vec3 q=spheres[i].xyz/r;
+  float center=dot(q,ray);
+  vec3 p=q-center*ray;
+  float h=(1.+a.y)*(1.+a.y)-dot(p,p);
+  if(h<=0.)continue;
+  float root=sqrt(h),lo=max(-center,-root),hi=min(root,solid.t/r-center);
+  if(hi<=lo||(center+lo)*r>=best)continue;
+  best=(center+lo)*r;id=i;begin=lo;end=hi;b=center;perp=p;
+ }
+ if(id<0)return;
+ float radius=spheres[id].w;
+ vec3 sunCenter=(spheres[0].xyz-spheres[id].xyz)/radius;
+ vec3 trans=vec3(1.),scatter=vec3(0.);
+ int steps=airQuality>=2?24:12;
+ float ds=(end-begin)/float(steps);
+ for(int k=0;k<24;k++){
+  if(k>=steps)break;
+  vec3 p=ray*(begin+(float(k)+.5)*ds)-perp;
+  float altitude=length(p)-1.;
+  if(altitude<0.)continue;
+  vec3 toSun=sunCenter-p;
+  float sunRadius=spheres[0].w/radius;
+  float omega=solidAngle(sunRadius,toSun);
+  vec3 light=normalize(toSun);
+  float visible=sunVisibility(p,light,asin(clamp(sunRadius/length(toSun),0.,1.)));
+  vec3 mol,aer;
+  vec3 sigma=airCoefficients(id,altitude,mol,aer);
+  // Incoming light travels opposite light; outgoing travels opposite ray.
+  float mu=clamp(dot(ray,light),-1.,1.);
+  float phaseR=3./(16.*PI)*(1.+mu*mu);
+  float g=.72,phaseM=(1.-g*g)/(4.*PI*pow(max(.025,1.+g*g-2.*g*mu),1.5));
+  // Profile tint is a bounded scattering-albedo proxy, not a spectral fit.
+  vec3 source=vec3(0.);
+  if(visible>0.){
+   vec3 tint=clamp(airTint[id],vec3(0.),vec3(1.));
+   source=SUN*omega*visible*lightTransmission(id,p,light)*(mol*phaseR*tint+aer*phaseM*.8);
+  }
+  vec3 segment=exp(-sigma*ds);
+  scatter+=trans*source*(1.-segment)/max(sigma,vec3(1e-8));
+  trans*=segment;
+ }
+ radiance=scatter+trans*radiance;
+ // The existing compositing target has scalar alpha, not RGB transmission.
+ // Keep opaque hits opaque and use a mean optical coverage for empty sky.
+ coverage=1.-(1.-coverage)*dot(trans,vec3(1./3.));
+}
 vec3 bodyColor(int id,vec3 n,float resolution){
  float lon=atan(n.z,n.x);
  vec2 uv=vec2(fract(.5-lon/(2.*PI)+spins[id]),.5-asin(clamp(n.y,-1.,1.))/PI);
@@ -167,9 +266,11 @@ float f0(int id,vec3 base){if(id==3&&base.b>base.r*1.35&&base.b>base.g*1.15)retu
 vec3 transport(vec3 ray,out float coverage){
  vec3 radiance=vec3(0.),throughput=vec3(1.);int anchor=-1;
  vec3 offset=vec3(0.);bool previousDiffuse=false;coverage=0.;
+ vec3 primaryRay=ray;Hit primary=Hit(-1,1e30,vec3(0.),1.);
  for(int bounce=0;bounce<6;bounce++){
   if(bounce>=maxBounces)break;
   Hit h=intersectScene(anchor,offset,ray);
+  if(bounce==0)primary=h;
   if(h.id<0)break;
   if(bounce==0)coverage=1.;
   if(h.id==0){if(!previousDiffuse)radiance+=throughput*SUN;break;}
@@ -186,14 +287,14 @@ vec3 transport(vec3 ray,out float coverage){
   if(omega>0.){
    vec3 light=coneSample(toSun,omega);float nl=max(0.,dot(n,light));
    if(nl>0.&&terrainClear(id,offset,light)&&intersectScene(anchor,offset,light).id==0)
-    radiance+=throughput*base*(1.-F)*(nl*omega/PI)*SUN;
+    radiance+=throughput*base*(1.-F)*(nl*omega/PI)*SUN*lightTransmission(id,radial*h.radial,light);
   }
   // Other catalogued stars are directional, irradiance weighted by known luminosity.
   for(int j=0;j<8;j++){
    if(starDirections[j].w<.5)continue;
    vec3 l=starDirections[j].xyz;float nl=max(0.,dot(n,l));
    if(nl>0.&&terrainClear(id,offset,l)&&intersectScene(anchor,offset,l).id<0)
-    radiance+=throughput*base*(1.-F)*(nl/PI)*starFlux[j];
+    radiance+=throughput*base*(1.-F)*(nl/PI)*starFlux[j]*lightTransmission(id,radial*h.radial,l);
   }
   if(reflectedOn==0||bounce+1>=maxBounces)break;
   if(rnd()<F){
@@ -230,6 +331,7 @@ vec3 transport(vec3 ray,out float coverage){
   if(bounce>=2){float survive=clamp(max(throughput.r,max(throughput.g,throughput.b)),.05,.95);
    if(rnd()>survive)break;throughput/=survive;}
  }
+ if(airQuality>=0)primaryAir(primaryRay,primary,radiance,coverage);
  return max(radiance,vec3(0.));
 }
 void main(){
@@ -318,12 +420,12 @@ bool PathGpu::resize(int w,int h){
  }
  width_=w;height_=h;front_=0;TraceLog(LOG_INFO,"Path tracing RGBA32F: %dx%d",w,h);return true;
 }
-bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars,bool virtualTextures,int cacheMiB){
+bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars,bool virtualTextures,int cacheMiB,bool atmosphere,int quality){
  if(!init())return false;
  int w=std::max(1,int(GetScreenWidth()*std::clamp(scale,.25,1.))),h=std::max(1,int(GetScreenHeight()*std::clamp(scale,.25,1.)));
  if(!resize(w,h))return false;
- bounces=std::clamp(bounces,1,6);
- if(!hasState_||!sameCamera(cam,previous_)||jd!=jd_||bounces!=bounces_||reflected!=reflected_){samples_=0;previous_=cam;jd_=jd;bounces_=bounces;reflected_=reflected;hasState_=true;}
+ bounces=std::clamp(bounces,1,6);quality=std::clamp(quality,0,2);
+ if(!hasState_||!sameCamera(cam,previous_)||jd!=jd_||bounces!=bounces_||reflected!=reflected_||atmosphere!=atmosphere_||quality!=atmosphericQuality_){samples_=0;previous_=cam;jd_=jd;bounces_=bounces;reflected_=reflected;atmosphere_=atmosphere;atmosphericQuality_=quality;hasState_=true;}
  Vec observer=worldToEcliptic(cam.position);
  float spheres[N*4]{},spins[N]{};int nearest=0;double distance=1e30;
  for(int i=0;i<N;++i){
@@ -376,6 +478,14 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   for(std::size_t i=0;i<std::min<std::size_t>(8,stars.size());++i){auto delta=stars[i].positionAu-observer;auto d=delta.unit(),f=stars[i].tint*stellarFlux(stars[i].luminosity,delta.length());
    dirs[4*i]=float(d.x);dirs[4*i+1]=float(d.y);dirs[4*i+2]=float(d.z);dirs[4*i+3]=1;flux[3*i]=float(f.x);flux[3*i+1]=float(f.y);flux[3*i+2]=float(f.z);}
   float viewport[]={float(w),float(h)};int reflect=reflected?1:0;
+  float air[N*4]{},tints[N*3]{};
+  for(int id=0;id<N;++id){
+   const auto& a=airProfiles[id];air[id*4]=float(a.scaleHeight);air[id*4+1]=float(a.thickness);air[id*4+2]=atmosphere?float(a.density):0.f;
+   tints[id*3]=float(a.tint.x);tints[id*3+1]=float(a.tint.y);tints[id*3+2]=float(a.tint.z);
+  }
+  int airQuality=atmosphere?quality:-1;
+  uniform(trace_,"airProfile[0]",air,SHADER_UNIFORM_VEC4,N);uniform(trace_,"airTint[0]",tints,SHADER_UNIFORM_VEC3,N);
+  uniform(trace_,"airQuality",&airQuality,SHADER_UNIFORM_INT);
   uniform(trace_,"spheres[0]",spheres,SHADER_UNIFORM_VEC4,N);uniform(trace_,"spins[0]",spins,SHADER_UNIFORM_FLOAT,N);
   uniform(trace_,"starDirections[0]",dirs,SHADER_UNIFORM_VEC4,8);uniform(trace_,"starFlux[0]",flux,SHADER_UNIFORM_VEC3,8);
   uniform(trace_,"viewport",viewport,SHADER_UNIFORM_VEC2);uniform(trace_,"sampleCount",&samples_,SHADER_UNIFORM_INT);uniform(trace_,"maxBounces",&bounces,SHADER_UNIFORM_INT);uniform(trace_,"reflectedOn",&reflect,SHADER_UNIFORM_INT);

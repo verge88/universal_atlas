@@ -30,5 +30,20 @@ inline double terrainBrdf(Vec n,Vec v,Vec l,double base,double rough,double f0){
  Vec h=(v+l).unit();double nh=std::max(0.,n.dot(h)),vh=std::max(0.,v.dot(h)),F=terrainFresnel(vh,f0);
  return base*(1.-F)/pi+F*terrainGgxD(nh,rough)*terrainGgxG1(nv,rough)*terrainGgxG1(nl,rough)/std::max(1e-6,4.*nv*nl);
 }
+// Reference interval through a spherical atmosphere in radius units.
+struct PathAirInterval {double begin,end;};
+inline std::optional<PathAirInterval> pathAirInterval(double b,double impact2,double thickness,double solidDistance){
+ double h=(1.+thickness)*(1.+thickness)-impact2;
+ if(thickness<=0.||h<=0.)return {};
+ double lo=std::max(-b,-std::sqrt(h)),hi=std::min(std::sqrt(h),solidDistance-b);
+ if(hi<=lo)return {};
+ return PathAirInterval{lo,hi};
+}
+inline double pathAirVisibility(double radius,double mu,double solarAngle){
+ radius=std::max(1.,radius);
+ double horizon=-std::sqrt(std::max(0.,1.-1./(radius*radius)));
+ double a=std::max(1e-5,solarAngle),x=std::clamp((mu-horizon+a)/(2*a),0.,1.);
+ return x*x*(3.-2.*x);
+}
 inline Vec averageSample(Vec previous,Vec sample,unsigned count){return previous+(sample-previous)/double(count+1);}
 }

@@ -12,6 +12,15 @@ int main(){try{
  auto inside=traceSphere({0,0,0},{1,0,0},{},1);check(inside&&*inside==1,"inside sphere");
  double omega=sphereSolidAngle(1,100000);check(std::abs(omega/(pi*1e-10)-1)<1e-9,"small cone solid angle");
  check(std::abs(sphereSolidAngle(1,2)-2*pi*(1-std::sqrt(.75)))<1e-12,"area light sampling");
+ auto shell=pathAirInterval(3.,0.,.02,2.);
+ check(shell&&std::abs(shell->begin+1.02)<1e-12&&std::abs(shell->end+1.)<1e-12,"atmospheric ray clipped at ground");
+ auto limb=pathAirInterval(3.,1.01,.02,1e30);
+ check(limb&&limb->begin<0&&limb->end>0,"atmospheric limb without ground");
+ check(!pathAirInterval(3.,1.1,.02,1e30)&&!pathAirInterval(3.,0.,.02,1.),"atmospheric miss and foreground occlusion");
+ auto insideAir=pathAirInterval(-1.01,0.,.02,1e30);
+ check(insideAir&&std::abs(insideAir->end-insideAir->begin-.01)<1e-12,"outward atmospheric ray");
+ check(pathAirVisibility(1.,-.1,.003)==0.&&pathAirVisibility(1.,.1,.003)==1.&&std::abs(pathAirVisibility(1.,0.,.003)-.5)<1e-12,"finite sun horizon visibility");
+ check(pathAirVisibility(1.02,-.1,.003)>0.99,"elevated twilight");
  auto mean=averageSample({2,4,6},{4,8,12},1);check(mean.x==3&&mean.y==6&&mean.z==9,"running mean");
  Vec n{0,1,0},v=Vec{.3,.9,.1}.unit(),l=Vec{-.5,.8,.2}.unit();
  check(std::abs(terrainBrdf(n,v,l,.45,.84,.04)-terrainBrdf(n,l,v,.45,.84,.04))<1e-12,"BRDF reciprocity");
