@@ -7,6 +7,15 @@ int main(){try{
  if(planetDetailWeight(100.,128.)!=0.||planetDetailWeight(800.,128.)!=1.)throw std::runtime_error("planet detail footprint");
  if(planetAtmosphereSamples(0)!=8||planetAtmosphereSamples(2)!=24||planetCloudSamples(2)!=8)throw std::runtime_error("planet quality budgets");
  if(planetUltraMap(200.,1)||planetUltraMap(179.,2)||!planetUltraMap(180.,2))throw std::runtime_error("planet texture LOD");
+ constexpr double solarRadius=.003;
+ if(planetSolarIncidence(-.1,solarRadius)!=0.||planetSolarIncidence(.5,solarRadius)!=.5||planetSolarIncidence(0.,solarRadius)<=0.)throw std::runtime_error("finite solar disk horizon");
+ double prev=0.;for(int i=0;i<=200;++i){
+  double mu=-.01+i*.0001,incidence=planetSolarIncidence(mu,solarRadius);
+  if(!std::isfinite(incidence)||incidence<prev-1e-12)throw std::runtime_error("monotone terminator");
+  prev=incidence;
+ }
+ if(planetLunarLambert(0.,.5,.58)!=0.||std::abs(planetLunarLambert(1.,1.,.58)-1.)>1e-12||planetLunarLambert(.3,.5,.58)<=.3)throw std::runtime_error("regolith photometry");
+ if(!std::isfinite(planetAirMass(0.,.00319))||planetAirMass(0.,.00319)<=planetAirMass(.6,.00319)||planetAirMass(.6,.00319)<=planetAirMass(1.,.00319))throw std::runtime_error("finite atmospheric horizon");
  auto nearShell=planetRayInterval(2.,0.,1.016,1.);
  if(!nearShell||std::abs(nearShell->begin-.984)>1e-12||nearShell->end!=1.)throw std::runtime_error("weather shell clipped at surface");
  auto outward=planetRayInterval(-1.005,0.,1.016,100.);
