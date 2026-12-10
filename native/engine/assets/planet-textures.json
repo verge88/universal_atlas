@@ -64,6 +64,24 @@
       "url": "https://www.solarsystemscope.com/textures/download/2k_venus_surface.jpg",
       "projection": "equirectangular",
       "kind": "radar-derived visualization"
+    },
+    {
+      "file": "moon.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_moon.jpg",
+      "projection": "equirectangular",
+      "kind": "lunar surface color"
+    },
+    {
+      "file": "earth_nightmap.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_earth_nightmap.jpg",
+      "projection": "equirectangular",
+      "kind": "observational night lights composite"
+    },
+    {
+      "file": "earth_clouds.jpg",
+      "url": "https://www.solarsystemscope.com/textures/download/2k_earth_clouds.jpg",
+      "projection": "equirectangular",
+      "kind": "static cloud coverage composite"
     }
   ]
 }

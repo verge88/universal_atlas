@@ -1,4 +1,5 @@
 #include "atlas/body_visual.hpp"
+#include "atlas/solar.hpp"
 #include <iostream>
 #include <stdexcept>
 using namespace ua;
@@ -13,5 +14,12 @@ int main(){try{
  for(int id=1;id<=8;++id)if((bodyToWorld(worldToBody(v,id,2460000.),id,2460000.)-v).length()>1e-15)throw std::runtime_error("body frame roundtrip");
  auto t=approachFraction({0,0,5},{0,0,-5},1);
  if(!t||std::abs(*t-.4)>1e-12||approachFraction({2,0,5},{2,0,-5},1)||approachFraction({0,0,5},{0,0,6},1))throw std::runtime_error("swept entry");
+ for(double jd:{2451545.,2460000.,2460100.}){
+ Vec earth=solarBodyPosition(3,jd),moon=solarBodyPosition(moonId,jd),bary=planetPosition(planets[2],jd);
+ double km=(moon-earth).length()*auKm;
+ if(km<360000||km>406000)throw std::runtime_error("Lunar distance");
+ if((earth+(moon-earth)/82.30056-bary).length()>1e-12)throw std::runtime_error("Earth-Moon barycentre");
+ Vec face=spinVector((earth-moon).unit(),bodySpin(moonId,jd));if(face.x<.99)throw std::runtime_error("Approximate tidal locking");
+ }
  std::cout<<"Body visual tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

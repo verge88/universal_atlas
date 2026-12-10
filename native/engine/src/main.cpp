@@ -261,7 +261,7 @@ int main(int argc,char** argv){
     }
     else{
      renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar);
-     renderer.atmosphere(prefs.atmosphere);
+     renderer.atmosphere(prefs.atmosphere);renderer.clouds(prefs.clouds);
      if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset));
     }
     if(hud){

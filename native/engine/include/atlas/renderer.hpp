@@ -21,6 +21,7 @@ class Renderer {
  public:
  ~Renderer();
  void atmosphere(bool on){globes_.atmosphere(on);}
+ void clouds(bool on){globes_.clouds(on);}
  Renderer()=default;
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;
