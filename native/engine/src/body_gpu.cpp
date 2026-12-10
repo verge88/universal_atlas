@@ -17,7 +17,7 @@ uniform vec3 magneticAxis;
 uniform float auroraStrength,auroraOval,auroraTime,auroraHeight;
 uniform float solarFlux,lightGain;
 uniform int bodyId,planetQuality,airSamples,cloudSamples;
-uniform float weatherTime;
+uniform float weatherTime,sunAngularRadius,inspectionFill;
 uniform vec3 extraDir[4],extraRgb[4];
 out vec4 finalColor;
 const float PI=3.141592654;
@@ -113,7 +113,52 @@ vec3 illumination(vec3 n,float shadow){
  for(int i=0;i<4;i++)l+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
  return l;
 }
-vec3 display(vec3 linear){return pow(clamp(1.-exp(-max(linear,vec3(0.))*1.6),0.,1.),vec3(1./2.2));}
+// Finite solar disk: integrate the positive part of incidence over a disk
+// using a smooth approximation, without leaking light deep into the night.
+float solarIncidence(float mu){
+ float a=max(sunAngularRadius,1e-5);
+ float x=clamp((mu+a)/(2.*a),0.,1.);
+ return mu>=a?mu:mu<=-a?0.:a*x*x;
+}
+float lunarLambert(float mu0,float mu,float weight){
+ return mix(mu0,2.*mu0/max(.015,mu0+max(mu,0.)),weight);
+}
+float surfaceScatteringWeight(){
+ if(bodyId==4)return .58;
+ if(bodyId==1||bodyId>=9)return .70;
+ if(gasBody())return .25;
+ return .12;
+}
+// Approximate atmospheric slant optical depth with finite spherical horizon.
+float airMass(float mu){
+ float H=max(airScale,1e-6);
+ float c=max(mu,0.);
+ return 2./max(.001,c+sqrt(c*c+2.*H));
+}
+vec3 extinctionColor(){
+ if(bodyId==4)return vec3(.75,.95,1.20);
+ if(bodyId==3)return vec3(.45,.80,1.45);
+ return vec3(.85,1.,1.15);
+}
+float verticalTau(){return airDensity*sqrt(max(airScale,1e-6));}
+vec3 surfaceLighting(vec3 p,vec3 n,vec3 viewDir,float shadow){
+ float geometric=dot(p,sun);
+ float direct=solarIncidence(geometric);
+ float mu0=min(solarIncidence(dot(n,sun)),direct*2.);
+ float mu=max(0.,dot(n,viewDir));
+ vec3 transmission=airDensity>0.?exp(-extinctionColor()*verticalTau()*airMass(geometric)):vec3(1.);
+ vec3 result=vec3(solarFlux*shadow*lunarLambert(mu0,mu,surfaceScatteringWeight()))*transmission;
+ // Diffuse sky irradiance fades through the actual optical horizon.
+ float skyWidth=sqrt(2.*max(airScale,1e-6));
+ float twilight=smoothstep(-skyWidth*1.6,skyWidth*.5,geometric);
+ result+=solarFlux*airTint*min(.12,verticalTau()*.8)*twilight*(.45+.55*shadow);
+ for(int i=0;i<4;i++)result+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
+ return result;
+}
+vec3 display(vec3 linear){
+ vec3 c=clamp(1.-exp(-max(linear,vec3(0.))*1.6),0.,1.);
+ return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
+}
 vec3 auroraEmission(vec3 p){
  float r=length(p);
  vec3 n=p/max(r,.001);
@@ -160,13 +205,13 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
   vec3 n=q/max(r,.001);
   float lightCos=dot(n,sun);
   float horizon=-sqrt(max(0.,1.-1./max(1.,r*r)));
-  float lit=smoothstep(horizon-.012,horizon+.025,lightCos);
-  float sunPath=1./max(.12,lightCos-horizon+.18);
+  float lit=smoothstep(horizon-sunAngularRadius,horizon+sunAngularRadius,lightCos);
+  float sunPath=airMass(lightCos-horizon);
   float scale=max(airScale,1e-6);
   float dens=airDensity>0.&&r<1.+airHeight?exp(-alt/scale)/sqrt(scale):0.;
   float aerosol=exp(-alt/(scale*.45))/sqrt(scale);
   float airExt=dens*airDensity;
-  vec3 warm=exp(-vec3(.12,.36,.95)*sunPath*.25);
+  vec3 warm=exp(-extinctionColor()*verticalTau()*exp(-alt/scale)*sunPath);
   vec3 airSource=airExt>0.? (airTint*rayleigh+vec3(.8,.71,.58)*mie*.075*aerosol/max(dens,1e-7))*warm*solarFlux*lit:vec3(0.);
   float cloudExt=0.;vec3 cloudSource=vec3(0.);
   if(cloudBand&&cloudOn>.5){
@@ -265,7 +310,11 @@ void main(){
    float gy=surfaceDetail(spinPoint(normalize(mapPoint(p+bitangent*e))),resolution)-fine;
    normal=normalize(p-.65*(gx*tangent+gy*bitangent)*(1.-water));
   }
-  color=material*illumination(normal,shadow);
+  color=material*surfaceLighting(p,normal,-localVector(ray),shadow);
+  // Inspection fill is a display aid, not incident radiation or thermal emission.
+  // Tied to existing Adapt exposure to distance switch; off in physical mode.
+  float night=1.-smoothstep(-.16,.08,dot(p,sun));
+  color+=material*inspectionFill*night;
   if(water>0.){
    vec3 viewDir=-localVector(ray),halfway=normalize(sun+viewDir+vec3(1e-6));
    float nv=max(0.,dot(p,viewDir)),nh=max(0.,dot(p,halfway));
@@ -338,7 +387,7 @@ constexpr OrbitalAir airProfiles[]={
  {{},0,0,0},{{},0,0,0},
  {{1.,.79,.43},.00263,.018,3.8},
  {{.19,.43,1.},.00133,.016,2.1},
- {{.95,.44,.22},.00319,.025,.7},
+ {{.78,.53,.36},.00319,.020,.42},
  {{.67,.73,.85},.00038,.008,1.3},
  {{.92,.76,.49},.00099,.012,1.8},
  {{.32,.82,.91},.00109,.014,1.4},
@@ -401,6 +450,8 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  auto integer=[&](const char* name,int value){SetShaderValue(shader_,GetShaderLocation(shader_,name),&value,SHADER_UNIFORM_INT);};
  integer("bodyId",id);integer("planetQuality",quality_);integer("airSamples",planetAtmosphereSamples(quality_));integer("cloudSamples",planetCloudSamples(quality_));
  scalar(shader_,"weatherTime",plasmaTime_);
+ scalar(shader_,"sunAngularRadius",std::asin(std::min(1.,695700./auKm/std::max(distanceAu,.0047))));
+ scalar(shader_,"inspectionFill",adapt_&&id!=0?lights.solar*.025:0.);
  scalar(shader_,"spin",bodySpin(id,jd));scalar(shader_,"emissive",id==0?1:0);
  // Constant approximate Saturn pole in ecliptic coordinates (no IAU precession).
  vec(shader_,"ringNormal",Vec{std::sin(26.73*pi/180),std::cos(26.73*pi/180),0});
