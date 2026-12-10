@@ -43,14 +43,16 @@
       "url": "https://www.solarsystemscope.com/textures/download/2k_jupiter.jpg",
       "projection": "equirectangular",
       "kind": "cloud tops",
-      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_jupiter.jpg"
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_jupiter.jpg",
+      "ultra_min_width": 4096
     },
     {
       "file": "saturn.jpg",
       "url": "https://www.solarsystemscope.com/textures/download/2k_saturn.jpg",
       "projection": "equirectangular",
       "kind": "cloud tops",
-      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_saturn.jpg"
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_saturn.jpg",
+      "ultra_min_width": 4096
     },
     {
       "file": "uranus.jpg",
@@ -68,7 +70,8 @@
       "file": "venus_surface.jpg",
       "url": "https://www.solarsystemscope.com/textures/download/2k_venus_surface.jpg",
       "projection": "equirectangular",
-      "kind": "radar-derived visualization"
+      "kind": "radar-derived visualization",
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_venus_surface.jpg"
     },
     {
       "file": "moon.jpg",
@@ -81,13 +84,15 @@
       "file": "earth_nightmap.jpg",
       "url": "https://www.solarsystemscope.com/textures/download/2k_earth_nightmap.jpg",
       "projection": "equirectangular",
-      "kind": "observational night lights composite"
+      "kind": "observational night lights composite",
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_earth_nightmap.jpg"
     },
     {
       "file": "earth_clouds.jpg",
       "url": "https://www.solarsystemscope.com/textures/download/2k_earth_clouds.jpg",
       "projection": "equirectangular",
-      "kind": "static cloud coverage composite"
+      "kind": "static cloud coverage composite",
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_earth_clouds.jpg"
     }
   ]
 }
