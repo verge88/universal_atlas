@@ -75,25 +75,35 @@ int main(int argc,char** argv){
   if(starAnimationTest){
    // Offscreen RGBA8 framebuffer readback, independent of front/back window swaps.
    bool ok=true;
-   {StarGpu probe;RenderTexture2D target=LoadRenderTexture(720,480);
+   for(bool safe:{false,true}){
+    StarGpu::forceCompatibility(safe);
+    StarGpu probe;RenderTexture2D target=LoadRenderTexture(720,480);
     if(!IsRenderTextureValid(target))throw std::runtime_error("Stellar animation test framebuffer unavailable");
     Object star;star.id="animation-test";star.kind=Kind::star;star.colorIndex=.65;star.luminositySolar=1;star.absoluteMagnitude=4.83;
     double radius=estimatedRadiusPc(star);star.position={0,0,3*radius};
     std::vector<Object> fixture{star};ua::Camera camera;camera.lookAt({0,0,1});
-    auto frame=[&](double phase,bool detail,bool corona){
+    auto frame=[&](double phase,bool detail,const char* preview=nullptr){
      BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);
-     probe.surfaceEffects(phase,detail,corona,1);
+     probe.surfaceEffects(phase,detail,true,1);
      probe.draw(fixture,{0},camera,720,480,false,false,true,0);
      EndTextureMode();EndDrawing();
      Image im=LoadImageFromTexture(target.texture);if(!im.data)throw std::runtime_error("Stellar test readback failed");
+     if(preview){
+      ImageFlipVertical(&im);
+      if(!ExportImage(im,preview)){UnloadImage(im);throw std::runtime_error("Stellar preview export failed");}
+      ImageFlipVertical(&im);
+     }
      std::vector<unsigned char> data;data.reserve(161*161*3);
      for(int y=160;y<=320;++y)for(int x=280;x<=440;++x){auto p=GetImageColor(im,x,y);data.push_back(p.r);data.push_back(p.g);data.push_back(p.b);}
      UnloadImage(im);return data;
     };
-    auto first=frame(0,true,false),repeat=frame(0,true,false),next=frame(2.4,true,false),normal=frame(0,false,false);
+    auto first=frame(0,true,safe?"native-smoke-star-compatible.png":"native-smoke-star-glsl.png");
+    auto repeat=frame(0,true);
+    auto next=frame(2.4,true,safe?"native-smoke-star-compatible-later.png":"native-smoke-star-glsl-later.png");
+    auto normal=frame(0,false);
     std::size_t changed=0,modeChanged=0,lit=0;for(std::size_t i=0;i<first.size();++i){if(std::abs(int(first[i])-int(next[i]))>4)++changed;if(std::abs(int(first[i])-int(normal[i]))>4)++modeChanged;if(first[i]>40)++lit;}
-    ok=!probe.usingFallback()&&first==repeat&&changed>first.size()/20&&modeChanged>first.size()/20&&lit>first.size()/2;
-    TraceLog(LOG_INFO,"Stellar animation: frozen=%d changed=%zu mode=%zu lit=%zu",int(first==repeat),changed,modeChanged,lit);
+    ok=ok&&(probe.usingFallback()==safe)&&first==repeat&&changed>first.size()/20&&modeChanged>first.size()/20&&lit>first.size()/2;
+    TraceLog(LOG_INFO,"Stellar animation: safe=%d frozen=%d changed=%zu mode=%zu lit=%zu",int(safe),int(first==repeat),changed,modeChanged,lit);
     UnloadRenderTexture(target);
    }
    CloseWindow();if(!ok)throw std::runtime_error("Stellar animation pixel regression");
@@ -368,7 +378,14 @@ int main(int argc,char** argv){
      renderer.stellarSurface(stellarClock,prefs.starSurfaceDetail,prefs.starCorona,prefs.starActivity);
      renderer.stellarPhotography(prefs.exposure,prefs.bloom,prefs.hdr&&!safeLaunch);renderer.labelScale(uiZoom*prefs.fontScale);renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar,gaia&&gaiaPage.empty()?&gaiaArchive.objects():nullptr,gaia&&gaiaPage.empty()?&gaiaArchive.ids():nullptr,gaiaArchive.page());
      renderer.atmosphere(prefs.atmosphere);renderer.clouds(prefs.clouds);renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);
-     if(solar&&prefs.pathTracing&&!safeLaunch){
+     // The path-traced Sun uses a fixed emitter. Use the photosphere renderer
+     // during close inspection so tracing cannot cover up the animated disc.
+     const auto sunCenter=solar?cam.project({},w,h):std::nullopt;
+     const double sunPixels=sunCenter?(solarRadiusKm/(auKm*pcAu))*h/(2.*std::tan(pi/6)*sunCenter->depth):0.;
+     const bool inspectingSun=sunPixels>=resolvedStarPixels
+      &&sunCenter->x>=-sunPixels&&sunCenter->x<=w+sunPixels
+      &&sunCenter->y>=-sunPixels&&sunCenter->y<=h+sunPixels;
+     if(solar&&prefs.pathTracing&&!safeLaunch&&!inspectingSun){
       try{traced=pathRenderer.draw(cam,jd,prefs.pathBounces,prefs.pathScale,prefs.reflectedLight,prefs.autoExposure,prefs.exposure,selected>=offset?selected-offset:-1,emitters);}catch(const std::exception& e){TraceLog(LOG_WARNING,"Path tracing exception: %s",e.what());}
       if(!traced){prefs.pathTracing=false;notice="Path tracing unavailable; raster fallback";}
      }

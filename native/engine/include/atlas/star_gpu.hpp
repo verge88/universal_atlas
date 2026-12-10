@@ -1,5 +1,7 @@
 #pragma once
 #include "atlas/core.hpp"
+#include "raylib.h"
+#include <cstdint>
 #include <array>
 #include <vector>
 namespace ua {
@@ -10,6 +12,15 @@ class StarGpu {
  std::array<float,4> surface_{0,1,1,1};
  bool ready_{},residentModel_{},fallback_{};
  inline static bool forceCompatibility_=false;
+ struct FallbackSurface {
+  Texture2D texture{};
+  std::array<double,16> parameters{};
+  std::uint32_t seed{};
+  double gain{};
+  bool linear{};
+ };
+ FallbackSurface fallbackSurface_;
+ bool drawFallbackSurface(const Object& star,const Camera& cam,float x,float y,float radius,bool linear,double exposure);
  void release() noexcept;
  void drawFallback(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure);
  std::size_t uploads_{};
