@@ -1,0 +1,32 @@
+#pragma once
+#include "atlas/terrain_bvh.hpp"
+#include "atlas/terrain.hpp"
+#include "atlas/atmosphere.hpp"
+#include "raylib.h"
+#include <array>
+namespace ua {
+class TerrainPathGpu {
+ Shader trace_{},display_{};
+ Texture2D triangles_{},nodes_{};
+ std::array<RenderTexture2D,2> targets_{};
+ Vec anchor_{},previousPosition_{},previousSun_{};
+ std::uint64_t revision_{};
+ int width_{},height_{},samples_{},front_{},previousBounces_{};
+ double previousYaw_{},previousPitch_{};
+ Lighting previousLighting_{};
+ bool previousAir_{},previousReflected_{},failed_{},valid_{},state_{};
+ bool init();
+ bool resize(int w,int h);
+ void releaseTargets();
+ public:
+ TerrainPathGpu()=default;
+ ~TerrainPathGpu();
+ TerrainPathGpu(const TerrainPathGpu&)=delete;
+ TerrainPathGpu& operator=(const TerrainPathGpu&)=delete;
+ bool needsGeometry(const SurfaceCamera& camera,std::uint64_t revision)const;
+ bool geometry(std::vector<TraceTriangle> triangles,Vec anchor,std::uint64_t revision);
+ void invalidate(){state_=false;samples_=0;}
+ bool draw(const SurfaceCamera& camera,const PlanetEffects& effects,Texture2D map);
+ int samples()const{return samples_;}
+};
+}

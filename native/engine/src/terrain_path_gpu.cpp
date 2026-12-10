@@ -1,0 +1,190 @@
+#include "atlas/terrain_path_gpu.hpp"
+#include "rlgl.h"
+#include <algorithm>
+#include <limits>
+namespace ua {
+namespace {
+constexpr int dataWidth=1024;
+constexpr const char* traceFS=R"GLSL(#version 330 core
+uniform sampler2D texture0,triangleData,nodeData,surfaceMap;
+uniform vec3 cameraPos,forwardDir,rightDir,upDir,anchorRadius,sun,skyTint;
+uniform vec3 extraDir[4],extraRgb[4];
+uniform vec2 viewport;
+uniform float invRadius,solarFlux,sunAngle,skyStrength,mapOn;
+uniform int sampleCount,maxBounces,reflectedOn;
+out vec4 finalColor;
+const float PI=3.141592653589793;
+uint state;
+float rnd(){state=state*747796405u+2891336453u;uint w=((state>>((state>>28u)+4u))^state)*277803737u;w=(w>>22u)^w;return float(w>>8u)/16777216.;}
+vec4 data(sampler2D t,int i){return texelFetch(t,ivec2(i%1024,i/1024),0);}
+float boxHit(vec3 o,vec3 inv,vec3 lo,vec3 hi,float limit){
+ vec3 a=(lo-o)*inv,b=(hi-o)*inv,mn=min(a,b),mx=max(a,b);
+ float near=max(0.,max(mn.x,max(mn.y,mn.z))),far=min(limit,min(mx.x,min(mx.y,mx.z)));
+ return far>=near?near:1e30;
+}
+struct Hit{int id;float t;vec2 uv;};
+Hit trace(vec3 o,vec3 d,float limit){
+ Hit hit=Hit(-1,limit,vec2(0));
+ vec3 inv=1./(max(abs(d),vec3(1e-15))*mix(vec3(-1.),vec3(1.),step(vec3(0.),d)));
+ int stack[48];int top=1;stack[0]=0;
+ for(int visit=0;visit<4096;visit++){
+  if(top<=0)break;
+  int index=stack[--top];vec4 lo=data(nodeData,index*2),hi=data(nodeData,index*2+1);
+  if(boxHit(o,inv,lo.xyz,hi.xyz,hit.t)>=1e29)continue;
+  int first=int(lo.w+.5),count=int(hi.w+.5);
+  if(count==0){
+   if(top+2>=48)break;
+   vec4 a0=data(nodeData,first*2),a1=data(nodeData,first*2+1),b0=data(nodeData,(first+1)*2),b1=data(nodeData,(first+1)*2+1);
+   float ta=boxHit(o,inv,a0.xyz,a1.xyz,hit.t),tb=boxHit(o,inv,b0.xyz,b1.xyz,hit.t);
+   if(ta<tb){if(tb<1e29)stack[top++]=first+1;if(ta<1e29)stack[top++]=first;}
+   else{if(ta<1e29)stack[top++]=first;if(tb<1e29)stack[top++]=first+1;}
+   continue;
+  }
+  for(int j=0;j<4;j++){
+   if(j>=count)break;int id=first+j,i=id*6;
+   vec3 a=data(triangleData,i).xyz,e1=data(triangleData,i+1).xyz-a,e2=data(triangleData,i+2).xyz-a;
+   vec3 p=cross(d,e2);float det=dot(e1,p);
+   if(abs(det)<1e-12)continue;vec3 s=o-a;float u=dot(s,p)/det;
+   if(u<0.||u>1.)continue;vec3 q=cross(s,e1);float v=dot(d,q)/det,t=dot(e2,q)/det;
+   if(v<0.||u+v>1.||t<=.00001||t>=hit.t)continue;
+   hit=Hit(id,t,vec2(u,v));
+  }
+ }
+ return hit;
+}
+vec3 around(vec3 n,float s,float c,float phi){
+ vec3 u=normalize(cross(abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0),n));
+ return normalize(n*c+s*(u*cos(phi)+cross(n,u)*sin(phi)));
+}
+vec3 sampleCosine(vec3 n){float r=rnd();return around(n,sqrt(r),sqrt(1.-r),2.*PI*rnd());}
+vec3 sunSample(){float m=rnd()*sunAngle*sunAngle*.5;return around(sun,sqrt(max(0.,m*(2.-m))),1.-m,2.*PI*rnd());}
+vec3 radial(vec3 p){return normalize(anchorRadius+p*invRadius);}
+vec3 sky(vec3 d,vec3 p){
+ float day=max(0.,dot(radial(p),sun)),h=max(0.,dot(d,radial(p)));
+ return skyTint*skyStrength*solarFlux*(.15+.85*day)*(.5+.5*sqrt(h));
+}
+vec3 transport(vec3 d,out float coverage){
+ vec3 o=cameraPos,L=vec3(0.),beta=vec3(1.);coverage=0.;bool mirror=false;
+ for(int bounce=0;bounce<6;bounce++){
+  if(bounce>=maxBounces)break;
+  Hit h=trace(o,d,1e30);
+  if(h.id<0){
+   if(bounce>0){
+    L+=beta*sky(d,o);
+    vec3 k=cross(d,sun);if(mirror&&dot(d,sun)>0.&&dot(k,k)<sunAngle*sunAngle)
+     L+=beta*solarFlux/max(PI*sunAngle*sunAngle,1e-9);
+   }
+   break;
+  }
+  if(bounce==0)coverage=1.;
+  int i=h.id*6;vec4 a=data(triangleData,i),b=data(triangleData,i+1),c=data(triangleData,i+2);
+  vec4 na=data(triangleData,i+3);vec3 nb=data(triangleData,i+4).xyz,nc=data(triangleData,i+5).xyz;
+  vec3 p=o+h.t*d;
+  vec3 g=normalize(cross(b.xyz-a.xyz,c.xyz-a.xyz));if(dot(g,d)>0.)g=-g;
+  vec3 n=normalize(na.xyz*(1.-h.uv.x-h.uv.y)+nb*h.uv.x+nc*h.uv.y);if(dot(n,g)<0.)n=-n;
+  if(dot(n,-d)<=0.)n=g;
+  vec3 base=vec3(a.w,b.w,c.w);
+  if(mapOn>.5){vec3 r=radial(p);vec2 uv=vec2(fract(.5-atan(r.z,r.x)/(2.*PI)),.5-asin(clamp(r.y,-1.,1.))/PI);base=texture(surfaceMap,uv).rgb;}
+  base=pow(clamp(base,0.,.98),vec3(2.2));
+  float F=na.w>.5?.0204:.04;F+=(1.-F)*pow(1.-max(0.,dot(n,-d)),5.);
+  o=p+g*max(.0001,length(p)*2e-7);
+  vec3 light=sunSample();float nl=max(0.,dot(n,light));
+  if(nl>0.&&dot(g,light)>0.&&trace(o,light,1e30).id<0)
+   L+=beta*base*(1.-F)*(solarFlux*nl/PI);
+  for(int k=0;k<4;k++){
+   float nd=max(0.,dot(n,extraDir[k]));if(nd>0.&&dot(g,extraDir[k])>0.&&dot(extraRgb[k],extraRgb[k])>0.&&trace(o,extraDir[k],1e30).id<0)
+    L+=beta*base*(1.-F)*extraRgb[k]*(nd/PI);
+  }
+  if(reflectedOn==0||bounce+1>=maxBounces)break;
+  if(rnd()<F){d=reflect(d,n);mirror=true;}
+  else{d=sampleCosine(n);beta*=base;mirror=false;}
+  if(dot(g,d)<=0.)break;
+  if(bounce>=2){float survive=clamp(max(beta.r,max(beta.g,beta.b)),.05,.95);if(rnd()>survive)break;beta/=survive;}
+ }
+ return max(L,vec3(0.));
+}
+void main(){
+ ivec2 pixel=ivec2(gl_FragCoord.xy);state=uint(pixel.x)+uint(pixel.y)*uint(viewport.x)+uint(sampleCount)*1664525u+1013904223u;
+ vec2 uv=(gl_FragCoord.xy+vec2(rnd()-.5,rnd()-.5)-.5*viewport)/viewport.y;
+ vec3 d=normalize(forwardDir+1.154700538*(rightDir*uv.x+upDir*uv.y));
+ float coverage;vec3 c=transport(d,coverage);vec4 value=vec4(c,coverage);
+ if(sampleCount>0){vec4 old=texelFetch(texture0,pixel,0);value=old+(value-old)/float(sampleCount+1);}
+ finalColor=value;
+}
+)GLSL";
+constexpr const char* displayFS=R"GLSL(#version 330 core
+in vec2 fragTexCoord;uniform sampler2D texture0;uniform float gain;out vec4 finalColor;
+void main(){vec4 v=texture(texture0,fragTexCoord);if(v.a<.00001)discard;vec3 c=max(v.rgb/max(v.a,1e-6)*gain,vec3(0.));c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);c=mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));finalColor=vec4(c,clamp(v.a,0.,1.));}
+)GLSL";
+void uniform(Shader s,const char* name,const void* p,int type,int count=1){int loc=GetShaderLocation(s,name);if(loc>=0)SetShaderValueV(s,loc,p,type,count);}
+void vec(Shader s,const char* name,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};uniform(s,name,a,SHADER_UNIFORM_VEC3);}
+void scalar(Shader s,const char* name,double x){float v=float(x);uniform(s,name,&v,SHADER_UNIFORM_FLOAT);}
+bool same(Vec a,Vec b){return a.x==b.x&&a.y==b.y&&a.z==b.z;}
+bool sameLight(const Lighting& a,const Lighting& b){if(a.solar!=b.solar||a.visible!=b.visible)return false;for(int i=0;i<4;++i)if(!same(a.extra[i].direction,b.extra[i].direction)||!same(a.extra[i].rgb,b.extra[i].rgb))return false;return true;}
+Texture2D dataTexture(std::vector<float>& data){
+ int h=int((data.size()/4+dataWidth-1)/dataWidth);data.resize(std::size_t(h)*dataWidth*4);
+ Texture2D t{rlLoadTexture(data.data(),dataWidth,h,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32,1),dataWidth,h,1,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32};
+ if(t.id){SetTextureFilter(t,TEXTURE_FILTER_POINT);SetTextureWrap(t,TEXTURE_WRAP_CLAMP);}return t;
+}
+}
+TerrainPathGpu::~TerrainPathGpu(){releaseTargets();if(triangles_.id)UnloadTexture(triangles_);if(nodes_.id)UnloadTexture(nodes_);if(trace_.id)UnloadShader(trace_);if(display_.id)UnloadShader(display_);}
+void TerrainPathGpu::releaseTargets(){for(auto& t:targets_){if(t.texture.id)rlUnloadTexture(t.texture.id);if(t.id)rlUnloadFramebuffer(t.id);t={};}width_=height_=0;invalidate();}
+bool TerrainPathGpu::init(){
+ if(failed_)return false;if(trace_.id&&display_.id)return true;
+ auto load=[](const char* fs){Shader s=LoadShaderFromMemory(nullptr,fs);return s.id==rlGetShaderIdDefault()?Shader{}:s;};
+ trace_=load(traceFS);display_=load(displayFS);if(!trace_.id||!display_.id){failed_=true;TraceLog(LOG_WARNING,"Terrain path shader failed; raster fallback");return false;}return true;
+}
+bool TerrainPathGpu::needsGeometry(const SurfaceCamera& camera,std::uint64_t revision)const{
+ return !failed_&&(!valid_||revision!=revision_||(camera.position-anchor_).length()>std::max(10.,camera.altitude()*.2));
+}
+bool TerrainPathGpu::geometry(std::vector<TraceTriangle> triangles,Vec anchor,std::uint64_t revision){
+ if(!init())return false;
+ TerrainBvh bvh(std::move(triangles));std::vector<float> td,nd;td.reserve(bvh.triangles.size()*24);nd.reserve(bvh.nodes.size()*8);
+ auto pack=[](std::vector<float>& dest,Vec v,double w){dest.insert(dest.end(),{float(v.x),float(v.y),float(v.z),float(w)});};
+ for(const auto& t:bvh.triangles){pack(td,t.a,t.color.x);pack(td,t.b,t.color.y);pack(td,t.c,t.color.z);pack(td,t.na,t.water?1:0);pack(td,t.nb,0);pack(td,t.nc,0);}
+ const float inf=std::numeric_limits<float>::infinity();
+ auto pad=[&](Vec p,float toward){return Vec{std::nextafter(float(p.x),toward),std::nextafter(float(p.y),toward),std::nextafter(float(p.z),toward)};};
+ for(const auto& n:bvh.nodes){pack(nd,pad(n.lo,-inf),n.first);pack(nd,pad(n.hi,inf),n.count);}
+ if(triangles_.id)UnloadTexture(triangles_);if(nodes_.id)UnloadTexture(nodes_);
+ triangles_=dataTexture(td);nodes_=dataTexture(nd);
+ if(!triangles_.id||!nodes_.id){failed_=true;valid_=false;TraceLog(LOG_WARNING,"Terrain BVH data texture unavailable");return false;}
+ anchor_=anchor;revision_=revision;valid_=true;invalidate();
+ TraceLog(LOG_INFO,"Terrain path BVH: %zu triangles, %zu nodes",bvh.triangles.size(),bvh.nodes.size());return true;
+}
+bool TerrainPathGpu::resize(int w,int h){
+ if(width_==w&&height_==h&&targets_[0].id&&targets_[1].id)return true;
+ releaseTargets();
+ for(auto& t:targets_){t.id=rlLoadFramebuffer();if(t.id){t.texture={rlLoadTexture(nullptr,w,h,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32,1),w,h,1,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32};rlFramebufferAttach(t.id,t.texture.id,RL_ATTACHMENT_COLOR_CHANNEL0,RL_ATTACHMENT_TEXTURE2D,0);}
+  if(!t.id||!t.texture.id||!rlFramebufferComplete(t.id)){releaseTargets();failed_=true;TraceLog(LOG_WARNING,"Terrain path accumulation unavailable");return false;}
+  SetTextureFilter(t.texture,TEXTURE_FILTER_BILINEAR);SetTextureWrap(t.texture,TEXTURE_WRAP_CLAMP);}
+ width_=w;height_=h;front_=0;return true;
+}
+bool TerrainPathGpu::draw(const SurfaceCamera& cam,const PlanetEffects& e,Texture2D map){
+ if(!valid_||!init())return false;
+ int w=std::max(1,int(GetScreenWidth()*std::clamp(e.pathScale,.25,1.))),h=std::max(1,int(GetScreenHeight()*std::clamp(e.pathScale,.25,1.)));
+ if(!resize(w,h))return false;
+ Vec sun=e.actualSun.length()>0?e.actualSun.unit():sunDirection(e.sunAngle);
+ int bounces=std::clamp(e.pathBounces,2,6),reflected=e.pathReflected?1:0;
+ if(!state_||!same(cam.position,previousPosition_)||cam.yaw!=previousYaw_||cam.pitch!=previousPitch_||!same(sun,previousSun_)||!sameLight(e.lighting,previousLighting_)||bounces!=previousBounces_||e.atmosphere!=previousAir_||e.pathReflected!=previousReflected_){
+  samples_=0;state_=true;previousPosition_=cam.position;previousYaw_=cam.yaw;previousPitch_=cam.pitch;previousSun_=sun;previousLighting_=e.lighting;previousBounces_=bounces;previousAir_=e.atmosphere;previousReflected_=e.pathReflected;
+ }
+ if(samples_<256){
+  float viewport[]={float(w),float(h)},dirs[12]{},rgb[12]{};
+  for(int i=0;i<4;++i){auto d=e.lighting.extra[i].direction,c=e.lighting.extra[i].rgb;dirs[3*i]=float(d.x);dirs[3*i+1]=float(d.y);dirs[3*i+2]=float(d.z);rgb[3*i]=float(c.x);rgb[3*i+1]=float(c.y);rgb[3*i+2]=float(c.z);}
+  auto f=cam.forward(),up=cam.viewUp();vec(trace_,"cameraPos",cam.position-anchor_);vec(trace_,"anchorRadius",anchor_/cam.radiusM);scalar(trace_,"invRadius",1/cam.radiusM);
+  vec(trace_,"forwardDir",f);vec(trace_,"rightDir",f.cross(up).unit());vec(trace_,"upDir",up);vec(trace_,"sun",sun);
+  scalar(trace_,"solarFlux",e.lighting.solar*e.lighting.visible);scalar(trace_,"sunAngle",std::clamp(.00465047*std::sqrt(e.lighting.solar),.00001,.03));
+  auto air=atmospherePreset(e.profile);vec(trace_,"skyTint",e.profile==4?Vec{1,.44,.22}:e.profile==2?Vec{1,.79,.43}:Vec{.25,.48,1});scalar(trace_,"skyStrength",e.atmosphere&&air.height>0?.06:0.);
+  scalar(trace_,"mapOn",map.id?1:0);uniform(trace_,"extraDir[0]",dirs,SHADER_UNIFORM_VEC3,4);uniform(trace_,"extraRgb[0]",rgb,SHADER_UNIFORM_VEC3,4);
+  uniform(trace_,"viewport",viewport,SHADER_UNIFORM_VEC2);uniform(trace_,"sampleCount",&samples_,SHADER_UNIFORM_INT);uniform(trace_,"maxBounces",&bounces,SHADER_UNIFORM_INT);uniform(trace_,"reflectedOn",&reflected,SHADER_UNIFORM_INT);
+  int next=1-front_;BeginTextureMode(targets_[next]);BeginShaderMode(trace_);rlDrawRenderBatchActive();rlDisableColorBlend();
+  SetShaderValueTexture(trace_,GetShaderLocation(trace_,"triangleData"),triangles_);SetShaderValueTexture(trace_,GetShaderLocation(trace_,"nodeData"),nodes_);
+  if(map.id)SetShaderValueTexture(trace_,GetShaderLocation(trace_,"surfaceMap"),map);
+  DrawTexturePro(targets_[front_].texture,{0,0,float(w),-float(h)},{0,0,float(w),float(h)},{0,0},0,WHITE);
+  rlDrawRenderBatchActive();rlEnableColorBlend();EndShaderMode();EndTextureMode();front_=next;++samples_;
+  if(samples_==4)TraceLog(LOG_INFO,"Terrain path accumulated 4 samples");
+ }
+ scalar(display_,"gain",e.lighting.gain*std::exp2(e.exposure));BeginShaderMode(display_);
+ DrawTexturePro(targets_[front_].texture,{0,0,float(w),-float(h)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{0,0},0,WHITE);EndShaderMode();return true;
+}
+}
