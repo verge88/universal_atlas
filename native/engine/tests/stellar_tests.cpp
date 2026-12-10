@@ -23,9 +23,19 @@ int main(){try{
  check(stellarFocusDistance(0)==2.,"unknown radius focus");
  Camera view;view.lookAt({0,0,1});
  if(!resolvedStellarVisible(view,{0,0,4},1,720,480)||resolvedStellarVisible(view,{0,0,100},1,720,480)||resolvedStellarVisible(view,{100,0,4},1,720,480)||resolvedStellarVisible(view,{0,0,.5},1,720,480))throw std::runtime_error("stellar inspection visibility");
+ // Display-only limb law and LOD are bounded, continuous and independent of photometry.
+ for(double warm:{0.,.5,1.}){
+  check(stellarLimbDarkening(1.,warm)==1.,"unit disk center");
+  double edge=stellarLimbDarkening(0.,warm);
+  check(edge>.20&&edge<.41&&stellarLimbDarkening(.5,warm)>edge,"quadratic limb falloff");
+ }
+ check(stellarLimbDarkening(0.,1.)<stellarLimbDarkening(0.,0.),"temperature tint limb variation");
+ check(stellarDetailWeight(24.,1.,65.,180.)==0.&&stellarDetailWeight(180.,1.,65.,180.)==1.,"LOD endpoints");
+ check(stellarDetailWeight(120.,.3,65.,180.)<stellarDetailWeight(120.,1.,65.,180.),"limb suppresses unresolved detail");
+ check(stellarFaculaBoost(0.)>stellarFaculaBoost(1.),"limb facula contrast");
  // CPU fallback math is tested even when a hosted Windows runner lacks GL.
  Object fixture;fixture.id="animation-test";auto seed=stellarSeed(fixture);
- std::size_t changed=0,distinct=0,active=0;
+ std::size_t changed=0,distinct=0,active=0,microChanged=0;
  for(int y=0;y<24;++y)for(int x=0;x<48;++x){
   double latitude=pi*(double(y)/23.-.5),longitude=2*pi*x/48.;
   Vec n{std::cos(latitude)*std::cos(longitude),std::sin(latitude),std::cos(latitude)*std::sin(longitude)};
@@ -36,9 +46,13 @@ int main(){try{
   auto e=compatibilityPhotosphere(n,seed,0.,1.,0.);
   check(a.heat==b.heat&&a.lane==b.lane,"frozen photosphere deterministic");
   check(std::isfinite(a.heat)&&a.heat>=.17&&a.heat<=1.55&&a.lane>=0&&a.lane<=1,"visual surface range");
+  auto micro=compatibilityPhotosphere(n,seed,0.,1.,1.,1.,1.);
+  check(std::isfinite(micro.heat)&&micro.heat>=.17&&micro.heat<=1.55,"subgranular heat bounded");
+  microChanged+=std::abs(a.heat-micro.heat)>.005;
   changed+=std::abs(a.heat-c.heat)>.025;distinct+=std::abs(a.heat-d.heat)>.025;active+=std::abs(a.heat-e.heat)>.005;
  }
  check(changed>200&&distinct>200&&active>30,"time, identity and activity affect surface");
+ check(microChanged>100,"resolved subgranular structure");
  auto face=compatibilitySphereHit({0,0,3},{0,0,1},.02);
  check(face&&face->coverage==1&&face->mu==1&&face->normal.z==-1,"opaque center");
  auto edge=compatibilitySphereHit({0,0,3},Vec{1./3.,0,std::sqrt(8./9.)},.02);

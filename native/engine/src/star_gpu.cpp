@@ -115,11 +115,13 @@ vec2 cellularGranules(vec3 p,float time){
  }
  return vec2(sqrt(a),max(0.,sqrt(b)-sqrt(a)));
 }
-float surfacePattern(vec3 n){
+float surfacePattern(vec3 n,float mu){
  float t=surfaceOptions.x;
  vec3 p=rotateStellar(n,t)+vec3(stellarSeed*.17);
  // Continuous LOD blend, not a rescaling of the same lattice as the camera moves.
- float blend=smoothstep(65.,180.,discRadius);
+ float resolvedPixels=discRadius*clamp(mu,.25,1.);
+ float blend=smoothstep(65.,180.,resolvedPixels);
+ float micro=smoothstep(210.,520.,resolvedPixels);
  vec3 drift=vec3(uaStellarValueNoise(p*3.+t*.08),uaStellarValueNoise(p*3.+vec3(4,8,2)-t*.07),uaStellarValueNoise(p*3.+vec3(1,7,5)+t*.06))-.5;
  vec3 q=p+drift*.045;
  vec2 coarse=cellularGranules(q*10.,t*.65);
@@ -133,8 +135,17 @@ float surfacePattern(vec3 n){
  float spots=(.38*penumbra+.62*umbra)*(.58+.42*uaStellarValueNoise(p*21.));
  float faculae=smoothstep(.57,.74,activeRegion)*(1.-smoothstep(.76,.88,activeRegion))*(.5+.5*uaStellarValueNoise(p*32.));
  float pulse=.035*sin(t*1.6+6.2831853*uaStellarValueNoise(p*16.));
- float heat=clamp(.48+.62*lane+.22*core-.38*spots*surfaceOptions.w+.15*faculae*surfaceOptions.w+pulse,.17,1.55);
- return mix(.92+.08*lane,heat,surfaceOptions.y);
+ // Fine turbulent structure is inexpensive compared with a third cellular search.
+ float sub=0.;
+ if(micro>0.){
+  float a=uaStellarValueNoise(q*108.+vec3(t*.17,0.,t*.31));
+  float b=uaStellarValueNoise(q*161.+vec3(7.,t*.26,3.));
+  sub=(.7*a+.3*b-.5)*.28*micro;
+ }
+ float facularLimb=.55+1.15*(1.-mu);
+ float heat=clamp(.48+.62*lane+.22*core-.38*spots*surfaceOptions.w+.15*faculae*facularLimb*surfaceOptions.w+pulse+sub,.17,1.55);
+ // A small disc should not sparkle with unresolved high-frequency granulation.
+ return mix(.94,mix(.92+.08*lane,heat,surfaceOptions.y),smoothstep(24.,65.,resolvedPixels));
 }
 // A few optically thin magnetic-loop illustrations in fixed star coordinates.
 // Evaluate the plane crossing of each arc; only off-limb emission is drawn.
@@ -181,13 +192,15 @@ void main(){
    depth=centerDepth*(b-sqrt(h))*ray.z/centerRadius.z;
    vec3 n=normalize(p-ray*sqrt(h));
    float mu=max(0.,-dot(ray,n));
-   float detail=surfacePattern(stellarWorld(n));
-   float limb=.18+.82*pow(mu,.55);
+   float detail=surfacePattern(stellarWorld(n),mu);
+   float warm=smoothstep(-.05,.27,rgb.r-rgb.b);
+   float x=1.-mu;
+   float limb=1.-mix(.48,.62,warm)*x-mix(.12,.16,warm)*x*x;
    // Enhanced display mode reveals granules without changing incident irradiance.
    float level=mix(surfaceBrightness*1.7,min(surfaceBrightness,.95),surfaceOptions.y);
-   // False color brings out darker lanes while retaining the star's temperature tint.
-   vec3 dye=mix(vec3(1.,.52,.23),vec3(1.,.95,.80),smoothstep(.62,1.22,detail));
-   float warm=smoothstep(-.05,.27,rgb.r-rgb.b);
+   // Cooler lanes are redder; avoid painting every photosphere saturated orange.
+   // Preserve the catalog-derived temperature tint, including hot blue stars.
+   vec3 dye=mix(vec3(1.,.77,.57),vec3(1.,1.03,1.07),smoothstep(.55,1.30,detail));
    vec3 tint=rgb*mix(vec3(1.),dye,surfaceOptions.y*warm);
    light=tint*level*detail*limb;
   }else{
@@ -196,13 +209,19 @@ void main(){
    // Smooth, faint coronal wings, not an opaque enlarged sphere.
    float halo=(.045*exp(-x*16.)+.012*exp(-x*5.))*(1.-smoothstep(.35,.65,x));
    light=rgb*surfaceBrightness*halo;
-   if(surfaceOptions.z>.5&&discRadius>=40.){
+   if(surfaceOptions.z>.5&&discRadius>40.){
+    float coronaLOD=smoothstep(40.,85.,discRadius);
     vec3 n=rotateStellar(stellarWorld(normalize(p)),surfaceOptions.x);
-    float filament=pow(uaStellarValueNoise(n*13.+vec3(stellarSeed*.17)),3.);
-    float stream=filament*(.65+.35*uaStellarValueNoise(n*7.+vec3(surfaceOptions.x*.15,0.,0.)))*exp(-x*8.)*(1.-smoothstep(.35,.64,x));
+    vec3 seed=vec3(stellarSeed*.17);
+    // Broad radial streamers with fine, curved filaments and a soft outer edge.
+    vec3 bend=vec3(n.z,-.2*n.x,-n.x)*x*.18;
+    float region=uaStellarValueNoise((n+bend)*4.+seed);
+    float filament=pow(uaStellarValueNoise((n+bend)*16.+seed),3.);
+    float streamer=pow(region,3.)*exp(-x*4.5)*(1.-smoothstep(.32,.65,x));
+    float thread=filament*exp(-x*10.)*(.45+.55*region);
     float chromosphere=.045*exp(-x*55.);
     float loops=prominence(ray,p,b,surfaceOptions.x)*.42*surfaceOptions.w;
-    light+=rgb*min(surfaceBrightness,1.4)*(stream*.11+chromosphere+loops);
+    light+=rgb*min(surfaceBrightness,1.4)*coronaLOD*(streamer*.12+thread*.09+chromosphere+loops);
    }
   }
  }else if(type>.5&&type<2.5){
@@ -323,7 +342,7 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
  double gain=linear?1.:std::exp2(exposure);
  double focal=h/(2*std::tan(pi/6));
  double disc=focal/center.z;
- double fine=smoothUnit((disc-65.)/115.);
+ double fine=stellarDetailWeight(disc,1.,65.,180.);
  double brightness=std::clamp(std::pow(std::max(2500.,stellarTemperature(star))/solarTemperature,1.15),.55,2.4);
  const std::array<double,25> parameters{right.x,right.y,right.z,up.x,up.y,up.z,
   forward.x,forward.y,forward.z,tint.x,tint.y,tint.z,time,surface_[1],surface_[3],fine,
@@ -344,21 +363,26 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
     Vec ray=Vec{(x-w*.5)/focal,(h*.5-y)/focal,1}.unit();
     auto hit=compatibilitySphereHit(center,ray,pixelWidth);if(!hit)continue;
     auto n=hit->normal;n=right*n.x+up*n.y+forward*n.z;
-    cache.geometry[std::size_t(row)*size+col]={float(n.x),float(n.y),float(n.z),float(.18+.82*std::pow(hit->mu,.55)),float(hit->coverage)};
+    cache.geometry[std::size_t(row)*size+col]={float(n.x),float(n.y),float(n.z),float(hit->mu),float(hit->coverage)};
    }
    cache.view=view;
   }
   cache.pixels.assign(count,{0,0,0,0});
   for(std::size_t i=0;i<count;++i){
    const auto& g=cache.geometry[i];if(g.coverage<=0)continue;
-   Vec n{g.x,g.y,g.z};double alpha=g.coverage,limb=g.limb;
-   auto sample=compatibilityPhotosphere(n,seed,time,fine,surface_[3]);
+   Vec n{g.x,g.y,g.z};double alpha=g.coverage,mu=g.mu;
+   double limb=stellarLimbDarkening(mu,warm);
+   double pixelRadius=std::min(disc,disc*size/std::max(width,height));
+   double localFine=stellarDetailWeight(pixelRadius,mu,65.,180.);
+   double micro=stellarDetailWeight(pixelRadius,mu,85.,125.);
+   auto sample=compatibilityPhotosphere(n,seed,time,localFine,surface_[3],mu,micro);
    double lane=sample.lane,heat=sample.heat;
-   double energy=limb*(detail?heat*std::min(brightness,.95):(.92+.08*lane)*brightness*1.7);
-   double hot=detail?warm*smoothUnit((heat-.55)/.68):0.,dye=detail?warm:0.;
+   double pattern=std::lerp(.94,detail?heat:.92+.08*lane,stellarDetailWeight(pixelRadius,mu,24.,65.));
+   double energy=limb*pattern*(detail?std::min(brightness,.95):brightness*1.7);
+   double hot=detail?warm*smoothUnit((pattern-.55)/.75):0.,dye=detail?warm:0.;
    cache.pixels[i]={displayByte(tint.x*energy,gain,linear),
-    displayByte(tint.y*energy*(1.-dye*.47+hot*.40),gain,linear),
-    displayByte(tint.z*energy*(1.-dye*.76+hot*.56),gain,linear),
+    displayByte(tint.y*energy*(1.-dye*.23+hot*.26),gain,linear),
+    displayByte(tint.z*energy*(1.-dye*.43+hot*.50),gain,linear),
     static_cast<unsigned char>(alpha*255.+.5)};
   }
   rlDrawRenderBatchActive();
@@ -392,7 +416,7 @@ void StarGpu::drawFallbackCorona(const Object& star,const Camera& cam,int w,int 
  };
  for(int i=0;i<8;++i){
   auto loop=stellarProminence(seed,i,time);
-  double energy=.18*loop.pulse*surface_[3];
+  double energy=.18*loop.pulse*surface_[3]*smoothUnit((pixels-40.)/45.);
   Color core{displayByte(tint.x*energy,gain,linear),displayByte(tint.y*energy*.68,gain,linear),displayByte(tint.z*energy*.46,gain,linear),255};
   Color glow{core.r,core.g,core.b,50};
   auto prev=project(prominencePoint(loop,0.));

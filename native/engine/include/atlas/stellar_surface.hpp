@@ -14,6 +14,18 @@ inline double smoothUnit(double x){
  x=std::clamp(x,0.,1.);
  return x*x*(3.-2.*x);
 }
+// Display-space approximations: sample small features only when the projected
+// radius can resolve them, and soften the effect toward the foreshortened limb.
+inline double stellarDetailWeight(double radiusPixels,double mu,double start,double end){
+ return smoothUnit((radiusPixels*std::clamp(mu,.25,1.)-start)/(end-start));
+}
+inline double stellarLimbDarkening(double mu,double warm){
+ double x=1.-std::clamp(mu,0.,1.);warm=std::clamp(warm,0.,1.);
+ return 1.-std::lerp(.48,.62,warm)*x-std::lerp(.12,.16,warm)*x*x;
+}
+inline double stellarFaculaBoost(double mu){
+ return .55+1.15*(1.-std::clamp(mu,0.,1.));
+}
 inline double surfaceNoise(Vec p,std::uint32_t seed){
  const int x=int(std::floor(p.x)),y=int(std::floor(p.y)),z=int(std::floor(p.z));
  const double u=smoothUnit(p.x-x),v=smoothUnit(p.y-y),w=smoothUnit(p.z-z);
@@ -64,7 +76,7 @@ inline double stellarSpotMask(double region){
  return .38*smoothUnit((region-.69)/.11)+.62*smoothUnit((region-.80)/.11);
 }
 struct PhotosphereSample {double lane,heat,spots,faculae;};
-inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,double time,double fine,double activity){
+inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,double time,double fine,double activity,double mu=1.,double micro=0.){
  double angle=.035*time*(1.-.24*normal.y*normal.y),c=std::cos(angle),ss=std::sin(angle);
  Vec q{c*normal.x+ss*normal.z,normal.y,-ss*normal.x+c*normal.z};
  double flow=surfaceNoise(q*6.+Vec{time*.24,0.,0.},seed)-.5;
@@ -75,7 +87,10 @@ inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,
  double region=surfaceNoise(q*5.+Vec{time*.026,0.,0.},seed^0x37a2u);
  double spots=stellarSpotMask(region)*(.58+.42*surfaceNoise(q*23.,seed^0x5219u));
  double facula=smoothUnit((region-.56)*8.)*(1.-smoothUnit((region-.76)*9.));
- double heat=std::clamp(.46+.68*lane+.22*cell-.36*spots*std::clamp(activity,0.,2.)+.12*facula*std::clamp(activity,0.,2.),.17,1.55);
+ // A low-cost subgranular layer for large, genuinely resolved surfaces.
+ double sub=0.;
+ if(micro>0.)sub=(surfaceNoise(warped*65.+Vec{time*.17,0.,time*.31},seed^0x913du)-.5)*.24*std::clamp(micro,0.,1.);
+ double heat=std::clamp(.46+.68*lane+.22*cell-.36*spots*std::clamp(activity,0.,2.)+.12*facula*stellarFaculaBoost(mu)*std::clamp(activity,0.,2.)+sub,.17,1.55);
  return {lane,heat,spots,facula};
 }
 // Camera-space unit sphere. Only the antialiasing edge may be translucent.

@@ -16,7 +16,7 @@ class StarGpu {
   Texture2D texture{};
   std::array<double,25> parameters{};
   std::array<double,18> view{};
-  struct PixelGeometry {float x{},y{},z{},limb{},coverage{};};
+  struct PixelGeometry {float x{},y{},z{},mu{},coverage{};};
   std::vector<PixelGeometry> geometry;
   std::vector<Color> pixels;
   std::uint64_t used{};
