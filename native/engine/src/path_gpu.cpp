@@ -9,7 +9,9 @@ constexpr int N=lastSolarBody+1;
 static_assert(N==15);
 constexpr const char* maps[]={"sun","mercury","venus_atmosphere","earth_daymap","mars","jupiter","saturn","uranus","neptune","moon","io","europa","ganymede","callisto","enceladus"};
 constexpr const char* traceFS=R"GLSL(#version 330 core
-uniform sampler2D texture0,bodyAtlas;
+uniform sampler2D texture0,bodyAtlas,orbitalAtlas,orbitalTable;
+uniform int orbitalOn,orbitalDepth,orbitalColumns,orbitalBody;
+uniform float orbitalBaseDepth;
 uniform vec4 spheres[15];
 uniform vec4 starDirections[8];
 uniform vec3 starFlux[8];
@@ -54,13 +56,45 @@ vec3 coneSample(vec3 delta,float omega){
  float m=rnd()*omega/(2.*PI);
  return directionAround(normalize(delta),sqrt(max(0.,m*(2.-m))),1.-m,2.*PI*rnd());
 }
-vec3 bodyColor(int id,vec3 n){
+vec3 cubeUV(vec3 p){
+ vec3 a=abs(p);vec2 uv;float face;
+ if(a.x>=a.y&&a.x>=a.z){face=p.x>=0.?0.:1.;uv=vec2(p.x>=0.?-p.z:p.z,p.y)/max(a.x,1e-8);}
+ else if(a.y>=a.z){face=p.y>=0.?2.:3.;uv=vec2(p.x,p.y>=0.?-p.z:p.z)/max(a.y,1e-8);}
+ else{face=p.z>=0.?4.:5.;uv=vec2(p.z>=0.?p.x:-p.x,p.y)/max(a.z,1e-8);}
+ return vec3(clamp(uv*.5+.5,vec2(0.),vec2(.99999994)),face);
+}
+vec3 orbitalLevel(vec3 cube,int level,vec3 base){
+ int n=1<<level,maxSide=1<<orbitalDepth;
+ ivec2 ij=ivec2(floor(cube.xy*float(n)));
+ int row=int(cube.z)*(2*maxSide-1)+n-1+ij.y;
+ ivec4 entry=ivec4(floor(texelFetch(orbitalTable,ivec2(ij.x,row),0)*255.+.5));
+ if(entry.a==0||float(entry.b)<=orbitalBaseDepth)return base;
+ vec2 local=fract(cube.xy*float(1<<entry.b));
+ vec2 uv=(vec2(entry.xy)*130.+1.+local*128.)/(float(orbitalColumns)*130.);
+ return textureLod(orbitalAtlas,uv,0.).rgb;
+}
+vec3 orbitalMaterial(vec3 p,vec3 base,float resolution){
+ if(orbitalOn==0)return base;
+ vec3 cube=cubeUV(p);
+ // One cube-face spans roughly two normal-coordinate units. Continuous
+ // adjacent-level blending reduces visible transitions during zoom.
+ float lod=clamp(log2(max(1.,2.*resolution/128.)),0.,float(orbitalDepth));
+ int lo=int(floor(lod)),hi=min(orbitalDepth,lo+1);
+ return mix(orbitalLevel(cube,lo,base),orbitalLevel(cube,hi,base),fract(lod));
+}
+vec3 bodyColor(int id,vec3 n,float resolution){
  float lon=atan(n.z,n.x);
  vec2 uv=vec2(fract(.5-lon/(2.*PI)+spins[id]),.5-asin(clamp(n.y,-1.,1.))/PI);
  vec2 cell=vec2(float(id%4),float(id/4));
  // Inset half a texel to avoid filtering across atlas boundaries.
  vec2 local=clamp(uv,vec2(.5/1024.,.5/512.),vec2(1.-.5/1024.,1.-.5/512.));
- return pow(max(texture(bodyAtlas,(cell+local)/4.).rgb,vec3(0.)),vec3(2.2));
+ vec3 base=textureLod(bodyAtlas,(cell+local)/4.,0.).rgb;
+ if(orbitalOn==1&&id==orbitalBody&&resolution>0.){
+  float a=spins[id]*2.*PI,c=cos(a),s=sin(a);
+  vec3 p=vec3(c*n.x+s*n.z,n.y,-s*n.x+c*n.z);
+  base=orbitalMaterial(p,base,resolution);
+ }
+ return mix(base/12.92,pow((base+.055)/1.055,vec3(2.4)),step(vec3(.04045),base));
 }
 float f0(int id,vec3 base){if(id==3&&base.b>base.r*1.35&&base.b>base.g*1.15)return .0204;if(id==11||id==14)return .035;return .04;}
 vec3 transport(vec3 ray,out float coverage){
@@ -72,7 +106,9 @@ vec3 transport(vec3 ray,out float coverage){
   if(h.id<0)break;
   if(bounce==0)coverage=1.;
   if(h.id==0){if(!previousDiffuse)radiance+=throughput*SUN;break;}
-  int id=h.id;vec3 n=h.n,base=bodyColor(id,n);
+  int id=h.id;vec3 n=h.n;
+  float footprint=bounce==0?viewport.y/1.1547005*spheres[id].w/max(h.t,1e-12)*max(0.,dot(n,-ray)):0.;
+  vec3 base=bodyColor(id,n,footprint);
   float F=f0(id,base);F+= (1.-F)*pow(1.-max(0.,dot(n,-ray)),5.);
   anchor=id;offset=n*spheres[id].w*1.00002;
   // Next-event estimation: uniformly sample the visible solid angle of the Sun.
@@ -187,7 +223,7 @@ bool PathGpu::resize(int w,int h){
  }
  width_=w;height_=h;front_=0;TraceLog(LOG_INFO,"Path tracing RGBA32F: %dx%d",w,h);return true;
 }
-bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars){
+bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars,bool virtualTextures,int cacheMiB){
  if(!init())return false;
  int w=std::max(1,int(GetScreenWidth()*std::clamp(scale,.25,1.))),h=std::max(1,int(GetScreenHeight()*std::clamp(scale,.25,1.)));
  if(!resize(w,h))return false;
@@ -200,6 +236,32 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   spheres[4*i]=float(p.x);spheres[4*i+1]=float(p.y);spheres[4*i+2]=float(p.z);spheres[4*i+3]=float(radius);spins[i]=float(bodySpin(i,jd));
   if(p.length()-radius<distance){distance=p.length()-radius;nearest=i;}
  }
+ // Stream only the nearest or selected visible rocky body; the low-res
+ // atlas remains available for every other body and secondary bounce.
+ int candidate=selected>0&&selected<N?selected:nearest;
+ auto rocky=[](int id){return id==1||id==3||id==4||id>=moonId;};
+ Texture2D table{},pages{};
+ int activeBody=-1;
+ if(virtualTextures&&rocky(candidate)){
+  Vec delta=solarBodyPosition(candidate,jd)-observer;
+  double radius=solarBodyRadius(candidate)/auKm,focal=h/1.154700538;
+  auto forward=worldToEcliptic(cam.forward()).unit(),right=worldToEcliptic(cam.right()).unit(),up=worldToEcliptic(cam.up()).unit();
+  if(radius>0.&&delta.length()>radius&&focal*radius/(delta.length()-radius)>60.&&
+     bodyBounds({delta.dot(right),delta.dot(up),delta.dot(forward)},radius,w,h)){
+   auto source=std::filesystem::path(GetApplicationDirectory())/"data"/"surface-pages"/maps[candidate];
+   Vec bodyObserver=spinVector(delta*(-1./radius),bodySpin(candidate,jd));
+   auto wanted=orbitalColorTiles(bodyObserver,focal,96,7);
+   virtualColor_.prepareObserver(source,cacheMiB,bodyObserver,wanted);
+   if(virtualColor_.depth()>1&&virtualColor_.cached()){
+    table=virtualColor_.pageTable();pages=virtualColor_.texture();
+    if(table.id&&pages.id)activeBody=candidate;
+   }
+  }
+ }
+ if(!virtualTextures&&virtualColor_.texture().id)virtualColor_.reset();
+ // Do not average samples made with different albedo residency.
+ if(activeBody!=colorBody_||(activeBody>=0&&colorRevision_!=virtualColor_.revision()))samples_=0;
+ colorBody_=activeBody;colorRevision_=virtualColor_.revision();
  if(samples_<256){
   float dirs[32]{},flux[24]{};
   for(std::size_t i=0;i<std::min<std::size_t>(8,stars.size());++i){auto delta=stars[i].positionAu-observer;auto d=delta.unit(),f=stars[i].tint*stellarFlux(stars[i].luminosity,delta.length());
@@ -208,10 +270,19 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   uniform(trace_,"spheres[0]",spheres,SHADER_UNIFORM_VEC4,N);uniform(trace_,"spins[0]",spins,SHADER_UNIFORM_FLOAT,N);
   uniform(trace_,"starDirections[0]",dirs,SHADER_UNIFORM_VEC4,8);uniform(trace_,"starFlux[0]",flux,SHADER_UNIFORM_VEC3,8);
   uniform(trace_,"viewport",viewport,SHADER_UNIFORM_VEC2);uniform(trace_,"sampleCount",&samples_,SHADER_UNIFORM_INT);uniform(trace_,"maxBounces",&bounces,SHADER_UNIFORM_INT);uniform(trace_,"reflectedOn",&reflect,SHADER_UNIFORM_INT);
+  int orbitalOn=activeBody>=0?1:0,depth=virtualColor_.depth(),columns=virtualColor_.columns();
+  float baseDepth=1.f;
+  uniform(trace_,"orbitalOn",&orbitalOn,SHADER_UNIFORM_INT);uniform(trace_,"orbitalBody",&activeBody,SHADER_UNIFORM_INT);
+  uniform(trace_,"orbitalDepth",&depth,SHADER_UNIFORM_INT);uniform(trace_,"orbitalColumns",&columns,SHADER_UNIFORM_INT);
+  uniform(trace_,"orbitalBaseDepth",&baseDepth,SHADER_UNIFORM_FLOAT);
   vec(trace_,"forwardDir",worldToEcliptic(cam.forward()).unit());vec(trace_,"rightDir",worldToEcliptic(cam.right()).unit());vec(trace_,"upDir",worldToEcliptic(cam.up()).unit());
   int next=1-front_;BeginTextureMode(targets_[next]);BeginShaderMode(trace_);
   rlDrawRenderBatchActive();rlDisableColorBlend();
   SetShaderValueTexture(trace_,GetShaderLocation(trace_,"bodyAtlas"),atlas_);
+  if(activeBody>=0){
+   SetShaderValueTexture(trace_,GetShaderLocation(trace_,"orbitalAtlas"),pages);
+   SetShaderValueTexture(trace_,GetShaderLocation(trace_,"orbitalTable"),table);
+  }
   DrawTexturePro(targets_[front_].texture,{0,0,float(w),-float(h)},{0,0,float(w),float(h)},{0,0},0,WHITE);
   rlDrawRenderBatchActive();rlEnableColorBlend();EndShaderMode();EndTextureMode();front_=next;++samples_;
   if(samples_==4||samples_==256)TraceLog(LOG_INFO,"Path tracing accumulated %d samples",samples_);

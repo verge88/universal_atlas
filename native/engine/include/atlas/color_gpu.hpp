@@ -15,7 +15,7 @@ class ColorGpu {
  std::unordered_set<std::uint64_t> failed_;
  std::vector<int> free_;
  std::future<std::vector<Page>> pending_;
- std::uint64_t frame_=0;
+ std::uint64_t frame_=0,revision_=0;
  int columns_=0,budget_=0,depth_=-1;
  bool upload(const Page& page);
  public:
@@ -28,6 +28,7 @@ class ColorGpu {
  void prepareObserver(const std::filesystem::path& source,int mib,Vec observer,const std::vector<Tile>& active);
  Texture2D pageTable();
  int depth()const{return depth_;}
+ std::uint64_t revision()const{return revision_;}
  int columns()const{return columns_;}
  std::optional<std::array<float,4>> lookup(Tile geometry)const;
  Texture2D texture()const{return atlas_;}

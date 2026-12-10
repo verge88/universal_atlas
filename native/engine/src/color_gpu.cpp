@@ -6,14 +6,14 @@ namespace ua {
 void ColorGpu::reset(){
  if(pending_.valid()){try{(void)pending_.get();}catch(...){}}
  if(atlas_.id)UnloadTexture(atlas_);
- if(table_.id)UnloadTexture(table_);table_={};tableDirty_=true;
+ if(table_.id)UnloadTexture(table_);table_={};tableDirty_=true;++revision_;
  atlas_={};source_.clear();cache_.clear();failed_.clear();free_.clear();columns_=budget_=0;depth_=-1;frame_=0;
 }
 bool ColorGpu::upload(const Page& p){
  if(p.bytes.size()!=colorPageBytes||free_.empty())return false;
  int slot=free_.back();free_.pop_back();
  UpdateTextureRec(atlas_,{float(slot%columns_*colorSide),float(slot/columns_*colorSide),float(colorSide),float(colorSide)},p.bytes.data());
- cache_[p.tile.id]={slot,frame_,p.tile};tableDirty_=true;return true;
+ cache_[p.tile.id]={slot,frame_,p.tile};tableDirty_=true;++revision_;return true;
 }
 void ColorGpu::prepare(const std::filesystem::path& source,int mib,const SurfaceCamera& camera,const std::vector<Tile>& active){
  prepareObserver(source,mib,camera.position/camera.radiusM,active);
@@ -45,7 +45,7 @@ void ColorGpu::prepareObserver(const std::filesystem::path& source,int mib,Vec o
  auto room=[&]{
   if(!free_.empty())return true;auto old=cache_.end();
   for(auto it=cache_.begin();it!=cache_.end();++it)if(!needed.contains(it->first)&&(old==cache_.end()||it->second.used<old->second.used))old=it;
-  if(old==cache_.end())return false;free_.push_back(old->second.slot);cache_.erase(old);tableDirty_=true;return true;
+  if(old==cache_.end())return false;free_.push_back(old->second.slot);cache_.erase(old);tableDirty_=true;++revision_;return true;
  };
  if(pending_.valid()&&pending_.wait_for(std::chrono::seconds(0))==std::future_status::ready){
   try{for(auto& p:pending_.get()){if(p.bytes.size()!=colorPageBytes){failed_.insert(p.tile.id);continue;}if(needed.contains(p.tile.id)&&!cache_.contains(p.tile.id)&&room())upload(p);}}

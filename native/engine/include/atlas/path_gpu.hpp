@@ -1,11 +1,15 @@
 #pragma once
 #include "atlas/lighting.hpp"
+#include "atlas/color_gpu.hpp"
 #include "raylib.h"
 #include <array>
 namespace ua {
 class PathGpu {
  Shader trace_{},display_{};
  Texture2D atlas_{};
+ ColorGpu virtualColor_;
+ std::uint64_t colorRevision_=0;
+ int colorBody_=-1;
  std::array<RenderTexture2D,2> targets_{};
  int width_{},height_{},samples_{},front_{};
  bool failed_{},hasState_{};
@@ -25,6 +29,6 @@ class PathGpu {
  int samples()const{return samples_;}
  int width()const{return width_;}
  int height()const{return height_;}
- bool draw(const Camera& camera,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars);
+ bool draw(const Camera& camera,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars,bool virtualTextures=true,int cacheMiB=16);
 };
 }
