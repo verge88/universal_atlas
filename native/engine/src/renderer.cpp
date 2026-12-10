@@ -93,7 +93,8 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
    continue;
   }
   bool detailed=traced;
-  if(!traced&&b.i==0&&world&&!solarContrastActive_&&sunCatalog_&&sunIndex_&&b.actual>=2){
+  if(!traced&&b.i==0&&world&&sunCatalog_&&sunIndex_&&
+     (resolvedStellarVisible(cam,b.position,b.worldRadius,w,h)||(!solarContrastActive_&&b.actual>=2))){
    localSun_.draw(*sunCatalog_,{*sunIndex_},cam,w,h,false,false,starHalos_,starExposure_);
    detailed=true;
   }

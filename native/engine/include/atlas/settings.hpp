@@ -5,7 +5,7 @@ struct Preferences {
  int fps=60,windowSize=4;
  bool vsync=false,fullscreen=false,invertY=false,showFps=true,showProvenance=true;
  double uiScale=1.5,fontScale=1.;
- bool starSurfaceDetail=true,starAnimation=true,starCorona=true;
+ bool starSurfaceDetail=true,starAnimation=true,starCorona=true,compatibilityStars=false;
  double starAnimationRate=1.,starActivity=1.;
  bool solarSystemContrast=true;
  double solarBackgroundDim=2.8;

@@ -56,7 +56,7 @@ int main(int argc,char** argv){
  bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false,colorPageTest=false,orbitalOcclusionTest=false,materialGpuTest=false;int smoke=0;
  try{
   for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--orbital-occlusion-test")orbitalOcclusionTest=true;else if(a=="--material-gpu-test")materialGpuTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
-  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.11.3 startup");}
+  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.11.4 startup");}
   auto objects=loadCatalog(catalogPath);
   if(!gaiaPage.empty()){auto page=loadCatalog(gaiaPage,100000);for(const auto& o:page)if(!isGaia(o))throw std::runtime_error("Not a Gaia star page");std::erase_if(objects,[](const auto& o){return isGaia(o);});objects.insert(objects.end(),std::make_move_iterator(page.begin()),std::make_move_iterator(page.end()));}
   GaiaPages gaiaArchive(gaiaDir.empty()?catalogPath.parent_path()/"gaia":gaiaDir);
@@ -71,7 +71,7 @@ int main(int argc,char** argv){
   if(check)return 0;
   const SpatialIndex spatial(objects);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=gaiaArchive.available()||std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.3");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.4");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   StarGpu::forceCompatibility(safeLaunch||safeStars||starFallbackTest);
   if(materialGpuTest){
@@ -210,25 +210,35 @@ int main(int argc,char** argv){
   if(starAnimationTest){
    // Offscreen RGBA8 framebuffer readback, independent of front/back window swaps.
    bool ok=true;
-   {StarGpu probe;RenderTexture2D target=LoadRenderTexture(720,480);
+   for(bool safe:{false,true}){
+    StarGpu::forceCompatibility(safe);
+    StarGpu probe;RenderTexture2D target=LoadRenderTexture(720,480);
     if(!IsRenderTextureValid(target))throw std::runtime_error("Stellar animation test framebuffer unavailable");
     Object star;star.id="animation-test";star.kind=Kind::star;star.colorIndex=.65;star.luminositySolar=1;star.absoluteMagnitude=4.83;
     double radius=estimatedRadiusPc(star);star.position={0,0,3*radius};
     std::vector<Object> fixture{star};ua::Camera camera;camera.lookAt({0,0,1});
-    auto frame=[&](double phase,bool detail,bool corona){
+    auto frame=[&](double phase,bool detail,const char* preview=nullptr){
      BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);
-     probe.surfaceEffects(phase,detail,corona,1);
+     probe.surfaceEffects(phase,detail,true,1);
      probe.draw(fixture,{0},camera,720,480,false,false,true,0);
      EndTextureMode();EndDrawing();
      Image im=LoadImageFromTexture(target.texture);if(!im.data)throw std::runtime_error("Stellar test readback failed");
+     if(preview){
+      ImageFlipVertical(&im);
+      if(!ExportImage(im,preview)){UnloadImage(im);throw std::runtime_error("Stellar preview export failed");}
+      ImageFlipVertical(&im);
+     }
      std::vector<unsigned char> data;data.reserve(161*161*3);
      for(int y=160;y<=320;++y)for(int x=280;x<=440;++x){auto p=GetImageColor(im,x,y);data.push_back(p.r);data.push_back(p.g);data.push_back(p.b);}
      UnloadImage(im);return data;
     };
-    auto first=frame(0,true,false),repeat=frame(0,true,false),next=frame(2.4,true,false),normal=frame(0,false,false);
+    auto first=frame(0,true,safe?"native-smoke-star-compatible.png":"native-smoke-star-glsl.png");
+    auto repeat=frame(0,true);
+    auto next=frame(2.4,true,safe?"native-smoke-star-compatible-later.png":"native-smoke-star-glsl-later.png");
+    auto normal=frame(0,false);
     std::size_t changed=0,modeChanged=0,lit=0;for(std::size_t i=0;i<first.size();++i){if(std::abs(int(first[i])-int(next[i]))>4)++changed;if(std::abs(int(first[i])-int(normal[i]))>4)++modeChanged;if(first[i]>40)++lit;}
-    ok=!probe.usingFallback()&&first==repeat&&changed>first.size()/20&&modeChanged>first.size()/20&&lit>first.size()/2;
-    TraceLog(LOG_INFO,"Stellar animation: frozen=%d changed=%zu mode=%zu lit=%zu",int(first==repeat),changed,modeChanged,lit);
+    ok=ok&&(probe.usingFallback()==safe)&&first==repeat&&changed>first.size()/20&&modeChanged>first.size()/20&&lit>first.size()/2;
+    TraceLog(LOG_INFO,"Stellar animation: safe=%d frozen=%d changed=%zu mode=%zu lit=%zu",int(safe),int(first==repeat),changed,modeChanged,lit);
     UnloadRenderTexture(target);
    }
    CloseWindow();if(!ok)throw std::runtime_error("Stellar animation pixel regression");
@@ -499,6 +509,7 @@ int main(int argc,char** argv){
     }
     else{
      if(gaia&&gaiaArchive.available()&&gaiaPage.empty()&&!smoke&&!inputTest)gaiaArchive.update(cam,w,h,budget);
+     StarGpu::forceCompatibility(safeLaunch||safeStars||prefs.compatibilityStars);
      if(prefs.starAnimation)stellarClock+=std::min(.1,double(GetFrameTime()))*prefs.starAnimationRate;
      renderer.stellarSurface(stellarClock,prefs.starSurfaceDetail,prefs.starCorona,prefs.starActivity);
      double contrastWeight=prefs.solarSystemContrast&&solar?solarContrastWeight(cam.position):0.;
@@ -507,7 +518,10 @@ int main(int argc,char** argv){
      renderer.atmosphere(prefs.atmosphere);renderer.clouds(prefs.clouds);renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);
      // Distant catalog volumes and their labels are background, not HUD overlays.
      renderer.additional(objects,extraIds,cam,selected,filter,w,h,!solar);
-     if(solar&&prefs.pathTracing&&!safeLaunch){
+     // Near the Sun preserve its animated photosphere, even when orbital path
+     // tracing is requested. The tracing preference is unchanged.
+     const bool inspectingSun=solar&&resolvedStellarVisible(cam,{},solarRadiusKm/(auKm*pcAu),w,h);
+     if(solar&&prefs.pathTracing&&!safeLaunch&&!inspectingSun){
       try{traced=pathRenderer.draw(cam,jd,prefs.pathBounces,prefs.pathScale,prefs.reflectedLight,prefs.autoExposure,prefs.exposure,selected>=offset?selected-offset:-1,emitters);}catch(const std::exception& e){TraceLog(LOG_WARNING,"Path tracing exception: %s",e.what());}
       if(!traced){prefs.pathTracing=false;notice="Path tracing unavailable; raster fallback";}
      }
@@ -520,7 +534,7 @@ int main(int argc,char** argv){
     }
     Camera2D uiCamera{};uiCamera.zoom=uiZoom;BeginMode2D(uiCamera);
     if(hud){
-     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.3",24,24,20,RAYWHITE);
+     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.4",24,24,20,RAYWHITE);
      uiText(black?"Schwarzschild black hole":deep?deepName(deepKind):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
      uiText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);uiText("5 Terrain  6 Deep  7 Black hole  / Search",24,99,15,LIGHTGRAY);
      uiText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);uiText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);

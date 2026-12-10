@@ -20,5 +20,7 @@ int main(){try{
  check(std::abs(stellarFocusDistance(1e-7)/1e-7-150)<1e-10,"star focus distance");
  check(2000/(2*std::tan(pi/6)*150)<resolvedStarPixels,"focus remains unresolved at 2000p");
  check(stellarFocusDistance(0)==2.,"unknown radius focus");
+ Camera view;view.lookAt({0,0,1});
+ if(!resolvedStellarVisible(view,{0,0,4},1,720,480)||resolvedStellarVisible(view,{0,0,100},1,720,480)||resolvedStellarVisible(view,{100,0,4},1,720,480)||resolvedStellarVisible(view,{0,0,.5},1,720,480))throw std::runtime_error("stellar inspection visibility");
  std::cout<<"Stellar photometry tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

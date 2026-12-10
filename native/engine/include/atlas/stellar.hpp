@@ -1,5 +1,6 @@
 #pragma once
 #include "atlas/core.hpp"
+#include "atlas/body_visual.hpp"
 #include <algorithm>
 namespace ua {
 inline constexpr double solarRadiusKm=695700,solarTemperature=5772,solarIrradiance=1361;
@@ -41,6 +42,12 @@ inline double estimatedRadiusPc(const Object& o){
 // Photographic focus keeps the apparent disc small; manual flight can resolve it.
 inline double stellarFocusDistance(double radiusPc){return radiusPc>0?std::max(150.*radiusPc,1e-10):2.;}
 inline constexpr double resolvedStarPixels=24.;
+inline bool resolvedStellarVisible(const Camera& camera,Vec center,double radius,int w,int h){
+ if(!(radius>0&&w>0&&h>0))return false;
+ Vec d=center-camera.position;double z=d.dot(camera.forward());
+ if(z<=1e-12||d.length()<=radius||radius*h/(2*std::tan(pi/6)*z)<resolvedStarPixels)return false;
+ return bodyBounds({d.dot(camera.right()),d.dot(camera.up()),z},radius,w,h).has_value();
+}
 inline double absoluteDisplayMagnitude(const Object& o){
  if(o.absoluteMagnitude<90)return o.absoluteMagnitude;
  if(o.apparentMagnitude<90&&o.distancePc>0)return o.apparentMagnitude-5*std::log10(o.distancePc/10.);

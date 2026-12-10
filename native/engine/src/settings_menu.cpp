@@ -72,7 +72,7 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
  case 5:r.toggle("Interstellar dust",p.dust);r.toggle("Synthetic star particles",p.modelStars);text("Model illustrations, not observed internal structure.",x,r.y+10,13,muted);break;
  case 6:r.toggle("Gravitational lensing",p.lensing);r.toggle("Accretion disk",p.disk);r.toggle("Relativistic brightness",p.shift);r.toggle("Disk texture animation",p.diskMotion);break;
  case 8:r.toggle("Compatibility mode",p.compatibility);r.toggle("HDR scene framebuffer",p.hdr);r.slider("Exposure (EV)",p.exposure,-3,3,.1);r.toggle("Optical glow / bloom",p.bloom);r.toggle("Solar-system contrast",p.solarSystemContrast);r.slider("Solar background dim (EV)",p.solarBackgroundDim,0,4,.1);text("Inside 250 AU: dim star background; fade out by 500 AU.",x,r.y+3,12,muted);break;
- case 10:r.toggle("Enhanced surface detail",p.starSurfaceDetail);r.toggle("Animate photosphere",p.starAnimation);r.toggle("Corona / prominences",p.starCorona);r.slider("Animation speed",p.starAnimationRate,.1,4,.1);r.slider("Stellar activity (visual)",p.starActivity,0,2,.1);text("Visual animation; physical luminosity unchanged.",x,r.y+3,12,muted);break;
+ case 10:r.toggle("Compatibility star renderer",p.compatibilityStars);r.toggle("Enhanced surface detail",p.starSurfaceDetail);r.toggle("Animate photosphere",p.starAnimation);r.toggle("Corona / prominences",p.starCorona);r.slider("Animation speed",p.starAnimationRate,.1,4,.1);r.slider("Stellar activity (visual)",p.starActivity,0,2,.1);text("Both renderers animate. Physical luminosity unchanged.",x,r.y+3,12,muted);break;
  case 9:{
   r.toggle("Global path tracing",p.pathTracing);
   double b=p.pathBounces;r.slider("Path vertices",b,2,6,1);p.pathBounces=int(b);
