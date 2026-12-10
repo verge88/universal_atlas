@@ -15,6 +15,7 @@
 #include "atlas/additional_visual.hpp"
 #include "atlas/gaia_pages.hpp"
 #include "atlas/solar_visibility.hpp"
+#include "atlas/materials.hpp"
 #include "raylib.h"
 #include "rlgl.h"
 #include <algorithm>
@@ -52,9 +53,9 @@ static std::string units(double pc){
 int main(int argc,char** argv){
  std::filesystem::path catalogPath=std::filesystem::path(GetApplicationDirectory())/"data"/"catalog.tsv";
  std::filesystem::path gaiaDir,gaiaPage;
- bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false,colorPageTest=false,orbitalOcclusionTest=false;int smoke=0;
+ bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false,colorPageTest=false,orbitalOcclusionTest=false,materialGpuTest=false;int smoke=0;
  try{
-  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--orbital-occlusion-test")orbitalOcclusionTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
+  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--orbital-occlusion-test")orbitalOcclusionTest=true;else if(a=="--material-gpu-test")materialGpuTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
   if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.11.3 startup");}
   auto objects=loadCatalog(catalogPath);
   if(!gaiaPage.empty()){auto page=loadCatalog(gaiaPage,100000);for(const auto& o:page)if(!isGaia(o))throw std::runtime_error("Not a Gaia star page");std::erase_if(objects,[](const auto& o){return isGaia(o);});objects.insert(objects.end(),std::make_move_iterator(page.begin()),std::make_move_iterator(page.end()));}
@@ -70,9 +71,48 @@ int main(int argc,char** argv){
   if(check)return 0;
   const SpatialIndex spatial(objects);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=gaiaArchive.available()||std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.3");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.3");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   StarGpu::forceCompatibility(safeLaunch||safeStars||starFallbackTest);
+  if(materialGpuTest){
+   bool ok=true;
+   {
+    PlanetShaders shaders;SurfaceCamera camera;camera.reset(1000,42);
+    camera.dem=std::make_shared<const ElevationGrid>(4,2,std::vector<std::int16_t>(8,0));
+    camera.position={1004,0,0};camera.pitch=-pi/2+.03;
+    PlanetEffects effects;effects.profile=0;effects.compatibility=false;effects.gpuTerrain=true;effects.materialDetail=true;effects.atmosphere=false;effects.clouds=false;effects.hdr=false;effects.actualSun=Vec{1,.4,.2}.unit();
+    shaders.update(camera,effects);Material material=LoadMaterialDefault();shaders.bindMaterials(material);
+    const auto cpu=buildMaterialAtlas();
+    for(int channel=0;channel<2;++channel){
+     auto tex=material.maps[channel?MATERIAL_MAP_OCCLUSION:MATERIAL_MAP_ROUGHNESS].texture;
+     if(!tex.id||tex.width!=materialWidth||tex.height!=materialHeight){ok=false;continue;}
+     Image im=LoadImageFromTexture(tex);if(!im.data){ok=false;continue;}
+     const auto& expected=channel?cpu.response:cpu.color;
+     for(int y=0;y<materialHeight;y+=7)for(int x=0;x<materialWidth;x+=11){
+      auto p=GetImageColor(im,x,y);std::size_t i=(std::size_t(y)*materialWidth+x)*4;
+      ok=ok&&p.r==expected[i]&&p.g==expected[i+1]&&p.b==expected[i+2]&&p.a==expected[i+3];
+     }UnloadImage(im);
+    }
+    material.maps[MATERIAL_MAP_ROUGHNESS].texture={};material.maps[MATERIAL_MAP_OCCLUSION].texture={};UnloadMaterial(material);
+    TerrainGpu terrain;RenderTexture2D target=LoadRenderTexture(720,480);
+    if(!IsRenderTextureValid(target))throw std::runtime_error("PBR test framebuffer unavailable");
+    auto frame=[&](bool detail){
+     effects.materialDetail=detail;
+     BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);terrain.draw(camera,6,effects);EndTextureMode();EndDrawing();
+     Image im=LoadImageFromTexture(target.texture);if(!im.data)throw std::runtime_error("PBR readback unavailable");
+     std::vector<unsigned char> data;
+     for(int y=192;y<288;++y)for(int x=312;x<408;++x){auto p=GetImageColor(im,x,y);data.insert(data.end(),{p.r,p.g,p.b});}
+     UnloadImage(im);return data;
+    };
+    auto plain=frame(false),detailed=frame(true),repeat=frame(true);
+    std::size_t changed=0,lit=0;for(std::size_t i=0;i<plain.size();++i){if(std::abs(int(plain[i])-int(detailed[i]))>3)++changed;if(detailed[i]>20)++lit;}
+    TraceLog(LOG_INFO,"PBR terrain: changed=%zu of %zu, lit=%zu, stable=%d",changed,plain.size(),lit,int(detailed==repeat));
+    ok=ok&&!shaders.compatibility()&&terrain.gpuActive()&&changed>plain.size()/20&&lit>plain.size()/3&&detailed==repeat;
+    UnloadRenderTexture(target);
+   }
+   CloseWindow();if(!ok)throw std::runtime_error("PBR material GPU regression");
+   TraceLog(LOG_INFO,"PBR material maps and terrain pixels validated");return 0;
+  }
   if(orbitalOcclusionTest){
    bool ok=true;
    {

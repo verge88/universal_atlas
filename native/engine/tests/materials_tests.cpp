@@ -18,6 +18,6 @@ int main(){try{
   auto pixel=[&](int x,int y,int c){return (*tex)[(std::size_t(k/materialColumns*materialSide+y)*materialWidth+k%materialColumns*materialSide+x)*4+c];};
   for(int p=0;p<materialSide;++p)for(int c=0;c<4;++c){check(pixel(0,p,c)==pixel(128,p,c)&&pixel(1,p,c)==pixel(129,p,c),"horizontal guard");check(pixel(p,0,c)==pixel(p,128,c)&&pixel(p,1,c)==pixel(p,129,c),"vertical guard");}
  }
- check(materialPhase(6371000.125)==24.125&&materialPhase(-.25)==63.75,"precision preserving phase");
+ check(materialPhase(6371000.125)==56.125&&materialPhase(-.25)==63.75,"precision preserving phase");
  std::cout<<"PBR material library tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

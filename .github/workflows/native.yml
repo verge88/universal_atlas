@@ -181,6 +181,7 @@ jobs:
         timeout-minutes: 10
         run: |
           $cases = @(
+            @{arg='--material-gpu-test';log='native-material-gpu.log';match='PBR material maps and terrain pixels validated'},
             @{arg='--orbital-occlusion-test';log='native-orbital-occlusion.log';match='Orbital occlusion pixels and picking validated'},
             @{arg='--surface-pages-test';log='native-surface-pages.log';match='Virtual surface color cache pixels validated'},
             @{arg='--terrain-gpu-test';log='native-terrain-gpu.log';match='Terrain GPU displacement pixels and LOD validated'},

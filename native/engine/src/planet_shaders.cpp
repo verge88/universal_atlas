@@ -255,16 +255,17 @@ void main(){
    vec3 weights=pow(abs(n),vec3(4.));weights/=max(1e-5,weights.x+weights.y+weights.z);
    // Illustrative material classification, not a measured geological map.
    // Preserve the measured albedo; material textures only modulate local response.
-   int primary=5;float rockWeight=smoothstep(.025,.28,slope);
+   int primary=5;float sandWeight=0.;float rockWeight=smoothstep(.025,.28,slope);
    float iceWeight=0.;
    if(planetProfile<.5||abs(planetProfile-3.)<.1){
-    primary=climate>.55?1:4;
+    primary=4;sandWeight=smoothstep(.42,.68,climate);
     iceWeight=smoothstep(.70,.93,latitude+max(0.,h)*105.)*(1.-smoothstep(.2,.65,slope));
     if(mapOn>.5){float white=min(base.r,min(base.g,base.b));iceWeight*=smoothstep(.30,.65,white);}
    }else if(abs(planetProfile-4.)<.1){primary=2;}
    else if(abs(planetProfile-2.)<.1){primary=0;}
    else if(abs(planetProfile-11.)<.1||abs(planetProfile-14.)<.1){primary=3;rockWeight*=.15;}
    SurfaceMaterial mat=sampleMaterial(primary,detailPos,weights,footprint);
+   if(sandWeight>.001)mat=blendMaterial(mat,sampleMaterial(1,detailPos,weights,footprint),sandWeight);
    if(rockWeight>.001&&primary!=0)mat=blendMaterial(mat,sampleMaterial(0,detailPos,weights,footprint),rockWeight);
    if(iceWeight>.001&&primary!=3)mat=blendMaterial(mat,sampleMaterial(3,detailPos,weights,footprint),iceWeight);
    base=clamp(base*mat.multiplier,0.,1.);
