@@ -24,10 +24,10 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  }
 
 }
-void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool physical,bool world,std::size_t idOffset){
+void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool physical,bool world,std::size_t idOffset,bool traced){
  if(!world)clearHits();
  auto pos=[&](Vec p){return world?eclipticToWorld(p):p;};
- for(std::size_t i=0;i<planets.size();++i){
+ if(!traced)for(std::size_t i=0;i<planets.size();++i){
   auto prev=cam.project(pos(orbitPoint(planets[i],jd,0)),w,h);
   for(int s=1;s<=180;++s){
    auto next=cam.project(pos(orbitPoint(planets[i],jd,2*pi*s/180)),w,h);
@@ -53,11 +53,11 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
  for(int id=moonId;id<=lastSolarBody;++id)add(id,solarBodyPosition(id,jd),solarBodyRadius(id),id==10?Color{218,194,116,255}:Color{177,176,171,255},solarBodyName(id));
  std::sort(bodies.begin(),bodies.end(),[](auto a,auto b){return a.depth>b.depth;});
  for(auto b:bodies){
-  bool detailed=b.actual>=2&&globes_.draw(b.i,b.position,b.worldRadius,cam,w,h,jd,world);
+  bool detailed=traced||(b.actual>=2&&globes_.draw(b.i,b.position,b.worldRadius,cam,w,h,jd,world));
   if(!b.projected)continue;
   if(!detailed&&onscreen(b.p,w,h))DrawCircleV(point(b.p),float(std::min(b.radius,3000.)),b.col);
   if(onscreen(b.p,w,h)){
-   if(b.radius<250)DrawText(b.name,int(b.p.x+b.radius+4*labelScale_),int(b.p.y),int(12*labelScale_),LIGHTGRAY);
+   if((!traced||b.actual>=2)&&b.radius<250)DrawText(b.name,int(b.p.x+b.radius+4*labelScale_),int(b.p.y),int(12*labelScale_),LIGHTGRAY);
    if(b.i==selected&&b.radius<250)DrawCircleLines(int(b.p.x),int(b.p.y),float(b.radius+5),SKYBLUE);
    hits_.push_back({idOffset+std::size_t(b.i),b.p.x,b.p.y,std::max(12.,b.radius)});
   }

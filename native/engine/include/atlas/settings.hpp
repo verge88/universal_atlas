@@ -5,7 +5,9 @@ struct Preferences {
  int fps=60,windowSize=4;
  bool vsync=false,fullscreen=false,invertY=false,showFps=true,showProvenance=true;
  double uiScale=1.5,fontScale=1.;
- bool reflectedLight=true,autoExposure=true;
+ bool reflectedLight=true,autoExposure=true,pathTracing=false;
+ int pathBounces=4;
+ double pathScale=.5;
  double sensitivity=1,movement=1,timeRate=30,exposure=0;
  bool bloom=true,materialDetail=true,hdr=true,compatibility=true;
  bool atmosphere=true,clouds=true,ocean=true,dust=true,modelStars=true,lensing=true,disk=true,shift=true,diskMotion=true;

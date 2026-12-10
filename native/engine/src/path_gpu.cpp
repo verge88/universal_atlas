@@ -36,10 +36,10 @@ Hit intersectScene(int anchor,vec3 offset,vec3 d){
   if(b<0.)continue;
   vec3 p=q-b*d;float h=1.-dot(p,p);
   if(h<0.)continue;
-  float t=b-sqrt(h);
-  if(t<=1e-5)t=b+sqrt(h);
+  float root=sqrt(h),signRoot=-root,t=b-root;
+  if(t<=1e-5){signRoot=root;t=b+root;}
   if(t<=1e-5||t*r>=hit.t)continue;
-  hit=Hit(i,t*r,normalize(d*(t-b)-p));
+  hit=Hit(i,t*r,normalize(d*signRoot-p));
  }
  return hit;
 }
@@ -210,8 +210,8 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   uniform(trace_,"viewport",viewport,SHADER_UNIFORM_VEC2);uniform(trace_,"sampleCount",&samples_,SHADER_UNIFORM_INT);uniform(trace_,"maxBounces",&bounces,SHADER_UNIFORM_INT);uniform(trace_,"reflectedOn",&reflect,SHADER_UNIFORM_INT);
   vec(trace_,"forwardDir",worldToEcliptic(cam.forward()).unit());vec(trace_,"rightDir",worldToEcliptic(cam.right()).unit());vec(trace_,"upDir",worldToEcliptic(cam.up()).unit());
   int next=1-front_;BeginTextureMode(targets_[next]);BeginShaderMode(trace_);
-  SetShaderValueTexture(trace_,GetShaderLocation(trace_,"bodyAtlas"),atlas_);
   rlDrawRenderBatchActive();rlDisableColorBlend();
+  SetShaderValueTexture(trace_,GetShaderLocation(trace_,"bodyAtlas"),atlas_);
   DrawTexturePro(targets_[front_].texture,{0,0,float(w),-float(h)},{0,0,float(w),float(h)},{0,0},0,WHITE);
   rlDrawRenderBatchActive();rlEnableColorBlend();EndShaderMode();EndTextureMode();front_=next;++samples_;
   if(samples_==4||samples_==256)TraceLog(LOG_INFO,"Path tracing accumulated %d samples",samples_);
