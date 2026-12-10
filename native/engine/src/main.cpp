@@ -14,6 +14,7 @@
 #include "atlas/minor.hpp"
 #include "atlas/additional_visual.hpp"
 #include "atlas/gaia_pages.hpp"
+#include "atlas/solar_visibility.hpp"
 #include "raylib.h"
 #include "rlgl.h"
 #include <algorithm>
@@ -54,7 +55,7 @@ int main(int argc,char** argv){
  bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false;int smoke=0;
  try{
   for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
-  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.10.6 startup");}
+  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.10.7 startup");}
   auto objects=loadCatalog(catalogPath);
   if(!gaiaPage.empty()){auto page=loadCatalog(gaiaPage,100000);for(const auto& o:page)if(!isGaia(o))throw std::runtime_error("Not a Gaia star page");std::erase_if(objects,[](const auto& o){return isGaia(o);});objects.insert(objects.end(),std::make_move_iterator(page.begin()),std::make_move_iterator(page.end()));}
   GaiaPages gaiaArchive(gaiaDir.empty()?catalogPath.parent_path()/"gaia":gaiaDir);
@@ -69,7 +70,7 @@ int main(int argc,char** argv){
   if(check)return 0;
   const SpatialIndex spatial(objects);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=gaiaArchive.available()||std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.10.6");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.10.7");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   StarGpu::forceCompatibility(safeLaunch||safeStars||starFallbackTest);
   if(starAnimationTest){
@@ -366,7 +367,9 @@ int main(int argc,char** argv){
      if(gaia&&gaiaArchive.available()&&gaiaPage.empty()&&!smoke&&!inputTest)gaiaArchive.update(cam,w,h,budget);
      if(prefs.starAnimation)stellarClock+=std::min(.1,double(GetFrameTime()))*prefs.starAnimationRate;
      renderer.stellarSurface(stellarClock,prefs.starSurfaceDetail,prefs.starCorona,prefs.starActivity);
-     renderer.stellarPhotography(prefs.exposure,prefs.bloom,prefs.hdr&&!safeLaunch);renderer.labelScale(uiZoom*prefs.fontScale);renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar,gaia&&gaiaPage.empty()?&gaiaArchive.objects():nullptr,gaia&&gaiaPage.empty()?&gaiaArchive.ids():nullptr,gaiaArchive.page());
+     double contrastWeight=prefs.solarSystemContrast&&solar?solarContrastWeight(cam.position):0.;
+     double starBackgroundBias=-prefs.solarBackgroundDim*contrastWeight;
+     renderer.stellarPhotography(prefs.exposure,prefs.bloom,prefs.hdr&&!safeLaunch,starBackgroundBias,contrastWeight>.001);renderer.labelScale(uiZoom*prefs.fontScale);renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar,gaia&&gaiaPage.empty()?&gaiaArchive.objects():nullptr,gaia&&gaiaPage.empty()?&gaiaArchive.ids():nullptr,gaiaArchive.page());
      renderer.atmosphere(prefs.atmosphere);renderer.clouds(prefs.clouds);renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);
      if(solar&&prefs.pathTracing&&!safeLaunch){
       try{traced=pathRenderer.draw(cam,jd,prefs.pathBounces,prefs.pathScale,prefs.reflectedLight,prefs.autoExposure,prefs.exposure,selected>=offset?selected-offset:-1,emitters);}catch(const std::exception& e){TraceLog(LOG_WARNING,"Path tracing exception: %s",e.what());}
@@ -382,7 +385,7 @@ int main(int argc,char** argv){
     }
     Camera2D uiCamera{};uiCamera.zoom=uiZoom;BeginMode2D(uiCamera);
     if(hud){
-     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.10.6",24,24,20,RAYWHITE);
+     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.10.7",24,24,20,RAYWHITE);
      uiText(black?"Schwarzschild black hole":deep?deepName(deepKind):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
      uiText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);uiText("5 Terrain  6 Deep  7 Black hole  / Search",24,99,15,LIGHTGRAY);
      uiText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);uiText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);

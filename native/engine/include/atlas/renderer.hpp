@@ -15,7 +15,8 @@ class Renderer {
  StarGpu stars_,archiveStars_;
  int archivePage_=-1;
  PlanetHdr stellarHdr_;
- double starExposure_=0;
+ double starExposure_=0,starBackgroundBias_=0;
+ bool solarContrastActive_=false;
  bool starHalos_=true,starHdr_=true,sunRendered_=false;
  const std::vector<Object>* sunCatalog_{};
  std::optional<std::size_t> sunIndex_;
@@ -32,7 +33,7 @@ class Renderer {
  public:
  ~Renderer();
  void stellarSurface(double time,bool detail,bool corona,double activity){stars_.surfaceEffects(time,detail,corona,activity);archiveStars_.surfaceEffects(time,detail,corona,activity);}
- void stellarPhotography(double ev,bool halos,bool hdr){starExposure_=ev;starHalos_=halos;starHdr_=hdr;}
+ void stellarPhotography(double ev,bool halos,bool hdr,double backgroundBias=0,bool solarContrast=false){starExposure_=ev;starHalos_=halos;starHdr_=hdr;starBackgroundBias_=backgroundBias;solarContrastActive_=solarContrast;}
  void atmosphere(bool on){globes_.atmosphere(on);}
  void clouds(bool on){globes_.clouds(on);}
  void labelScale(double scale){labelScale_=scale;}

@@ -7,6 +7,8 @@ struct Preferences {
  double uiScale=1.5,fontScale=1.;
  bool starSurfaceDetail=true,starAnimation=true,starCorona=true;
  double starAnimationRate=1.,starActivity=1.;
+ bool solarSystemContrast=true;
+ double solarBackgroundDim=2.8;
  bool reflectedLight=true,autoExposure=true,pathTracing=false;
  int pathBounces=4;
  double pathScale=.5;

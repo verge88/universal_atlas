@@ -73,3 +73,5 @@ Photographic stellar rendering: magnitude-dependent HDR optical cores/halos, res
 Intel Arc stellar GLSL startup hotfix; use --safe-stars to force compatible star rendering if needed.
 
 Native animated stellar photospheres, coronal loops and persistent F10 Stars controls; Shift+F for close stellar inspection.
+
+Native v0.10.7 adds adaptive Solar System contrast: dimmer halo-free catalog background inside 250 AU, smooth fade to 500 AU, and higher-contrast orbit/body labels.
