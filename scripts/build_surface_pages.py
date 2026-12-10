@@ -41,11 +41,13 @@ def sample_page(src,tile):
     return rgba
 
 def build(source,out,max_depth=4):
+    # The explicit dimension bound below allows intentional large local maps.
+    Image.MAX_IMAGE_PIXELS = 32768 * 16384
     with Image.open(source) as im:
-        im=im.convert("RGB")
         w,h=im.size
         if w<256 or h<128 or w>32768 or abs(w/h-2)>0.05:
-            raise ValueError(f"{source}: expected 2:1 equirectangular map")
+            raise ValueError(f"{source}: expected 2:1 equirectangular map, at most 32768 wide")
+        im=im.convert("RGB")
         # No page subdivision beyond the approximate native equatorial texel density.
         depth=max(0,min(max_depth,int(math.floor(math.log2(w/(4*RES))))))
         out.mkdir(parents=True,exist_ok=True)
