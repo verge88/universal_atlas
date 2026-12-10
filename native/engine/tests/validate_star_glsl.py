@@ -33,6 +33,12 @@ with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "evolution.frag"
     path.write_text(match.group(1), encoding="utf-8")
     subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
+    match = re.search(r'constexpr const char\* fragment=R"GLSL\((.*?)\)GLSL";', deep, re.S)
+    if not match:
+        raise RuntimeError("Missing deep volume shader")
+    path = Path(tmp) / "deep.frag"
+    path.write_text(match.group(1), encoding="utf-8")
+    subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
     hdr = (Path(__file__).resolve().parents[1] / "src/hdr.cpp").read_text(encoding="utf-8")
     for name in ("post", "downsample"):
         match = re.search(r'constexpr const char\* ' + name + r'=R"GLSL\((.*?)\)GLSL";', hdr, re.S)

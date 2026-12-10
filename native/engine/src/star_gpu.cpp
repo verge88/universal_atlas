@@ -249,7 +249,11 @@ vec2 cellularGranules(vec3 p,float time){
 float observedGranules(vec3 p){
  vec3 w=pow(abs(normalize(p)),vec3(4.));w/=max(.001,w.x+w.y+w.z);
  vec3 q=p*4.;
- return w.x*texture(observedDetail,fract(q.yz)).r+w.y*texture(observedDetail,fract(q.xz)).r+w.z*texture(observedDetail,fract(q.xy)).r;
+ vec3 obs=w.x*texture(observedDetail,fract(q.yz)).rgb+w.y*texture(observedDetail,fract(q.xz)).rgb+w.z*texture(observedDetail,fract(q.xy)).rgb;
+ // Grayscale FITS assets have identical channels; demo assets hold two
+ // Hinode frames plus an HMI crop. This is a visual crossfade, not physical time.
+ float phase=.5+.5*sin(surfaceOptions.x*.13);
+ return mix(mix(obs.r,obs.g,phase),obs.b,.22);
 }
 // 64^3 density texture flattened to 8x8 tiles; sample between slices.
 float assetDensity(vec3 p){

@@ -6,6 +6,9 @@ import hashlib
 import json
 import struct
 from pathlib import Path
+from urllib.request import urlopen, Request
+from io import BytesIO
+from PIL import Image
 import numpy as np
 import OpenEXR
 import PyOpenColorIO as ocio
@@ -60,6 +63,48 @@ def observation(args):
               "credit":args.credit,"processing":"percentile-normalized mirrored intensity crop; visual material, not calibrated radiance"}
         (args.out/"photosphere.json").write_text(json.dumps(meta,indent=2),encoding="utf-8")
 
+# Fixed, attributed demonstration observations; these are browse images, not
+# calibrated radiance. Keep the originals and processing metadata locally.
+SOURCES = {
+ "hmi": ("https://sdo.gsfc.nasa.gov/assets/img/browse/2024/10/13/20241013_000000_4096_HMIIF.jpg",
+         "NASA/SDO and the HMI science team", "2024-10-13"),
+ "hinode0": ("https://svs.gsfc.nasa.gov/vis/a000000/a003400/a003412/HinodeGbandClose_stand.HRstills.0060.jpg",
+             "NASA/Goddard Space Flight Center Scientific Visualization Studio; Hinode/SOT", "2006-12-13"),
+ "hinode1": ("https://svs.gsfc.nasa.gov/vis/a000000/a003400/a003412/HinodeGbandClose_stand.HRstills.0311.jpg",
+             "NASA/Goddard Space Flight Center Scientific Visualization Studio; Hinode/SOT", "2006-12-13"),
+}
+def demo_observations(args):
+    args.out.mkdir(parents=True,exist_ok=True)
+    metadata={}
+    images={}
+    for key,(url,credit,date) in SOURCES.items():
+        with urlopen(Request(url,headers={"User-Agent":"UniversalAtlas/graphics-materials"}),timeout=45) as response:
+            payload=response.read(16*1024*1024+1)
+        if len(payload)>16*1024*1024:
+            raise ValueError("observation exceeds download budget")
+        with Image.open(BytesIO(payload)) as image:
+            image=image.convert("L")
+            w,h=image.size
+            # Browse images: choose a central or off-sunspot patch, not a map of the full sphere.
+            if key=="hmi": cx,cy=w//2,h//2
+            else: cx,cy=int(w*.66),int(h*.36)
+            extent=min(w,h)//3
+            patch=image.crop((cx-extent//2,cy-extent//2,cx+extent//2,cy+extent//2)).resize((512,512),Image.Resampling.LANCZOS)
+            data=np.asarray(patch,dtype=np.float32)
+        lo,hi=np.percentile(data,[2,98])
+        if hi<=lo: raise ValueError("flat observation")
+        gray=np.clip((data-lo)/(hi-lo),0,1)
+        gray=np.concatenate((gray,gray[:,::-1]),axis=1)
+        images[key]=np.concatenate((gray,gray[::-1,:]),axis=0)
+        metadata[key]={"url":url,"credit":credit,"date":date,"sha256":hashlib.sha256(payload).hexdigest(),
+                       "processing":"grayscale percentile-normalized mirrored browse-image crop"}
+    rgb=np.stack((images["hinode0"],images["hinode1"],images["hmi"],np.ones_like(images["hmi"])),axis=2).astype(np.float32)
+    write_uaf(args.out/"photosphere.uaf",rgb)
+    with OpenEXR.File({"compression":OpenEXR.ZIP_COMPRESSION},{"RGBA":rgb}) as exr:
+        exr.write(str(args.out/"photosphere.exr"))
+    (args.out/"photosphere.json").write_text(json.dumps({"channels":"R/G: two Hinode G-band frames; B: SDO/HMI intensity; A: 1","sources":metadata,
+        "warning":"Illustrative intensity detail; crossfade is not a measured continuous time series or other-star observation."},indent=2),encoding="utf-8")
+
 def exr_import(args):
     with OpenEXR.File(str(args.exr)) as file:
         channels=file.channels()
@@ -71,8 +116,10 @@ def exr_import(args):
     write_uaf(args.out,rgb)
 
 def lut(args):
-    cfg=ocio.Config.CreateFromFile(str(args.config))
-    processor=cfg.getProcessor(args.input_space,args.display,args.view,ocio.TRANSFORM_DIR_FORWARD).getDefaultCPUProcessor()
+    cfg=ocio.Config.CreateFromBuiltinConfig('cg-config-latest') if str(args.config)=='builtin' else ocio.Config.CreateFromFile(str(args.config))
+    display=args.display or cfg.getDefaultDisplay()
+    view=args.view or cfg.getDefaultView(display)
+    processor=cfg.getProcessor(args.input_space,display,view,ocio.TRANSFORM_DIR_FORWARD).getDefaultCPUProcessor()
     n=33
     v=np.exp2(np.linspace(0,np.log2(17),n,dtype=np.float32))-1
     # Atlas rows are G, columns are B slices of R.
@@ -83,14 +130,15 @@ def lut(args):
         rgb[:,b*n:(b+1)*n,2]=v[b]
     processor.applyRGB(rgb.reshape(-1,3))
     write_uaf(args.out,np.concatenate((np.clip(rgb,0,1),np.ones((n,n*n,1),np.float32)),axis=2))
-    args.out.with_suffix(".json").write_text(json.dumps({"input":args.input_space,"display":args.display,"view":args.view,"shaper":"log2(1+x), 0..16","config_sha256":hashlib.sha256(args.config.read_bytes()).hexdigest()},indent=2))
+    args.out.with_suffix(".json").write_text(json.dumps({"input":args.input_space,"display":display,"view":view,"shaper":"log2(1+x), 0..16","config_sha256":hashlib.sha256(cfg.serialize().encode()).hexdigest()},indent=2))
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest="command",required=True)
     p=sub.add_parser("observation");p.add_argument("fits",type=Path);p.add_argument("--hdu",type=int,default=0);p.add_argument("--crop",type=int,nargs=4);p.add_argument("--instrument",choices=["SDO/HMI","Hinode/SOT"],required=True);p.add_argument("--source",required=True);p.add_argument("--credit",required=True);p.add_argument("--out",type=Path,required=True);p.set_defaults(run=observation)
     p=sub.add_parser("exr");p.add_argument("exr",type=Path);p.add_argument("--out",type=Path,required=True);p.set_defaults(run=exr_import)
-    p=sub.add_parser("ocio");p.add_argument("config",type=Path);p.add_argument("--input-space",required=True);p.add_argument("--display",required=True);p.add_argument("--view",required=True);p.add_argument("--out",type=Path,required=True);p.set_defaults(run=lut)
+    p=sub.add_parser("ocio");p.add_argument("config",type=Path);p.add_argument("--input-space",required=True);p.add_argument("--display");p.add_argument("--view");p.add_argument("--out",type=Path,required=True);p.set_defaults(run=lut)
+    p=sub.add_parser('demo-observations');p.add_argument('--out',type=Path,required=True);p.set_defaults(run=demo_observations)
     args=parser.parse_args();args.run(args)
 if __name__=="__main__":
     main()

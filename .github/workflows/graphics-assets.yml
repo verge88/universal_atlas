@@ -1,0 +1,41 @@
+name: Advanced graphics assets
+on:
+  pull_request:
+    paths:
+      - 'tools/graphics/**'
+      - '.github/workflows/graphics-assets.yml'
+  workflow_dispatch:
+    inputs:
+      observations:
+        description: 'Download attributed NASA SDO and Hinode browse-image materials'
+        type: boolean
+        default: true
+jobs:
+  assets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r tools/graphics/requirements.txt
+      - run: python tools/graphics/test_prepare.py
+      - name: Install volume and Vulkan tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopenvdb-dev libnanovdb-dev libboost-iostreams-dev libblosc-dev libtbb-dev libvulkan-dev mesa-vulkan-drivers glslang-tools
+      - run: cmake -S tools/graphics -B build/graphics -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/graphics --parallel 2
+      - run: |
+          mkdir -p graphics-pack/data/graphics
+          build/graphics/atlas-volume-bake plasma graphics-pack/data/graphics/plasma
+          build/graphics/atlas-volume-bake nebula graphics-pack/data/graphics/nebula
+          build/graphics/atlas-particle-bake build/graphics/particles.spv graphics-pack/data/graphics/particles.uaf
+          python tools/graphics/prepare.py ocio builtin --input-space "Linear Rec.709 (sRGB)" --out graphics-pack/data/graphics/display-lut.uaf
+      - name: Fetch real observational detail
+        if: github.event_name == 'workflow_dispatch' && inputs.observations
+        run: python tools/graphics/prepare.py demo-observations --out graphics-pack/data/graphics
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UniversalAtlas-AdvancedGraphics
+          path: graphics-pack/
