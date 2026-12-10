@@ -52,10 +52,10 @@ static std::string units(double pc){
 int main(int argc,char** argv){
  std::filesystem::path catalogPath=std::filesystem::path(GetApplicationDirectory())/"data"/"catalog.tsv";
  std::filesystem::path gaiaDir,gaiaPage;
- bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false,colorPageTest=false;int smoke=0;
+ bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false,colorPageTest=false,orbitalOcclusionTest=false;int smoke=0;
  try{
-  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
-  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.11.1 startup");}
+  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--orbital-occlusion-test")orbitalOcclusionTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
+  if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.11.2 startup");}
   auto objects=loadCatalog(catalogPath);
   if(!gaiaPage.empty()){auto page=loadCatalog(gaiaPage,100000);for(const auto& o:page)if(!isGaia(o))throw std::runtime_error("Not a Gaia star page");std::erase_if(objects,[](const auto& o){return isGaia(o);});objects.insert(objects.end(),std::make_move_iterator(page.begin()),std::make_move_iterator(page.end()));}
   GaiaPages gaiaArchive(gaiaDir.empty()?catalogPath.parent_path()/"gaia":gaiaDir);
@@ -70,9 +70,43 @@ int main(int argc,char** argv){
   if(check)return 0;
   const SpatialIndex spatial(objects);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=gaiaArchive.available()||std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.1");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.2");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   StarGpu::forceCompatibility(safeLaunch||safeStars||starFallbackTest);
+  if(orbitalOcclusionTest){
+   bool ok=true;
+   {
+    Renderer renderer;RenderTexture2D target=LoadRenderTexture(720,480);
+    if(!IsRenderTextureValid(target))throw std::runtime_error("Orbital occlusion framebuffer unavailable");
+    ua::Camera camera;Vec earth=eclipticToWorld(solarBodyPosition(3,j2000));double radius=solarBodyRadius(3)/(auKm*pcAu);
+    camera.position=earth-earth.unit()*(3.5*radius);camera.lookAt(earth);
+    const Vec forward=camera.forward();
+    Object nebula;nebula.id="M42";nebula.name="Occlusion fixture";nebula.kind=Kind::nebula;nebula.position=camera.position+forward*40.;
+    Object rear;rear.id="rear";rear.name="Rear asteroid";rear.kind=Kind::asteroid;rear.radiusKm=solarBodyRadius(3)*.10;rear.position=earth+forward*(2*radius);
+    Object front=rear;front.id="front";front.name="Front asteroid";front.position=camera.position+forward*radius;
+    const std::vector<Object> scene{nebula,rear,front};
+    auto frame=[&](std::vector<std::size_t> ids,bool solar){
+     BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);renderer.clearHits();
+     renderer.additional(scene,ids,camera,-1,0,720,480,!solar);
+     if(solar)renderer.solar(camera,j2000,-1,720,480,true,true,100,false,&scene,&ids);
+     EndTextureMode();EndDrawing();
+     Image im=LoadImageFromTexture(target.texture);if(!im.data)throw std::runtime_error("Orbital occlusion readback unavailable");
+     std::vector<unsigned char> data;for(int y=232;y<248;++y)for(int x=352;x<368;++x){auto p=GetImageColor(im,x,y);data.insert(data.end(),{p.r,p.g,p.b});}
+     UnloadImage(im);return data;
+    };
+    auto sky=frame({0},false),earthOnly=frame({},true),behind=frame({0,1},true);
+    auto pick=renderer.pick(360,240);
+    auto foreground=frame({0,1,2},true);auto frontPick=renderer.pick(360,240);
+    auto energy=[](const auto& pixels){double sum=0;for(auto v:pixels)sum+=v;return sum/pixels.size();};
+    auto difference=[](const auto& a,const auto& b){double sum=0;for(std::size_t i=0;i<a.size();++i)sum+=std::abs(int(a[i])-int(b[i]));return sum/a.size();};
+    double hiddenDiff=difference(earthOnly,behind),frontDiff=difference(behind,foreground);
+    TraceLog(LOG_INFO,"Orbital occlusion: sky=%.2f Earth=%.2f hidden difference=%.3f foreground difference=%.3f",energy(sky),energy(earthOnly),hiddenDiff,frontDiff);
+    ok=energy(sky)>5&&energy(earthOnly)>10&&hiddenDiff<2&&frontDiff>5&&pick&&*pick==103&&frontPick&&*frontPick==2;
+    UnloadRenderTexture(target);
+   }
+   CloseWindow();if(!ok)throw std::runtime_error("Orbital occlusion pixel/picking regression");
+   TraceLog(LOG_INFO,"Orbital occlusion pixels and picking validated");return 0;
+  }
   if(colorPageTest){
    // Deterministic raw page fixture, no real planetary asset required.
    bool ok=true;
@@ -431,12 +465,13 @@ int main(int argc,char** argv){
      double starBackgroundBias=-prefs.solarBackgroundDim*contrastWeight;
      renderer.stellarPhotography(prefs.exposure,prefs.bloom,prefs.hdr&&!safeLaunch,starBackgroundBias,contrastWeight>.001);renderer.labelScale(uiZoom*prefs.fontScale);renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar,gaia&&gaiaPage.empty()?&gaiaArchive.objects():nullptr,gaia&&gaiaPage.empty()?&gaiaArchive.ids():nullptr,gaiaArchive.page());
      renderer.atmosphere(prefs.atmosphere);renderer.clouds(prefs.clouds);renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);
+     // Distant catalog volumes and their labels are background, not HUD overlays.
+     renderer.additional(objects,extraIds,cam,selected,filter,w,h,!solar);
      if(solar&&prefs.pathTracing&&!safeLaunch){
       try{traced=pathRenderer.draw(cam,jd,prefs.pathBounces,prefs.pathScale,prefs.reflectedLight,prefs.autoExposure,prefs.exposure,selected>=offset?selected-offset:-1,emitters);}catch(const std::exception& e){TraceLog(LOG_WARNING,"Path tracing exception: %s",e.what());}
       if(!traced){prefs.pathTracing=false;notice="Path tracing unavailable; raster fallback";}
      }
-     if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset),traced);
-     renderer.additional(objects,extraIds,cam,selected,filter,w,h);
+     if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset),traced,&objects,&extraIds,filter,selected<offset?selected:-1);
     }
     if(smoke&&frames/smoke==43){
      static const std::vector<Object> probe=[](){std::vector<Object> a(2);for(int i=0;i<2;++i){a[i].id="optics fixture";a[i].kind=Kind::star;a[i].position={i==0?-2.:2.,0,10};a[i].absoluteMagnitude=i==0?4.:13.;a[i].colorIndex=i==0?.1:1.4;}return a;}();
@@ -445,7 +480,7 @@ int main(int argc,char** argv){
     }
     Camera2D uiCamera{};uiCamera.zoom=uiZoom;BeginMode2D(uiCamera);
     if(hud){
-     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.1",24,24,20,RAYWHITE);
+     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.2",24,24,20,RAYWHITE);
      uiText(black?"Schwarzschild black hole":deep?deepName(deepKind):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
      uiText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);uiText("5 Terrain  6 Deep  7 Black hole  / Search",24,99,15,LIGHTGRAY);
      uiText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);uiText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);

@@ -15,15 +15,11 @@ Renderer::~Renderer()=default;
 void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun,const std::vector<Object>* archive,const std::vector<std::size_t>* archiveIds,int archivePage){
  hits_.clear();auto selection=spatial.select(cam,mode,gaia,filter,w,h,budget);tiles_=selection.tiles;
  if(selected>=0&&std::size_t(selected)<objects.size()&&int(objects[std::size_t(selected)].kind)<=int(Kind::galaxy)&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)&&std::find(selection.indices.begin(),selection.indices.end(),std::size_t(selected))==selection.indices.end()&&budget){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(std::size_t(selected));}
- // The Sun uses the same emissive photosphere/optics as every other star.
+ // The orbital pass owns the Sun, including its animated photographic mode.
  sunRendered_=false;
- if(hideSun&&budget&&solarContrastActive_){
-  // Let the dedicated Solar System renderer own the Sun so background-star
-  // dimming and halo suppression never alter the local light source.
+ if(hideSun){
+  if(sunCatalog_!=&objects){sunCatalog_=&objects;sunIndex_.reset();auto it=std::find_if(objects.begin(),objects.end(),[](const auto& o){return o.id=="Sun";});if(it!=objects.end())sunIndex_=std::size_t(it-objects.begin());localSun_.invalidate();}
   std::erase_if(selection.indices,[&](auto id){return objects[id].id=="Sun";});
- }else if(hideSun&&budget){
-  if(sunCatalog_!=&objects){sunCatalog_=&objects;sunIndex_.reset();auto it=std::find_if(objects.begin(),objects.end(),[](const auto& o){return o.id=="Sun";});if(it!=objects.end())sunIndex_=std::size_t(it-objects.begin());}
-  if(sunIndex_){if(std::find(selection.indices.begin(),selection.indices.end(),*sunIndex_)==selection.indices.end()){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(*sunIndex_);}sunRendered_=true;}
  }
  if(archive&&archiveIds&&!archiveIds->empty()&&archivePage>=0&&(filter==0||filter==1)){
   // Do not mix unmatched HYG or Gaia sample stars with the active archival page.
@@ -49,7 +45,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  }
 
 }
-void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool physical,bool world,std::size_t idOffset,bool traced){
+void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool physical,bool world,std::size_t idOffset,bool traced,const std::vector<Object>* extraObjects,const std::vector<std::size_t>* extraIds,int filter,int selectedCatalog){
  if(!world)clearHits();
  auto pos=[&](Vec p){return world?eclipticToWorld(p):p;};
  if(!traced)for(std::size_t i=0;i<planets.size();++i){
@@ -64,7 +60,7 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
    prev=next;
   }
  }
- struct Body{int i;ScreenPoint p;Vec position;double radius,actual,worldRadius,depth;Color col;const char* name;bool projected;};
+ struct Body{int i;ScreenPoint p;Vec position;double radius,actual,worldRadius,depth;Color col;const char* name;bool projected;std::optional<std::size_t> minorId;};
  std::vector<Body> bodies;
  auto add=[&](int i,Vec bodyPos,double radius,Color col,const char* name){
   Vec pworld=pos(bodyPos),delta=pworld-cam.position;double wr=radius/auKm/(world?pcAu:1);
@@ -75,21 +71,43 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
   if(actual<2&&(!p||!onscreen(*p,w,h)))return;
   ScreenPoint projected=p.value_or(ScreenPoint{w*.5,h*.5,depth});
   double marker=physical?std::max(.5,actual):std::max(i==0?7.:3.,actual);
-  bodies.push_back({i,projected,pworld,marker,actual,wr,depth,col,name,bool(p)});
+  bodies.push_back({i,projected,pworld,marker,actual,wr,depth,col,name,bool(p),{}});
  };
  add(0,{},695700,Color{255,208,91,255},"Sun");
  for(std::size_t i=0;i<planets.size();++i)add(int(i)+1,solarBodyPosition(int(i)+1,jd),planets[i].radiusKm,rgba(planets[i].rgb),solarBodyName(int(i)+1));
  for(int id=moonId;id<=lastSolarBody;++id)add(id,solarBodyPosition(id,jd),solarBodyRadius(id),id==10?Color{218,194,116,255}:Color{177,176,171,255},solarBodyName(id));
- std::sort(bodies.begin(),bodies.end(),[](auto a,auto b){return a.depth>b.depth;});
+ // Minor bodies join the same far-to-near list, rather than overlaying planets.
+ std::vector<OpaqueSphere> major;
+ for(const auto& b:bodies)major.push_back({b.position,b.worldRadius});
+ if(world&&extraObjects&&extraIds){
+  for(auto id:*extraIds){const auto& o=extraObjects->at(id);if(!isMinor(o.kind)||(filter&&filter!=int(o.kind)+1))continue;
+   Vec d=o.position-cam.position;double z=d.dot(cam.forward()),radius=o.radiusKm/(auKm*pcAu);
+   if(d.length()<=radius||z+radius<=0)continue;
+   bodies.push_back({-1,{},o.position,0,0,radius,z,WHITE,o.name.c_str(),false,id});
+  }
+ }
+ std::stable_sort(bodies.begin(),bodies.end(),[](const auto& a,const auto& b){return a.depth>b.depth;});
  for(auto b:bodies){
-  bool detailed=traced||(b.i==0&&sunRendered_)||(b.actual>=2&&globes_.draw(b.i,b.position,b.worldRadius,cam,w,h,jd,world));
+  if(b.minorId){
+   additionalBody(extraObjects->at(*b.minorId),*b.minorId,cam,selectedCatalog,w,h,major);
+   continue;
+  }
+  bool detailed=traced;
+  if(!traced&&b.i==0&&world&&!solarContrastActive_&&sunCatalog_&&sunIndex_&&b.actual>=2){
+   localSun_.draw(*sunCatalog_,{*sunIndex_},cam,w,h,false,false,starHalos_,starExposure_);
+   detailed=true;
+  }
+  if(!detailed&&b.actual>=2)detailed=globes_.draw(b.i,b.position,b.worldRadius,cam,w,h,jd,world);
   if(!b.projected)continue;
   if(!detailed&&onscreen(b.p,w,h)){
    float rr=float(std::min(b.radius,3000.));
    DrawCircleV(point(b.p),rr+2.2f,Color{0,2,7,235});
    DrawCircleV(point(b.p),rr,b.col);
   }
-  if(onscreen(b.p,w,h)){
+  // Center-based visibility for labels, never draw a hidden satellite label on a foreground planet.
+  std::vector<OpaqueSphere> others;for(const auto& sphere:major)if((sphere.center-b.position).length()>0)others.push_back(sphere);
+  bool covered=hiddenCenter(cam.position,b.position,others,b.worldRadius);
+  if(onscreen(b.p,w,h)&&!covered){
    if((!traced||b.actual>=2)&&b.radius<250){
     int fs=std::max(11,int(12*labelScale_)),x=int(b.p.x+b.radius+5*labelScale_),y=int(b.p.y);
     int tw=MeasureText(b.name,fs);DrawRectangle(x-3,y-2,tw+6,fs+5,Color{2,7,14,185});
@@ -101,25 +119,33 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
  }
 
 }
-void Renderer::additional(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int selected,int filter,int w,int h){
+void Renderer::additionalBody(const Object& o,std::size_t id,const Camera& cam,int selected,int w,int h,std::span<const OpaqueSphere> blockers){
+ bool minor=isMinor(o.kind);
+ double physical=minor?o.radiusKm/auKm/pcAu:illustrationRadiusPc(o);
+ bool covered=hiddenCenter(cam.position,o.position,blockers,physical);
+ Color c=o.kind==Kind::nebula?Color{220,116,181,255}:o.kind==Kind::cluster?Color{255,220,150,255}:o.kind==Kind::dwarf?Color{190,170,152,255}:o.kind==Kind::comet?Color{100,220,230,255}:Color{145,139,130,255};
+ bool rendered=additionalGpu_.draw(o,cam,w,h,starExposure_,additionalAdapt_,blockers);
+ auto p=cam.project(o.position,w,h);if(!p||!onscreen(*p,w,h))return;
+ float radius=float(std::clamp(physical*h/(2*std::tan(pi/6)*p->depth),minor?1.5:5.,1200.));
+ // The shader clips resolved bodies per pixel. Markers and labels use center visibility.
+ if(covered)return;
+ if(!rendered){if(minor)DrawCircleV(point(*p),std::min(radius,8.f),c);else{DrawCircleLines(int(p->x),int(p->y),5,c);DrawCircleV(point(*p),1,c);}}
+ if((int(id)==selected||o.kind==Kind::dwarf||!minor)&&radius<250)DrawText(o.name.c_str(),int(p->x+radius+4),int(p->y),int(12*labelScale_),c);
+ hits_.push_back({id,p->x,p->y,std::max(9.,double(radius))});
+}
+void Renderer::additional(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int selected,int filter,int w,int h,bool includeMinor){
  std::vector<std::size_t> visible;visible.reserve(ids.size());
- for(auto id:ids){const auto& o=objects[id];if(filter&&filter!=int(o.kind)+1)continue;if(isMinor(o.kind)&&!solarDetail(cam.position))continue;visible.push_back(id);}
+ for(auto id:ids){const auto& o=objects[id];if(filter&&filter!=int(o.kind)+1)continue;if(isMinor(o.kind)&&(!includeMinor||!solarDetail(cam.position)))continue;visible.push_back(id);}
  const Vec f=cam.forward();
- std::sort(visible.begin(),visible.end(),[&](auto a,auto b){return (objects[a].position-cam.position).dot(f)>(objects[b].position-cam.position).dot(f);});
- for(auto id:visible){const auto& o=objects[id];bool minor=isMinor(o.kind);
-  Color c=o.kind==Kind::nebula?Color{220,116,181,255}:o.kind==Kind::cluster?Color{255,220,150,255}:o.kind==Kind::dwarf?Color{190,170,152,255}:o.kind==Kind::comet?Color{100,220,230,255}:Color{145,139,130,255};
-  bool rendered=additionalGpu_.draw(o,cam,w,h,starExposure_,additionalAdapt_);
-  auto p=cam.project(o.position,w,h);if(!p||!onscreen(*p,w,h))continue;
-  double physical=minor?o.radiusKm/auKm/pcAu:illustrationRadiusPc(o);
-  float radius=float(std::clamp(physical*h/(2*std::tan(pi/6)*p->depth),minor?1.5:5.,1200.));
-  if(!rendered){if(minor)DrawCircleV(point(*p),std::min(radius,8.f),c);else{DrawCircleLines(int(p->x),int(p->y),5,c);DrawCircleV(point(*p),1,c);}}
-  if((int(id)==selected||o.kind==Kind::dwarf||!minor)&&radius<250){DrawText(o.name.c_str(),int(p->x+radius+4),int(p->y),int(12*labelScale_),c);}
-  hits_.push_back({id,p->x,p->y,std::max(9.,double(radius))});
- }
+ std::stable_sort(visible.begin(),visible.end(),[&](auto a,auto b){return (objects[a].position-cam.position).dot(f)>(objects[b].position-cam.position).dot(f);});
+ for(auto id:visible)additionalBody(objects[id],id,cam,selected,w,h);
 }
 std::optional<std::size_t> Renderer::pick(float x,float y)const{
  double best=144;std::optional<std::size_t> index;
  if(pickObjects_){for(auto i:pickIds_){auto p=pickCamera_.project((*pickObjects_)[i].position,pickWidth_,pickHeight_);if(!p||!onscreen(*p,pickWidth_,pickHeight_))continue;double d=(p->x-x)*(p->x-x)+(p->y-y)*(p->y-y);if(d<=best){best=d;index=i;}}}
- for(auto h:hits_){double d=(h.x-x)*(h.x-x)+(h.y-y)*(h.y-y);if(d<=h.radius*h.radius&&(d<=best||h.radius>12)){best=d;index=h.index;}}return index;
+ // Overlay hits follow back-to-front drawing order. The top visible body
+ // takes priority over a background star, even if the star center is closer.
+ for(auto it=hits_.rbegin();it!=hits_.rend();++it){const auto& h=*it;double d=(h.x-x)*(h.x-x)+(h.y-y)*(h.y-y);if(d<=h.radius*h.radius)return h.index;}
+ return index;
 }
 }

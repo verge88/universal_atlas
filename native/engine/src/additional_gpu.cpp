@@ -11,7 +11,8 @@ constexpr const char* fs=R"GLSL(#version 330 core
 uniform vec3 center,axisRight,axisUp,axisForward,sun,tint;
 uniform vec2 viewport;
 uniform float seed,flux,gain;
-uniform int shape;
+uniform int shape,blockerCount;
+uniform vec4 opaqueBodies[15];
 out vec4 finalColor;
 float uaHash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float uaNoise(vec3 p){
@@ -29,6 +30,18 @@ void main(){
  float a=max(0.,b-sqrt(h)),e=b+sqrt(h);if(e<=a)discard;
  if(shape<3){
   if(b-sqrt(h)<=0.)discard;
+  // Camera-relative sphere intersections, in units of this small body's radius.
+  // Especially important with a path-traced orbital image already composited.
+  float hit=b-sqrt(h);
+  for(int j=0;j<15;j++){
+   if(j>=blockerCount)break;
+   vec4 body=opaqueBodies[j];if(body.w<=0.)continue;
+   vec3 q=body.xyz/body.w;float k=dot(q,ray);
+   if(k<=0.)continue;
+   vec3 p=q-k*ray;float h2=1.-dot(p,p);if(h2<0.)continue;
+   float t=(k-sqrt(h2))*body.w;if(t<=0.)t=(k+sqrt(h2))*body.w;
+   if(t>0.&&t<hit)discard;
+  }
   vec3 n=world(normalize(perpendicular-ray*sqrt(h)));
   vec3 q=n*8.+vec3(seed);
   float rock=uaFbm(q),fine=uaNoise(q*5.);
@@ -62,7 +75,7 @@ void v(Shader s,const char* n,Vec p){float a[]={float(p.x),float(p.y),float(p.z)
 void scalar(Shader s,const char* n,double x){float a=float(x);SetShaderValue(s,GetShaderLocation(s,n),&a,SHADER_UNIFORM_FLOAT);}
 }
 AdditionalGpu::~AdditionalGpu(){if(shader_.id)UnloadShader(shader_);}
-bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev,bool adaptive){
+bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev,bool adaptive,std::span<const OpaqueSphere> blockers){
  if(failed_)return false;bool minor=isMinor(o.kind);
  double radius=minor?o.radiusKm/(auKm*pcAu):illustrationRadiusPc(o);
  if(radius<=0)return false;
@@ -73,6 +86,13 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  if(!shader_.id){shader_=LoadShaderFromMemory(nullptr,fs);if(!shader_.id||shader_.id==rlGetShaderIdDefault()){shader_={};failed_=true;TraceLog(LOG_WARNING,"Additional body shader unavailable; markers retained");return false;}TraceLog(LOG_INFO,"Additional object volume/surface shader ready");}
  int shape=o.kind==Kind::asteroid?0:o.kind==Kind::dwarf?1:o.kind==Kind::comet?2:o.kind==Kind::cluster?4:o.id=="M57"?5:o.id=="M1"?6:3;
  Vec tint=shape==1?Vec{.57,.47,.35}:shape==2?Vec{.21,.19,.17}:shape==0?Vec{.36,.32,.28}:Vec{1.,.22,.48};
+ float packed[15*4]{};int count=0;
+ if(minor)for(const auto& body:blockers){
+  if(count==15)break;Vec p=(body.center-cam.position)/radius;
+  packed[count*4]=float(p.dot(r));packed[count*4+1]=float(p.dot(u));packed[count*4+2]=float(p.dot(f));packed[count*4+3]=float(body.radius/radius);++count;
+ }
+ SetShaderValue(shader_,GetShaderLocation(shader_,"blockerCount"),&count,SHADER_UNIFORM_INT);
+ if(count)SetShaderValueV(shader_,GetShaderLocation(shader_,"opaqueBodies[0]"),packed,SHADER_UNIFORM_VEC4,count);
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};
  SetShaderValue(shader_,GetShaderLocation(shader_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
  SetShaderValue(shader_,GetShaderLocation(shader_,"shape"),&shape,SHADER_UNIFORM_INT);

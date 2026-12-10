@@ -5,6 +5,7 @@
 #include "atlas/terrain_gpu.hpp"
 #include "atlas/body_gpu.hpp"
 #include "atlas/additional_gpu.hpp"
+#include "atlas/orbital_visibility.hpp"
 #include "atlas/hdr.hpp"
 #include "raylib.h"
 #include <vector>
@@ -12,7 +13,7 @@ namespace ua {
 struct Hit {std::size_t index;double x,y;double radius=12;};
 class Renderer {
  std::vector<Hit> hits_;
- StarGpu stars_,archiveStars_;
+ StarGpu stars_,archiveStars_,localSun_;
  int archivePage_=-1;
  PlanetHdr stellarHdr_;
  double starExposure_=0,starBackgroundBias_=0;
@@ -29,10 +30,11 @@ class Renderer {
  int pickWidth_{},pickHeight_{};
  TerrainGpu terrain_;
  std::size_t candidates_{},tiles_{};
+ void additionalBody(const Object& object,std::size_t id,const Camera& cam,int selected,int w,int h,std::span<const OpaqueSphere> blockers={});
  double labelScale_=1;
  public:
  ~Renderer();
- void stellarSurface(double time,bool detail,bool corona,double activity){stars_.surfaceEffects(time,detail,corona,activity);archiveStars_.surfaceEffects(time,detail,corona,activity);}
+ void stellarSurface(double time,bool detail,bool corona,double activity){stars_.surfaceEffects(time,detail,corona,activity);archiveStars_.surfaceEffects(time,detail,corona,activity);localSun_.surfaceEffects(time,detail,corona,activity);}
  void stellarPhotography(double ev,bool halos,bool hdr,double backgroundBias=0,bool solarContrast=false){starExposure_=ev;starHalos_=halos;starHdr_=hdr;starBackgroundBias_=backgroundBias;solarContrastActive_=solarContrast;}
  void atmosphere(bool on){globes_.atmosphere(on);}
  void clouds(bool on){globes_.clouds(on);}
@@ -46,8 +48,8 @@ class Renderer {
  std::size_t candidates()const{return candidates_;}
  std::size_t tiles()const{return tiles_;}
  std::size_t uploads()const{return stars_.uploads();}
- void additional(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int selected,int filter,int w,int h);
- void solar(const Camera& camera,double jd,int selected,int w,int h,bool physical,bool world=false,std::size_t idOffset=0,bool traced=false);
+ void additional(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int selected,int filter,int w,int h,bool includeMinor=true);
+ void solar(const Camera& camera,double jd,int selected,int w,int h,bool physical,bool world=false,std::size_t idOffset=0,bool traced=false,const std::vector<Object>* extraObjects=nullptr,const std::vector<std::size_t>* extraIds=nullptr,int filter=0,int selectedCatalog=-1);
  std::optional<std::size_t> pick(float x,float y)const;
  void terrain(const SurfaceCamera& camera,std::size_t budget,const PlanetEffects& effects){terrain_.draw(camera,budget,effects);}
  std::size_t terrainColorCache()const{return terrain_.colorCached();}

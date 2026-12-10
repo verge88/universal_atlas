@@ -97,7 +97,8 @@ void main(){
   }
  }
  if(alpha<.001)discard;
- finalColor=vec4(display(color*lightGain),alpha);
+ // Optical shells may be translucent; every solid surface intersection is opaque.
+ finalColor=vec4(display(color*lightGain),solid?1.:clamp(alpha,0.,1.));
 }
 )GLSL";
 struct OrbitalAir {Vec tint;double scaleHeight,thickness,density;};
