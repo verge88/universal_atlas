@@ -9,7 +9,7 @@
 namespace ua {
 namespace {
 constexpr int capacity=131072;
-struct Instance{float hi[3],lo[3],color[3],properties[4];};
+struct Instance{float hi[3],lo[3],color[3],properties[4],seed;};
 constexpr const char* vs=R"GLSL(#version 330 core
 layout(location=0) in vec2 corner;
 layout(location=1) in vec3 positionHigh;
@@ -17,6 +17,7 @@ layout(location=2) in vec3 positionLow;
 layout(location=3) in vec3 pointColor;
 // magnitude, estimated radius in pc, photospheric brightness, type
 layout(location=4) in vec4 properties;
+layout(location=5) in float instanceSeed;
 uniform vec3 cameraHigh,cameraLow,forwardDir,rightDir,upDir;
 uniform vec2 viewport;
 uniform float focal,haloOn;
@@ -24,10 +25,10 @@ uniform int renderPass;
 out vec2 pixelOffset;
 flat out vec3 rgb,centerRadius;
 flat out vec4 optics;
-flat out float type,discRadius,surfaceBrightness,centerDepth;
+flat out float type,discRadius,surfaceBrightness,centerDepth,stellarSeed;
 void main(){
  vec3 relative=(positionHigh-cameraHigh)+(positionLow-cameraLow);
- float z=dot(relative,forwardDir);centerDepth=z;
+ float z=dot(relative,forwardDir);centerDepth=z;stellarSeed=instanceSeed;
  rgb=pointColor;type=properties.w;centerRadius=vec3(0.);discRadius=0.;surfaceBrightness=properties.z;
  optics=vec4(0.);pixelOffset=vec2(0.);
  float distance=length(relative);
@@ -70,7 +71,9 @@ constexpr const char* fs=R"GLSL(#version 330 core
 in vec2 pixelOffset;
 flat in vec3 rgb,centerRadius;
 flat in vec4 optics;
-flat in float type,discRadius,surfaceBrightness,centerDepth;
+flat in float type,discRadius,surfaceBrightness,centerDepth,stellarSeed;
+uniform vec3 forwardDir,rightDir,upDir;
+uniform vec4 surfaceOptions; // time, enhanced detail, corona, activity
 uniform vec2 viewport;
 uniform float focal,haloOn,linearOutput,exposure;
 uniform int renderPass;
@@ -82,6 +85,64 @@ float uaStellarValueNoise(vec3 p){
  vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
  mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
+}
+vec3 stellarWorld(vec3 n){return rightDir*n.x+upDir*n.y+forwardDir*n.z;}
+vec3 rotateStellar(vec3 n,float t){
+ float angle=t*.035+stellarSeed*.013,c=cos(angle),s=sin(angle);
+ return vec3(c*n.x+s*n.z,n.y,-s*n.x+c*n.z);
+}
+vec2 cellularGranules(vec3 p,float time){
+ vec3 cell=floor(p),f=fract(p);float a=10.,b=10.;
+ for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+  vec3 g=vec3(x,y,z),k=cell+g;
+  vec3 rnd=vec3(hash(k+vec3(19,3,7)),hash(k+vec3(5,31,11)),hash(k+vec3(13,17,29)));
+  vec3 point=g+.5+.28*sin(6.2831853*rnd+time*(.8+.4*rnd));
+  vec3 q=point-f;float d=dot(q,q);
+  if(d<a){b=a;a=d;}else if(d<b)b=d;
+ }
+ return vec2(sqrt(a),max(0.,sqrt(b)-sqrt(a)));
+}
+float surfacePattern(vec3 n){
+ float t=surfaceOptions.x;
+ vec3 p=rotateStellar(n,t)+vec3(stellarSeed*.17);
+ float frequency=clamp(discRadius*.32,7.,74.);
+ // Continuous LOD blend, not a rescaling of the same lattice as the camera moves.
+ float blend=smoothstep(42.,130.,discRadius);
+ vec3 drift=vec3(uaStellarValueNoise(p*3.+t*.08),uaStellarValueNoise(p*3.+vec3(4,8,2)-t*.07),uaStellarValueNoise(p*3.+vec3(1,7,5)+t*.06))-.5;
+ vec3 q=p+drift*.045;
+ vec2 coarse=cellularGranules(q*10.,t*.65);
+ vec2 fine=coarse;
+ if(blend>0.)fine=cellularGranules(q*38.,t*1.1);
+ float lane=mix(smoothstep(.02,.17,coarse.y),smoothstep(.025,.16,fine.y),blend);
+ float core=mix(1.-smoothstep(.22,.80,coarse.x),1.-smoothstep(.18,.75,fine.x),blend);
+ float active=uaStellarValueNoise(p*5.+vec3(t*.014,0,0));
+ float spots=smoothstep(.74,.87,active)*(.5+.5*uaStellarValueNoise(p*21.));
+ float heat=.58+.49*lane+.20*core-.34*spots*surfaceOptions.w;
+ return mix(.92+.08*lane,heat,surfaceOptions.y);
+}
+// A few optically thin magnetic-loop illustrations in fixed star coordinates.
+// Evaluate the plane crossing of each arc; only off-limb emission is drawn.
+float prominence(vec3 ray,vec3 p,float b,float time){
+ vec3 dir=stellarWorld(ray),closest=stellarWorld(p);
+ float sum=0.;
+ for(int j=0;j<4;j++){
+  float id=float(j)+stellarSeed;
+  float longitude=6.2831853*hash(vec3(id,12,4))-time*.035;
+  float latitude=(hash(vec3(id,8,23))-.5)*1.5;
+  vec3 radial=vec3(cos(latitude)*cos(longitude),sin(latitude),cos(latitude)*sin(longitude));
+  vec3 tangent=normalize(cross(vec3(0,1,0),radial));
+  vec3 plane=normalize(cross(radial,tangent));
+  float denom=dot(dir,plane);if(abs(denom)<.035)continue;
+  vec3 hit=closest-dir*(dot(closest,plane)/denom);
+  float x=dot(hit,tangent),y=dot(hit,radial);
+  float span=.09+.10*hash(vec3(id,19,7));
+  float height=span*(.75+.25*sin(time*.45+id));
+  if(y<.985||abs(x)>span*1.15||y>1.+height*1.2)continue;
+  float arc=length(vec2(x/span,(y-.99)/height));
+  float tube=exp(-pow((arc-1.)/.075,2.));
+  sum+=tube*(.65+.35*sin(time*1.4+x*25.+id));
+ }
+ return sum;
 }
 vec3 display(vec3 c){
  c=max(c*exp2(exposure),vec3(0.));
@@ -100,18 +161,26 @@ void main(){
    depth=centerDepth*(b-sqrt(h))*ray.z/centerRadius.z;
    vec3 n=normalize(p-ray*sqrt(h));
    float mu=max(0.,-dot(ray,n));
-   // Procedural granulation, filtered when the surface is unresolved.
-   float fine=1.-smoothstep(.15,.55,length(dFdx(n*90.))+length(dFdy(n*90.)));
-   float coarse=uaStellarValueNoise(n*24.),grain=uaStellarValueNoise(n*90.);
-   float detail=.68+.48*coarse+.23*(grain-.5)*fine;
-   float limb=.13+.87*pow(mu,.60);
-   light=rgb*surfaceBrightness*detail*limb;
+   float detail=surfacePattern(stellarWorld(n));
+   float limb=.18+.82*pow(mu,.55);
+   // Enhanced display mode reveals granules without changing incident irradiance.
+   float level=mix(surfaceBrightness*1.7,min(surfaceBrightness,.95),surfaceOptions.y);
+   vec3 tint=mix(rgb,mix(rgb*.72,vec3(1.,.98,.93),smoothstep(.75,1.18,detail)),surfaceOptions.y*.38);
+   light=tint*level*detail*limb;
   }else{
    if(renderPass==0||haloOn<.5||b<=0.)discard;
    float x=max(0.,length(p)-1.);
    // Smooth, faint coronal wings, not an opaque enlarged sphere.
    float halo=(.045*exp(-x*16.)+.012*exp(-x*5.))*(1.-smoothstep(.35,.65,x));
    light=rgb*surfaceBrightness*halo;
+   if(surfaceOptions.z>.5&&discRadius>=40.){
+    vec3 n=rotateStellar(stellarWorld(normalize(p)),surfaceOptions.x);
+    float filament=pow(uaStellarValueNoise(n*13.+vec3(stellarSeed*.17)),3.);
+    float stream=filament*exp(-x*8.)*(1.-smoothstep(.35,.64,x));
+    float chromosphere=.045*exp(-x*55.);
+    float loops=prominence(ray,p,b,surfaceOptions.x)*.42*surfaceOptions.w;
+    light+=rgb*min(surfaceBrightness,1.4)*(stream*.11+chromosphere+loops);
+   }
   }
  }else if(type>.5&&type<2.5){
   light=rgb*optics.x*exp(-r2/(2.*optics.y*optics.y));
@@ -135,8 +204,8 @@ void StarGpu::init(){
  try{
  shader_=rlLoadShaderCode(vs,fs);
  if(!shader_||shader_==rlGetShaderIdDefault()){shader_=0;throw std::runtime_error("Native star GLSL compilation failed");}
- const char* names[]={"cameraHigh","cameraLow","forwardDir","rightDir","upDir","viewport","focal","haloOn","linearOutput","exposure","renderPass"};
- for(int i=0;i<11;++i){uniforms_[i]=rlGetLocationUniform(shader_,names[i]);if(uniforms_[i]<0)throw std::runtime_error("Missing native star shader uniform");}
+ const char* names[]={"cameraHigh","cameraLow","forwardDir","rightDir","upDir","viewport","focal","haloOn","linearOutput","exposure","renderPass","surfaceOptions"};
+ for(int i=0;i<12;++i){uniforms_[i]=rlGetLocationUniform(shader_,names[i]);if(uniforms_[i]<0)throw std::runtime_error("Missing native star shader uniform");}
  vao_=rlLoadVertexArray();if(!vao_||!rlEnableVertexArray(vao_))throw std::runtime_error("OpenGL vertex arrays unavailable");
  constexpr float corners[]={-1,-1,1,-1,1,1,-1,-1,1,1,-1,1};
  quad_=rlLoadVertexBuffer(corners,sizeof(corners),false);
@@ -145,7 +214,7 @@ void StarGpu::init(){
  if(!quad_||!instances_)throw std::runtime_error("Cannot allocate native star buffers");
  rlEnableVertexBuffer(instances_);
  auto attr=[](int index,int count,int offset){rlSetVertexAttribute(index,count,RL_FLOAT,false,sizeof(Instance),offset);rlEnableVertexAttribute(index);rlSetVertexAttributeDivisor(index,1);};
- attr(1,3,offsetof(Instance,hi));attr(2,3,offsetof(Instance,lo));attr(3,3,offsetof(Instance,color));attr(4,4,offsetof(Instance,properties));
+ attr(1,3,offsetof(Instance,hi));attr(2,3,offsetof(Instance,lo));attr(3,3,offsetof(Instance,color));attr(4,4,offsetof(Instance,properties));attr(5,1,offsetof(Instance,seed));
  rlDisableVertexArray();rlDisableVertexBuffer();ready_=true;
  TraceLog(LOG_INFO,"Stellar photographic GLSL ready");
  }catch(const std::exception& e){
@@ -181,7 +250,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
    a.color[0]=float(col.x);a.color[1]=float(col.y);a.color[2]=float(col.z);
    a.properties[0]=float(mag);a.properties[1]=float(radius);
    a.properties[2]=float(std::clamp(1.0*std::pow(std::max(2500.,temp)/solarTemperature,1.15),.55,2.4));
-   a.properties[3]=float(type);data.push_back(a);
+   a.properties[3]=float(type);unsigned hash=2166136261u;for(unsigned char ch:o.id){hash^=ch;hash*=16777619u;}a.seed=float(hash%4093u);data.push_back(a);
   }
   if(!data.empty())rlUpdateVertexBuffer(instances_,data.data(),int(data.size()*sizeof(Instance)),0);
   resident_=ids;residentModel_=model;++uploads_;
@@ -193,18 +262,24 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
  const float viewport[]={float(w),float(h)},focal=float(h/(2*std::tan(pi/6)));
  bool hasDisc=false;
  if(!model){const double focalPx=h/(2*std::tan(pi/6));for(auto id:ids){const auto& o=objects[id];if(o.kind!=Kind::star)continue;Vec d=o.position-cam.position;double z=d.dot(cam.forward()),radius=estimatedRadiusPc(o);if(z>0&&d.length()>radius&&radius*focalPx/z>=resolvedStarPixels){hasDisc=true;break;}}}
- rlDrawRenderBatchActive();if(hasDisc){rlEnableDepthTest();rlEnableDepthMask();}else rlDisableDepthTest();rlDisableColorBlend();rlEnableShader(shader_);
- rlSetUniform(uniforms_[0],c.hi.data(),RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[1],c.lo.data(),RL_SHADER_UNIFORM_VEC3,1);
- rlSetUniform(uniforms_[2],forward,RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[3],right,RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[4],up,RL_SHADER_UNIFORM_VEC3,1);
- rlSetUniform(uniforms_[5],viewport,RL_SHADER_UNIFORM_VEC2,1);rlSetUniform(uniforms_[6],&focal,RL_SHADER_UNIFORM_FLOAT,1);
- float halo=halos?1.f:0.f,lin=linear?1.f:0.f,ev=float(exposure);
- rlSetUniform(uniforms_[7],&halo,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[8],&lin,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[9],&ev,RL_SHADER_UNIFORM_FLOAT,1);
- rlEnableVertexArray(vao_);
- // First establish the opaque stellar surfaces and depth; then add only visible optical wings/points.
- int pass=0;if(hasDisc){rlSetUniform(uniforms_[10],&pass,RL_SHADER_UNIFORM_INT,1);rlDrawVertexArrayInstanced(0,6,int(ids.size()));}
- rlDisableDepthMask();rlEnableColorBlend();rlSetBlendMode(BLEND_ADDITIVE);
- pass=1;rlSetUniform(uniforms_[10],&pass,RL_SHADER_UNIFORM_INT,1);rlDrawVertexArrayInstanced(0,6,int(ids.size()));
- rlDisableVertexArray();rlDisableShader();rlSetBlendMode(BLEND_ALPHA);rlEnableDepthMask();rlDisableDepthTest();
+ // rlSetBlendMode may flush raylib's batch and change GL program/VAO.
+ // Always set the raw program and uniforms AFTER blend-state transitions.
+ rlDrawRenderBatchActive();
+ auto pass=[&](int mode){
+  rlSetBlendMode(mode==0?BLEND_ALPHA:BLEND_ADDITIVE);
+  if(mode==0)rlDisableColorBlend();else rlEnableColorBlend();
+  if(hasDisc){rlEnableDepthTest();if(mode==0)rlEnableDepthMask();else rlDisableDepthMask();}else rlDisableDepthTest();
+  rlEnableShader(shader_);
+  rlSetUniform(uniforms_[0],c.hi.data(),RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[1],c.lo.data(),RL_SHADER_UNIFORM_VEC3,1);
+  rlSetUniform(uniforms_[2],forward,RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[3],right,RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[4],up,RL_SHADER_UNIFORM_VEC3,1);
+  rlSetUniform(uniforms_[5],viewport,RL_SHADER_UNIFORM_VEC2,1);rlSetUniform(uniforms_[6],&focal,RL_SHADER_UNIFORM_FLOAT,1);
+  float halo=halos?1.f:0.f,lin=linear?1.f:0.f,ev=float(exposure);
+  rlSetUniform(uniforms_[7],&halo,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[8],&lin,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[9],&ev,RL_SHADER_UNIFORM_FLOAT,1);
+  rlSetUniform(uniforms_[10],&mode,RL_SHADER_UNIFORM_INT,1);rlSetUniform(uniforms_[11],surface_.data(),RL_SHADER_UNIFORM_VEC4,1);
+  rlEnableVertexArray(vao_);rlDrawVertexArrayInstanced(0,6,int(ids.size()));rlDisableVertexArray();rlDisableShader();
+ };
+ if(hasDisc)pass(0);pass(1);
+ rlEnableColorBlend();rlSetBlendMode(BLEND_ALPHA);rlEnableDepthMask();rlDisableDepthTest();
 }
 void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure){
  // No custom GLSL, VAO, or float-buffer requirement. Keep bright cores and

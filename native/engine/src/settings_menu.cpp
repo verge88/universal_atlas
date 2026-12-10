@@ -51,8 +51,8 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
  text("UNIVERSAL ATLAS",left,18,23);
  text("Settings",x,55,26);
  text("Changes are applied only with Apply or OK.",x,88,14,muted);
- const char* tabs[]={"Graphics","Display","Controls","Simulation","Planet effects","Deep space","Black holes","Interface","Photographic","Lighting"};
- for(int i=0;i<10;++i)if(btn({float(left),float(62+32*i),float(side),30},tabs[i],tab_==i))tab_=i;
+ const char* tabs[]={"Graphics","Display","Controls","Simulation","Planet effects","Deep space","Black holes","Interface","Photographic","Lighting","Stars"};
+ for(int i=0;i<11;++i)if(btn({float(left),float(62+32*i),float(side),30},tabs[i],tab_==i))tab_=i;
  DrawLine(left+side+10,56,left+side+10,h-64,line);
  Rows r{x,116,bodyWidth};auto& p=draft_.prefs;
  const char* quality[]={"Low","Medium","High"};
@@ -72,6 +72,7 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
  case 5:r.toggle("Interstellar dust",p.dust);r.toggle("Synthetic star particles",p.modelStars);text("Model illustrations, not observed internal structure.",x,r.y+10,13,muted);break;
  case 6:r.toggle("Gravitational lensing",p.lensing);r.toggle("Accretion disk",p.disk);r.toggle("Relativistic brightness",p.shift);r.toggle("Disk texture animation",p.diskMotion);break;
  case 8:r.toggle("Compatibility mode",p.compatibility);r.toggle("HDR scene framebuffer",p.hdr);r.slider("Exposure (EV)",p.exposure,-3,3,.1);r.toggle("Optical glow / bloom",p.bloom);r.toggle("Terrain microdetail",p.materialDetail,!p.compatibility);text(p.compatibility?"Safe planet rendering; advanced effects disabled.":"Experimental PBR/HDR; compatibility mode if unstable.",x,r.y+3,12,muted);break;
+ case 10:r.toggle("Enhanced surface detail",p.starSurfaceDetail);r.toggle("Animate photosphere",p.starAnimation);r.toggle("Corona / prominences",p.starCorona);r.slider("Animation speed",p.starAnimationRate,.1,4,.1);r.slider("Stellar activity (visual)",p.starActivity,0,2,.1);text("Visual animation; physical luminosity unchanged.",x,r.y+3,12,muted);break;
  case 9:{
   r.toggle("Global path tracing",p.pathTracing);
   double b=p.pathBounces;r.slider("Path vertices",b,2,6,1);p.pathBounces=int(b);

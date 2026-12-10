@@ -8,6 +8,7 @@
 namespace ua {
 bool validPreferences(const Preferences& p){
  return (p.fps==0||p.fps==30||p.fps==60||p.fps==120)&&p.windowSize>=0&&p.windowSize<=4
+  &&std::isfinite(p.starAnimationRate)&&p.starAnimationRate>=.1&&p.starAnimationRate<=4&&std::isfinite(p.starActivity)&&p.starActivity>=0&&p.starActivity<=2
   &&p.pathBounces>=2&&p.pathBounces<=6&&std::isfinite(p.pathScale)&&p.pathScale>=.25&&p.pathScale<=1.
   &&std::isfinite(p.uiScale)&&p.uiScale>=.75&&p.uiScale<=2.5&&std::isfinite(p.fontScale)&&p.fontScale>=.75&&p.fontScale<=1.25
   &&std::isfinite(p.sensitivity)&&p.sensitivity>=.25&&p.sensitivity<=3
@@ -21,21 +22,22 @@ bool validSettings(const Settings& s){
 }
 std::optional<Settings> loadSettings(const std::filesystem::path& path){
  std::ifstream f(path);f.imbue(std::locale::classic());std::string magic;Settings s;int a,g,p,h;
- if(!(f>>magic)||(magic!="UA_SETTINGS_1"&&magic!="UA_SETTINGS_2"&&magic!="UA_SETTINGS_3"&&magic!="UA_SETTINGS_4"&&magic!="UA_SETTINGS_5"&&magic!="UA_SETTINGS_6"))return {};
+ if(!(f>>magic)||(magic!="UA_SETTINGS_1"&&magic!="UA_SETTINGS_2"&&magic!="UA_SETTINGS_3"&&magic!="UA_SETTINGS_4"&&magic!="UA_SETTINGS_5"&&magic!="UA_SETTINGS_6"&&magic!="UA_SETTINGS_7"))return {};
  if(!(f>>s.camera.position.x>>s.camera.position.y>>s.camera.position.z>>s.camera.yaw>>s.camera.pitch>>s.camera.speed>>s.jd>>s.quality>>a>>g>>p>>h))return {};
  for(int v:{a,g,p,h})if(v!=0&&v!=1)return {};
  s.automatic=a;s.gaia=g;s.physical=p;s.hud=h;
- if(magic=="UA_SETTINGS_2"||magic=="UA_SETTINGS_3"||magic=="UA_SETTINGS_4"||magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"){
+ if(magic=="UA_SETTINGS_2"||magic=="UA_SETTINGS_3"||magic=="UA_SETTINGS_4"||magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"){
   auto& v=s.prefs;int vs,full,inv,fps,prov,air,cloud,sea,dust,stars,lens,disk,shift,motion;
   if(!(f>>v.fps>>v.windowSize>>vs>>full>>inv>>fps>>prov>>v.sensitivity>>v.movement>>v.timeRate>>air>>cloud>>sea>>dust>>stars>>lens>>disk>>shift>>motion))return {};
   for(int x:{vs,full,inv,fps,prov,air,cloud,sea,dust,stars,lens,disk,shift,motion})if(x!=0&&x!=1)return {};
   v.vsync=vs;v.fullscreen=full;v.invertY=inv;v.showFps=fps;v.showProvenance=prov;
   v.atmosphere=air;v.clouds=cloud;v.ocean=sea;v.dust=dust;v.modelStars=stars;v.lensing=lens;v.disk=disk;v.shift=shift;v.diskMotion=motion;
  }
- if(magic=="UA_SETTINGS_3"||magic=="UA_SETTINGS_4"||magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"){int bloom,detail,hdr;if(!(f>>s.prefs.exposure>>bloom>>detail>>hdr))return {};for(int v:{bloom,detail,hdr})if(v!=0&&v!=1)return {};s.prefs.bloom=bloom;s.prefs.materialDetail=detail;s.prefs.hdr=hdr;}
- if(magic=="UA_SETTINGS_4"||magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"){int safe;if(!(f>>safe)||(safe!=0&&safe!=1))return {};s.prefs.compatibility=safe;}
- if(magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"){int reflected,exposure;if(!(f>>s.prefs.uiScale>>s.prefs.fontScale>>reflected>>exposure)||(reflected!=0&&reflected!=1)||(exposure!=0&&exposure!=1))return {};s.prefs.reflectedLight=reflected;s.prefs.autoExposure=exposure;}
- if(magic=="UA_SETTINGS_6"){int enabled;if(!(f>>enabled>>s.prefs.pathBounces>>s.prefs.pathScale)||(enabled!=0&&enabled!=1))return {};s.prefs.pathTracing=enabled;}
+ if(magic=="UA_SETTINGS_3"||magic=="UA_SETTINGS_4"||magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"){int bloom,detail,hdr;if(!(f>>s.prefs.exposure>>bloom>>detail>>hdr))return {};for(int v:{bloom,detail,hdr})if(v!=0&&v!=1)return {};s.prefs.bloom=bloom;s.prefs.materialDetail=detail;s.prefs.hdr=hdr;}
+ if(magic=="UA_SETTINGS_4"||magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"){int safe;if(!(f>>safe)||(safe!=0&&safe!=1))return {};s.prefs.compatibility=safe;}
+ if(magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"){int reflected,exposure;if(!(f>>s.prefs.uiScale>>s.prefs.fontScale>>reflected>>exposure)||(reflected!=0&&reflected!=1)||(exposure!=0&&exposure!=1))return {};s.prefs.reflectedLight=reflected;s.prefs.autoExposure=exposure;}
+ if(magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"){int enabled;if(!(f>>enabled>>s.prefs.pathBounces>>s.prefs.pathScale)||(enabled!=0&&enabled!=1))return {};s.prefs.pathTracing=enabled;}
+ if(magic=="UA_SETTINGS_7"){int detail,motion,corona;if(!(f>>detail>>motion>>corona>>s.prefs.starAnimationRate>>s.prefs.starActivity))return {};for(int v:{detail,motion,corona})if(v!=0&&v!=1)return {};s.prefs.starSurfaceDetail=detail;s.prefs.starAnimation=motion;s.prefs.starCorona=corona;}
  f>>std::ws;if(!f.eof()||!validSettings(s))return {};return s;
 }
 bool saveSettings(const std::filesystem::path& path,const Settings& s){
@@ -43,9 +45,9 @@ bool saveSettings(const std::filesystem::path& path,const Settings& s){
  std::error_code ec;if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path(),ec);if(ec)return false;
  auto tmp=path;tmp+=".tmp";
  {std::ofstream f(tmp,std::ios::trunc);f.imbue(std::locale::classic());auto c=s.camera;
- f<<"UA_SETTINGS_6\n"<<std::setprecision(17)<<c.position.x<<' '<<c.position.y<<' '<<c.position.z<<' '<<c.yaw<<' '<<c.pitch<<' '<<c.speed<<' '<<s.jd<<' '<<s.quality<<' '<<s.automatic<<' '<<s.gaia<<' '<<s.physical<<' '<<s.hud<<'\n';
+ f<<"UA_SETTINGS_7\n"<<std::setprecision(17)<<c.position.x<<' '<<c.position.y<<' '<<c.position.z<<' '<<c.yaw<<' '<<c.pitch<<' '<<c.speed<<' '<<s.jd<<' '<<s.quality<<' '<<s.automatic<<' '<<s.gaia<<' '<<s.physical<<' '<<s.hud<<'\n';
  const auto& p=s.prefs;f<<p.fps<<' '<<p.windowSize<<' '<<p.vsync<<' '<<p.fullscreen<<' '<<p.invertY<<' '<<p.showFps<<' '<<p.showProvenance<<' '<<p.sensitivity<<' '<<p.movement<<' '<<p.timeRate<<' '<<p.atmosphere<<' '<<p.clouds<<' '<<p.ocean<<' '<<p.dust<<' '<<p.modelStars<<' '<<p.lensing<<' '<<p.disk<<' '<<p.shift<<' '<<p.diskMotion<<'\n';
- f<<p.exposure<<' '<<p.bloom<<' '<<p.materialDetail<<' '<<p.hdr<<'\n'<<p.compatibility<<'\n'<<p.uiScale<<' '<<p.fontScale<<' '<<p.reflectedLight<<' '<<p.autoExposure<<'\n'<<p.pathTracing<<' '<<p.pathBounces<<' '<<p.pathScale<<'\n';f.close();if(!f)return false;}
+ f<<p.exposure<<' '<<p.bloom<<' '<<p.materialDetail<<' '<<p.hdr<<'\n'<<p.compatibility<<'\n'<<p.uiScale<<' '<<p.fontScale<<' '<<p.reflectedLight<<' '<<p.autoExposure<<'\n'<<p.pathTracing<<' '<<p.pathBounces<<' '<<p.pathScale<<'\n'<<p.starSurfaceDetail<<' '<<p.starAnimation<<' '<<p.starCorona<<' '<<p.starAnimationRate<<' '<<p.starActivity<<'\n';f.close();if(!f)return false;}
  std::filesystem::rename(tmp,path,ec);if(!ec)return true;
  // Preserve existing settings if replacement fails (e.g. permissions).
  std::filesystem::remove(tmp,ec);return false;

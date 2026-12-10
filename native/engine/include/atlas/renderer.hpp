@@ -31,6 +31,7 @@ class Renderer {
  double labelScale_=1;
  public:
  ~Renderer();
+ void stellarSurface(double time,bool detail,bool corona,double activity){stars_.surfaceEffects(time,detail,corona,activity);archiveStars_.surfaceEffects(time,detail,corona,activity);}
  void stellarPhotography(double ev,bool halos,bool hdr){starExposure_=ev;starHalos_=halos;starHdr_=hdr;}
  void atmosphere(bool on){globes_.atmosphere(on);}
  void clouds(bool on){globes_.clouds(on);}
