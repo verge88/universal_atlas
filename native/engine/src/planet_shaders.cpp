@@ -134,11 +134,12 @@ uniform vec3 patchOrigin,patchRelative,detailOrigin;
 uniform float invRadius;
 out vec3 worldPos,normal,relativePos,detailPos;
 out vec4 albedo;
+out vec2 pageUV;
 void main(){
  worldPos=patchOrigin+vertexPosition*invRadius;
  relativePos=patchRelative+vertexPosition*invRadius;
  detailPos=detailOrigin+vertexPosition;
- normal=vertexNormal;albedo=vertexColor;
+ normal=vertexNormal;albedo=vertexColor;pageUV=vec2(0.);
  gl_Position=mvp*vec4(vertexPosition,1.);
 }
 )GLSL";
@@ -153,6 +154,7 @@ uniform float invRadius,centerRadius,centerHeight,tileSize,oceanOn;
 uniform sampler2D terrainData;
 out vec3 worldPos,normal,relativePos,detailPos;
 out vec4 albedo;
+out vec2 pageUV;
 const float RES=32.;
 float sampleHeight(ivec2 p){return texelFetch(terrainData,ivec2(atlasOffset)+p+ivec2(1),0).r;}
 vec3 localPosition(ivec2 p,float drop,out vec3 radial,out float raw){
@@ -168,7 +170,7 @@ vec3 localPosition(ivec2 p,float drop,out vec3 radial,out float raw){
  return dd*centerRadius+radial*(heightDelta-drop);
 }
 void main(){
- ivec2 p=ivec2(vertexPosition.xy+.5);
+ ivec2 p=ivec2(vertexPosition.xy+.5);pageUV=vec2(p)/RES;
  float drop=vertexPosition.z>.5?max(.02,tileSize*.025/invRadius):0.;
  vec3 radial,temp;float raw,unused;
  vec3 v=localPosition(p,drop,radial,raw);
@@ -187,6 +189,10 @@ void main(){
 constexpr const char* groundBody=R"GLSL(
 in vec3 worldPos,normal,relativePos,detailPos;
 in vec4 albedo;
+in vec2 pageUV;
+uniform sampler2D surfacePages;
+uniform float surfacePageOn;
+uniform vec4 surfacePageTransform;
 out vec4 finalColor;
 void main(){
  vec3 delta=relativePos;
@@ -213,7 +219,7 @@ void main(){
   }else if(planetProfile>3.5)base=mix(vec3(.17,.045,.018),vec3(.36,.14,.057),climate);
   else if(planetProfile>1.5)base=mix(vec3(.12,.077,.032),vec3(.32,.23,.12),climate);
   else base=rock;
-  if(mapOn>.5)base=pow(texture(texture0,mapUV(radial)).rgb,vec3(2.2));
+  if(mapOn>.5){vec3 rgb=surfacePageOn>.5?texture(surfacePages,surfacePageTransform.xy+pageUV*surfacePageTransform.zw).rgb:texture(texture0,mapUV(radial)).rgb;base=pow(rgb,vec3(2.2));}
   if(materialDetail>.5){
    // Continuous meter-scale 3D pattern; suppress frequencies below the pixel footprint.
    float footprint=max(length(dFdx(detailPos)),length(dFdy(detailPos)));
@@ -270,11 +276,16 @@ uniform vec3 patchOrigin;
 uniform float invRadius;
 out vec3 normal,worldPos;
 out vec4 albedo;
-void main(){normal=vertexNormal;worldPos=patchOrigin+vertexPosition*invRadius;albedo=vertexColor;gl_Position=mvp*vec4(vertexPosition,1.);}
+out vec2 pageUV;
+void main(){normal=vertexNormal;worldPos=patchOrigin+vertexPosition*invRadius;albedo=vertexColor;pageUV=vec2(0.);gl_Position=mvp*vec4(vertexPosition,1.);}
 )GLSL";
 constexpr const char* safeFS=R"GLSL(#version 330 core
 in vec3 normal,worldPos;
 in vec4 albedo;
+in vec2 pageUV;
+uniform sampler2D surfacePages;
+uniform float surfacePageOn;
+uniform vec4 surfacePageTransform;
 uniform vec3 sun;
 uniform sampler2D texture0;
 uniform float mapOn;
@@ -286,7 +297,7 @@ void main(){
  vec3 n=normalize(normal),light=vec3(solarFlux*max(0.,dot(n,sun)));
  for(int i=0;i<4;i++)light+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
  vec3 base=albedo.a<.5?vec3(.07,.22,.38):albedo.rgb;
- if(mapOn>.5){vec3 p=normalize(worldPos);vec2 uv=vec2(fract(.5-atan(p.z,p.x)/6.283185307),.5-asin(clamp(p.y,-1.,1.))/3.141592654);base=texture(texture0,uv).rgb;}
+ if(mapOn>.5){vec3 p=normalize(worldPos);vec2 uv=vec2(fract(.5-atan(p.z,p.x)/6.283185307),.5-asin(clamp(p.y,-1.,1.))/3.141592654);base=surfacePageOn>.5?texture(surfacePages,surfacePageTransform.xy+pageUV*surfacePageTransform.zw).rgb:texture(texture0,uv).rgb;}
  float path=length(worldPos-observer);float fog=1.-exp(-min(path,.2)*airDensity*exp(-max(0.,length(observer)-1.)/max(airScale,1e-6))*8.);vec3 haze=airTint*(.08+.92*smoothstep(-.13,.15,dot(normalize(worldPos),sun)));vec3 lit=pow(max(vec3(0.),pow(base,vec3(2.2))*light*lightGain),vec3(1./2.2));finalColor=vec4(clamp(mix(lit,haze*pow(max(0.,solarFlux*lightGain),1./2.2),fog),0.,1.),1.);
 }
 )GLSL";
@@ -324,6 +335,7 @@ void PlanetShaders::init(bool compatibility,bool displacement){
     else target=compile(heightVS,groundBody);
     int loc=GetShaderLocation(target,"terrainData");if(loc<0){UnloadShader(target);target={};throw std::runtime_error("Height sampler unavailable");}
     target.locs[SHADER_LOC_MAP_METALNESS]=loc;
+    target.locs[SHADER_LOC_MAP_NORMAL]=GetShaderLocation(target,"surfacePages");
     TraceLog(LOG_INFO,"GPU terrain displacement shader ready (compatibility=%d)",int(safe_));
    }catch(const std::exception& e){failed=true;TraceLog(LOG_WARNING,"Height displacement unavailable: %s; CPU fallback",e.what());}
   }
@@ -333,16 +345,17 @@ void PlanetShaders::init(bool compatibility,bool displacement){
 void PlanetShaders::loadSurface(int profile){
  if(loadedProfile_==profile)return;
  if(surfaceMap_.id)UnloadTexture(surfaceMap_);
- surfaceMap_={};loadedProfile_=profile;
+ surfaceMap_={};surfacePages_.clear();loadedProfile_=profile;
  constexpr const char* names[]={"","mercury","venus_surface","earth_daymap","mars","","","","","moon","io","europa","ganymede","callisto","enceladus"};
  if(profile<=0||profile>14||!names[profile][0])return;
  auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/(std::string(names[profile])+".jpg");
  std::error_code ec;
  if(std::filesystem::exists(path,ec)){surfaceMap_=LoadTexture(path.string().c_str());if(surfaceMap_.id){GenTextureMipmaps(&surfaceMap_);SetTextureFilter(surfaceMap_,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(surfaceMap_,TEXTURE_WRAP_CLAMP);TraceLog(LOG_INFO,"Terrain map loaded: %s",names[profile]);}}
  if(!surfaceMap_.id)TraceLog(LOG_WARNING,"Terrain map unavailable: %s",names[profile]);
+ else surfacePages_=path.parent_path().parent_path()/"surface-pages"/names[profile];
 }
 void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
- init(e.compatibility,e.gpuTerrain&&!e.pathTracing);loadSurface(e.profile);
+ init(e.compatibility,e.gpuTerrain&&!e.pathTracing);loadSurface(e.profile);if(ground().id!=rlGetShaderIdDefault())setFloat(ground(),"surfacePageOn",0.);
  Vec light=e.actualSun.length()>0?e.actualSun.unit():sunDirection(e.sunAngle);
  if(safe_){
   Vec tint=e.profile==2?Vec{1.,.79,.43}:e.profile==4?Vec{.95,.44,.22}:Vec{.19,.43,1.};
@@ -371,6 +384,9 @@ void PlanetShaders::patch(Vec origin,Vec observer,double radius){
  Shader s=ground();if(!s.id||s.id==rlGetShaderIdDefault())return;
  setVec(s,"patchOrigin",origin/radius);setVec(s,"patchRelative",(origin-observer)/radius);
  setVec(s,"detailOrigin",origin);setFloat(s,"invRadius",1/radius);
+}
+void PlanetShaders::colorPatch(const std::optional<std::array<float,4>>& uv){
+ Shader s=ground();setFloat(s,"surfacePageOn",uv?1.:0.);if(uv)SetShaderValue(s,GetShaderLocation(s,"surfacePageTransform"),uv->data(),SHADER_UNIFORM_VEC4);
 }
 void PlanetShaders::heightPatch(const HeightTile& t,int slot){
  Shader s=ground();

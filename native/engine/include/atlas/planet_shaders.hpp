@@ -10,6 +10,7 @@ class PlanetShaders {
  bool safeSkyFailed_=false;
  bool safe_=true,advancedFailed_=false;
  Texture2D surfaceMap_{};
+ std::filesystem::path surfacePages_;
  int loadedProfile_=-1;
  void loadSurface(int profile);
  public:
@@ -22,6 +23,8 @@ class PlanetShaders {
  void sky();
  Shader ground()const{return displacement_?(safe_?safeHeightGround_:heightGround_):(safe_?safeGround_:ground_);}
  bool displacement()const{return displacement_;}
+ const std::filesystem::path& surfacePages()const{return surfacePages_;}
+ void colorPatch(const std::optional<std::array<float,4>>& uv);
  void heightPatch(const HeightTile& tile,int slot);
  bool compatibility()const{return safe_;}
  Texture2D surfaceMap()const{return surfaceMap_;}

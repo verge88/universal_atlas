@@ -8,6 +8,7 @@
 namespace ua {
 HeightGpu::~HeightGpu(){reset();if(grid_.vertices)UnloadMesh(grid_);if(atlas_.id)UnloadTexture(atlas_);}
 void HeightGpu::reset(){
+ colors_.reset();
  if(pending_.valid()){try{(void)pending_.get();}catch(const std::exception& e){TraceLog(LOG_WARNING,"Height tile worker reset: %s",e.what());}}
  cache_.clear();active_.clear();free_.clear();for(int i=heightAtlasSlots-1;i>=0;--i)free_.push_back(i);
 }
@@ -67,14 +68,15 @@ bool HeightGpu::prepare(const SurfaceCamera& cam,std::size_t budget){
 void HeightGpu::render(const SurfaceCamera& cam,double scale,Material material,PlanetShaders& shaders){
  // Raylib binds atlas as an extra material texture, so it remains bound across DrawMesh.
  auto saved=material.maps[MATERIAL_MAP_METALNESS].texture;
+ auto savedColor=material.maps[MATERIAL_MAP_NORMAL].texture;material.maps[MATERIAL_MAP_NORMAL].texture=colors_.texture();
  material.maps[MATERIAL_MAP_METALNESS].texture=atlas_;
  for(auto t:active_){
   auto& p=cache_.at(t.id);auto& h=p.tile;Vec d=(h.origin-cam.position)*scale;
   Matrix transform=MatrixIdentity();transform.m0=transform.m5=transform.m10=float(scale);
   transform.m12=float(d.x);transform.m13=float(d.y);transform.m14=float(d.z);
-  shaders.patch(h.origin,cam.position,cam.radiusM);shaders.heightPatch(h,p.slot);
+  shaders.patch(h.origin,cam.position,cam.radiusM);shaders.heightPatch(h,p.slot);shaders.colorPatch(colors_.lookup(t));
   DrawMesh(grid_,material,transform);
  }
- material.maps[MATERIAL_MAP_METALNESS].texture=saved;
+ material.maps[MATERIAL_MAP_METALNESS].texture=saved;material.maps[MATERIAL_MAP_NORMAL].texture=savedColor;
 }
 }

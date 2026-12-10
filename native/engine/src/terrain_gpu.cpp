@@ -21,6 +21,7 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
   shaders_.update(cam,effects);
   if(shaders_.displacement()&&height_.prepare(cam,budget)){
    gpuActive_=true;path_.invalidate();active_=height_.active();
+   height_.prepareColor(effects.virtualTextures?shaders_.surfacePages():std::filesystem::path{},effects.textureCacheMiB,cam);
    double alt=std::max(2.,cam.altitude()),scale=1./std::max(1.,alt/1000.);
    auto f=cam.forward(),up=cam.viewUp();Camera3D c{};c.target={float(f.x),float(f.y),float(f.z)};c.up={float(up.x),float(up.y),float(up.z)};c.fovy=60;c.projection=CAMERA_PERSPECTIVE;
    double nearPlane=std::max(.05,alt*scale*.0005),farPlane=(cam.position.length()+radius_*1.01)*scale;

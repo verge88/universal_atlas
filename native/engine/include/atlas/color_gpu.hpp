@@ -1,0 +1,32 @@
+#pragma once
+#include "atlas/surface_pages.hpp"
+#include "raylib.h"
+#include <future>
+#include <unordered_map>
+#include <unordered_set>
+namespace ua {
+class ColorGpu {
+ struct Resident {int slot;std::uint64_t used;};
+ struct Page {Tile tile;std::vector<unsigned char> bytes;};
+ Texture2D atlas_{};
+ std::filesystem::path source_;
+ std::unordered_map<std::uint64_t,Resident> cache_;
+ std::unordered_set<std::uint64_t> failed_;
+ std::vector<int> free_;
+ std::future<std::vector<Page>> pending_;
+ std::uint64_t frame_=0;
+ int columns_=0,budget_=0,depth_=-1;
+ bool upload(const Page& page);
+ public:
+ ColorGpu()=default;
+ ~ColorGpu(){reset();}
+ ColorGpu(const ColorGpu&)=delete;
+ ColorGpu& operator=(const ColorGpu&)=delete;
+ void reset();
+ void prepare(const std::filesystem::path& source,int mib,const SurfaceCamera& camera,const std::vector<Tile>& active);
+ std::optional<std::array<float,4>> lookup(Tile geometry)const;
+ Texture2D texture()const{return atlas_;}
+ std::size_t cached()const{return cache_.size();}
+ std::size_t bytes()const{return std::size_t(columns_)*columns_*colorPageBytes;}
+};
+}
