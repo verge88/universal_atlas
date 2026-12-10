@@ -1,5 +1,6 @@
 #pragma once
 #include "atlas/core.hpp"
+#include "atlas/stellar.hpp"
 #include <algorithm>
 #include <cstdint>
 namespace ua {
@@ -25,6 +26,29 @@ inline double stellarLimbDarkening(double mu,double warm){
 }
 inline double stellarFaculaBoost(double mu){
  return .55+1.15*(1.-std::clamp(mu,0.,1.));
+}
+// Continuous illustrative profiles, NOT measured rotation periods or spectral classes.
+struct StellarVisualProfile {double rotation,cellScale,magnetic;};
+inline StellarVisualProfile stellarVisualProfile(const Object& star){
+ double temperature=stellarTemperature(star),radius=estimatedRadiusPc(star)*pcAu*auKm/solarRadiusKm;
+ if(!(temperature>0.&&radius>0.))return {1.,1.,1.};
+ double giant=smoothUnit((std::log10(radius)-.45)/1.15);
+ double compact=1.-smoothUnit((std::log10(radius)+1.8)/1.35);
+ double hot=smoothUnit((temperature-7500.)/12500.);
+ double cool=1.-smoothUnit((temperature-3000.)/2800.);
+ return {std::clamp((1.+1.2*hot+1.6*compact)*(1.-.72*giant),.25,4.),
+  std::clamp((1.-.67*giant)*(1.+.65*compact+.30*hot),.30,2.),
+  std::clamp((1.+.55*cool)*(1.-.8*hot)*(1.-.8*compact),.05,1.6)};
+}
+inline double stellarFlareEnvelope(double phase){
+ phase-=std::floor(phase);
+ return smoothUnit(phase/.045)*(1.-smoothUnit((phase-.045)/.22));
+}
+// Approximate exposure target based on screen coverage, not physical irradiance.
+inline double stellarInspectionExposure(double radiusPixels,double viewportHeight,double brightness){
+ if(!(radiusPixels>0.&&viewportHeight>0.&&brightness>0.))return 0.;
+ double coverage=radiusPixels/viewportHeight;
+ return -std::clamp(std::log2(std::max(1.,brightness))*.55+.70,0.,1.5)*smoothUnit((coverage-.035)/.30);
 }
 inline double surfaceNoise(Vec p,std::uint32_t seed){
  const int x=int(std::floor(p.x)),y=int(std::floor(p.y)),z=int(std::floor(p.z));
@@ -76,20 +100,20 @@ inline double stellarSpotMask(double region){
  return .38*smoothUnit((region-.69)/.11)+.62*smoothUnit((region-.80)/.11);
 }
 struct PhotosphereSample {double lane,heat,spots,faculae;};
-inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,double time,double fine,double activity,double mu=1.,double micro=0.){
+inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,double time,double fine,double activity,double mu=1.,double micro=0.,double cellScale=1.){
  double angle=.035*time*(1.-.24*normal.y*normal.y),c=std::cos(angle),ss=std::sin(angle);
  Vec q{c*normal.x+ss*normal.z,normal.y,-ss*normal.x+c*normal.z};
  double flow=surfaceNoise(q*6.+Vec{time*.24,0.,0.},seed)-.5;
  Vec warped=q+Vec{flow*.037,flow*-.025,flow*.018};
- double cell=surfaceNoise(warped*14.+Vec{0.,time*.65,0.},seed);
- double fineCell=surfaceNoise(warped*38.+Vec{0.,0.,time*.93},seed^0x2479u);
+ double cell=surfaceNoise(warped*(14.*cellScale)+Vec{0.,time*.65,0.},seed);
+ double fineCell=surfaceNoise(warped*(38.*cellScale)+Vec{0.,0.,time*.93},seed^0x2479u);
  double lane=std::lerp(smoothUnit(std::abs(cell-.5)*8.),smoothUnit(std::abs(fineCell-.5)*9.),std::clamp(fine,0.,1.)*.65);
  double region=surfaceNoise(q*5.+Vec{time*.026,0.,0.},seed^0x37a2u);
  double spots=stellarSpotMask(region)*(.58+.42*surfaceNoise(q*23.,seed^0x5219u));
  double facula=smoothUnit((region-.56)*8.)*(1.-smoothUnit((region-.76)*9.));
  // A low-cost subgranular layer for large, genuinely resolved surfaces.
  double sub=0.;
- if(micro>0.)sub=(surfaceNoise(warped*65.+Vec{time*.17,0.,time*.31},seed^0x913du)-.5)*.24*std::clamp(micro,0.,1.);
+ if(micro>0.)sub=(surfaceNoise(warped*(65.*cellScale)+Vec{time*.17,0.,time*.31},seed^0x913du)-.5)*.24*std::clamp(micro,0.,1.);
  double heat=std::clamp(.46+.68*lane+.22*cell-.36*spots*std::clamp(activity,0.,2.)+.12*facula*stellarFaculaBoost(mu)*std::clamp(activity,0.,2.)+sub,.17,1.55);
  return {lane,heat,spots,facula};
 }

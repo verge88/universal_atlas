@@ -21,7 +21,7 @@ unsigned char displayByte(double light,double gain,bool linear){
  return static_cast<unsigned char>(std::clamp(c,0.,1.)*255.+.5);
 }
 
-struct Instance{float hi[3],lo[3],color[3],properties[4],seed;};
+struct Instance{float hi[3],lo[3],color[3],properties[4],seed,profile[3];};
 constexpr const char* vs=R"GLSL(#version 330 core
 layout(location=0) in vec2 corner;
 layout(location=1) in vec3 positionHigh;
@@ -30,6 +30,7 @@ layout(location=3) in vec3 pointColor;
 // magnitude, estimated radius in pc, photospheric brightness, type
 layout(location=4) in vec4 properties;
 layout(location=5) in float instanceSeed;
+layout(location=6) in vec3 visualProfile;
 uniform vec3 cameraHigh,cameraLow,forwardDir,rightDir,upDir;
 uniform vec2 viewport;
 uniform float focal,haloOn;
@@ -37,10 +38,11 @@ uniform int renderPass;
 out vec2 pixelOffset;
 flat out vec3 rgb,centerRadius;
 flat out vec4 optics;
+flat out vec3 profile;
 flat out float type,discRadius,surfaceBrightness,centerDepth,stellarSeed;
 void main(){
  vec3 relative=(positionHigh-cameraHigh)+(positionLow-cameraLow);
- float z=dot(relative,forwardDir);centerDepth=z;stellarSeed=instanceSeed;
+ float z=dot(relative,forwardDir);centerDepth=z;stellarSeed=instanceSeed;profile=visualProfile;
  rgb=pointColor;type=properties.w;centerRadius=vec3(0.);discRadius=0.;surfaceBrightness=properties.z;
  optics=vec4(0.);pixelOffset=vec2(0.);
  float distance=length(relative);
@@ -83,6 +85,7 @@ constexpr const char* fs=R"GLSL(#version 330 core
 in vec2 pixelOffset;
 flat in vec3 rgb,centerRadius;
 flat in vec4 optics;
+flat in vec3 profile;
 flat in float type,discRadius,surfaceBrightness,centerDepth,stellarSeed;
 uniform vec3 forwardDir,rightDir,upDir;
 uniform vec4 surfaceOptions; // time, enhanced detail, corona, activity
@@ -101,7 +104,7 @@ float uaStellarValueNoise(vec3 p){
 vec3 stellarWorld(vec3 n){return rightDir*n.x+upDir*n.y+forwardDir*n.z;}
 vec3 rotateStellar(vec3 n,float t){
  // Illustrative latitude-dependent shear: equator rotates faster than poles.
- float angle=t*.035*(1.-.24*n.y*n.y)+stellarSeed*.013,c=cos(angle),s=sin(angle);
+ float angle=t*.035*profile.x*(1.-.24*n.y*n.y)+stellarSeed*.013,c=cos(angle),s=sin(angle);
  return vec3(c*n.x+s*n.z,n.y,-s*n.x+c*n.z);
 }
 vec2 cellularGranules(vec3 p,float time){
@@ -119,14 +122,14 @@ float surfacePattern(vec3 n,float mu){
  float t=surfaceOptions.x;
  vec3 p=rotateStellar(n,t)+vec3(stellarSeed*.17);
  // Continuous LOD blend, not a rescaling of the same lattice as the camera moves.
- float resolvedPixels=discRadius*clamp(mu,.25,1.);
+ float resolvedPixels=discRadius*clamp(mu,.25,1.)/max(profile.y,.3);
  float blend=smoothstep(65.,180.,resolvedPixels);
  float micro=smoothstep(210.,520.,resolvedPixels);
  vec3 drift=vec3(uaStellarValueNoise(p*3.+t*.08),uaStellarValueNoise(p*3.+vec3(4,8,2)-t*.07),uaStellarValueNoise(p*3.+vec3(1,7,5)+t*.06))-.5;
  vec3 q=p+drift*.045;
- vec2 coarse=cellularGranules(q*10.,t*.65);
+ vec2 coarse=cellularGranules(q*(10.*profile.y),t*.65);
  vec2 fine=coarse;
- if(blend>0.)fine=cellularGranules(q*38.,t*1.1);
+ if(blend>0.)fine=cellularGranules(q*(38.*profile.y),t*1.1);
  float lane=mix(smoothstep(.02,.17,coarse.y),smoothstep(.025,.16,fine.y),blend);
  float core=mix(1.-smoothstep(.22,.80,coarse.x),1.-smoothstep(.18,.75,fine.x),blend);
  float activeRegion=uaStellarValueNoise(p*5.+vec3(t*.014,0,0));
@@ -138,14 +141,37 @@ float surfacePattern(vec3 n,float mu){
  // Fine turbulent structure is inexpensive compared with a third cellular search.
  float sub=0.;
  if(micro>0.){
-  float a=uaStellarValueNoise(q*108.+vec3(t*.17,0.,t*.31));
-  float b=uaStellarValueNoise(q*161.+vec3(7.,t*.26,3.));
+  float a=uaStellarValueNoise(q*(108.*profile.y)+vec3(t*.17,0.,t*.31));
+  float b=uaStellarValueNoise(q*(161.*profile.y)+vec3(7.,t*.26,3.));
   sub=(.7*a+.3*b-.5)*.28*micro;
  }
  float facularLimb=.55+1.15*(1.-mu);
- float heat=clamp(.48+.62*lane+.22*core-.38*spots*surfaceOptions.w+.15*faculae*facularLimb*surfaceOptions.w+pulse+sub,.17,1.55);
+ float heat=clamp(.48+.62*lane+.22*core(-.38*spots+.15*faculae*facularLimb)*surfaceOptions.w*profile.z+pulse+sub,.17,1.55);
  // A small disc should not sparkle with unresolved high-frequency granulation.
  return mix(.94,mix(.92+.08*lane,heat,surfaceOptions.y),smoothstep(24.,65.,resolvedPixels));
+}
+float flareEnvelope(float phase){
+ phase=fract(phase);
+ return smoothstep(0.,.045,phase)*(1.-smoothstep(.045,.265,phase));
+}
+// Integrate optically thin emission over the finite ray/shell intersection.
+// A fixed eight-sample budget keeps large stellar disks tractable on GL 3.3.
+float volumeCorona(vec3 ray,vec3 p,float b,float time){
+ float chord=sqrt(max(0.,1.65*1.65-dot(p,p)));
+ float lo=max(-b,-chord),hi=chord;
+ if(hi<=lo)return 0.;
+ float stepSize=(hi-lo)/8.,sum=0.;
+ for(int i=0;i<8;i++){
+  vec3 v=p+ray*(lo+(float(i)+.5)*stepSize);
+  float r=length(v),alt=r-1.;
+  vec3 n=rotateStellar(stellarWorld(v/max(r,.001)),time);
+  vec3 bend=vec3(n.z,-.2*n.x,-n.x)*alt*.32;
+  float stream=pow(uaStellarValueNoise((n+bend)*4.+stellarSeed*.17),3.);
+  float threads=pow(uaStellarValueNoise((n+bend)*15.+stellarSeed*.17),3.);
+  float density=exp(-max(0.,alt)*8.)*(1.-smoothstep(.38,.65,alt));
+  sum+=density*(.018+.25*stream+.12*threads)*stepSize;
+ }
+ return sum;
 }
 // A few optically thin magnetic-loop illustrations in fixed star coordinates.
 // Evaluate the plane crossing of each arc; only off-limb emission is drawn.
@@ -155,7 +181,7 @@ float prominence(vec3 ray,vec3 p,float b,float time){
  for(int j=0;j<6;j++){
   float id=float(j)+stellarSeed;
   float latitude=(hash(vec3(id,8,23))-.5)*1.5;
-  float longitude=6.2831853*hash(vec3(id,12,4))+time*.035*(1.-.24*sin(latitude)*sin(latitude))+stellarSeed*.013;
+  float longitude=6.2831853*hash(vec3(id,12,4))+time*.035*profile.x*(1.-.24*sin(latitude)*sin(latitude))+stellarSeed*.013;
   vec3 radial=vec3(cos(latitude)*cos(longitude),sin(latitude),cos(latitude)*sin(longitude));
   vec3 tangent=normalize(cross(vec3(0,1,0),radial));
   vec3 plane=normalize(cross(radial,tangent));
@@ -165,13 +191,20 @@ float prominence(vec3 ray,vec3 p,float b,float time){
   float x=dot(hit,tangent),y=dot(hit,radial);
   float span=.09+.10*hash(vec3(id,19,7));
   float height=span*(.82+.18*sin(time*.45+id));
-  if(abs(x)>span*1.15||y>1.+height*1.2)continue;
+  float phase=fract(time*.055+hash(vec3(id,21,5)));
+  float flare=flareEnvelope(phase);
+  if(abs(x)>span*1.65||y>1.65)continue;
   float foot=sqrt(max(0.,1.-x*x));if(y<foot)continue;
   float arc=length(vec2(x/span,(y-foot)/height));
   float distanceToArc=(arc-1.)/.055;
   float sheath=(arc-1.)/.16;
   float tube=.82*exp(-distanceToArc*distanceToArc)+.18*exp(-sheath*sheath);
-  sum+=tube*(.65+.35*sin(time*1.4+x*25.+id));
+  // A transient brightening followed by an expanding, fading magnetic arc.
+  float ejectPhase=smoothstep(.04,.31,phase);
+  float ejectHeight=height+.36*ejectPhase;
+  float ejectArc=length(vec2(x/(span*(1.+.38*ejectPhase)),(y-foot)/ejectHeight));
+  float shell=exp(-pow((ejectArc-1.)/.095,2.))*smoothstep(.035,.09,phase)*(1.-smoothstep(.13,.34,phase));
+  sum+=tube*(.65+.35*sin(time*1.4+x*25.+id)+2.2*flare)+.5*shell;
  }
  return sum;
 }
@@ -220,8 +253,12 @@ void main(){
     float streamer=pow(region,3.)*exp(-x*4.5)*(1.-smoothstep(.32,.65,x));
     float thread=filament*exp(-x*10.)*(.45+.55*region);
     float chromosphere=.045*exp(-x*55.);
-    float loops=prominence(ray,p,b,surfaceOptions.x)*.42*surfaceOptions.w;
-    light+=rgb*min(surfaceBrightness,1.4)*coronaLOD*(streamer*.12+thread*.09+chromosphere+loops);
+    float loops=prominence(ray,p,b,surfaceOptions.x)*.42*surfaceOptions.w*profile.z;
+    float volumeLOD=smoothstep(90.,220.,discRadius);
+    float volume=0.;
+    if(volumeLOD>0.&&x<.65)volume=volumeCorona(ray,p,b,surfaceOptions.x);
+    float corona=mix(streamer*.12+thread*.09,volume,volumeLOD);
+    light+=rgb*min(surfaceBrightness,1.4)*coronaLOD*(corona+chromosphere+loops);
    }
   }
  }else if(type>.5&&type<2.5){
@@ -256,7 +293,7 @@ void StarGpu::init(){
  if(!quad_||!instances_)throw std::runtime_error("Cannot allocate native star buffers");
  rlEnableVertexBuffer(instances_);
  auto attr=[](int index,int count,int offset){rlSetVertexAttribute(index,count,RL_FLOAT,false,sizeof(Instance),offset);rlEnableVertexAttribute(index);rlSetVertexAttributeDivisor(index,1);};
- attr(1,3,offsetof(Instance,hi));attr(2,3,offsetof(Instance,lo));attr(3,3,offsetof(Instance,color));attr(4,4,offsetof(Instance,properties));attr(5,1,offsetof(Instance,seed));
+ attr(1,3,offsetof(Instance,hi));attr(2,3,offsetof(Instance,lo));attr(3,3,offsetof(Instance,color));attr(4,4,offsetof(Instance,properties));attr(5,1,offsetof(Instance,seed));attr(6,3,offsetof(Instance,profile));
  rlDisableVertexArray();rlDisableVertexBuffer();ready_=true;
  TraceLog(LOG_INFO,"Stellar photographic GLSL ready");
  }catch(const std::exception& e){
@@ -294,7 +331,8 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
    a.color[0]=float(col.x);a.color[1]=float(col.y);a.color[2]=float(col.z);
    a.properties[0]=float(mag);a.properties[1]=float(radius);
    a.properties[2]=float(std::clamp(1.0*std::pow(std::max(2500.,temp)/solarTemperature,1.15),.55,2.4));
-   a.properties[3]=float(type);a.seed=float(stellarSeed(o)%4093u);data.push_back(a);
+   a.properties[3]=float(type);a.seed=float(stellarSeed(o)%4093u);
+   auto profile=stellarVisualProfile(o);a.profile[0]=float(profile.rotation);a.profile[1]=float(profile.cellScale);a.profile[2]=float(profile.magnetic);data.push_back(a);
   }
   if(!data.empty())rlUpdateVertexBuffer(instances_,data.data(),int(data.size()*sizeof(Instance)),0);
   resident_=ids;residentModel_=model;++uploads_;
@@ -338,7 +376,8 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
  // Adaptive update budget: at most 24 or 15 temporal phases/sec. Camera motion
  // can still invalidate a view; textures are bounded and reused for up to 3 stars.
  double hz=size==fallbackSurfaceMax?15.:24.;
- double time=std::floor(double(surface_[0])*hz)/hz;
+ auto profile=stellarVisualProfile(star);
+ double time=std::floor(double(surface_[0])*profile.rotation*hz)/hz;
  double gain=linear?1.:std::exp2(exposure);
  double focal=h/(2*std::tan(pi/6));
  double disc=focal/center.z;
@@ -372,10 +411,10 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
    const auto& g=cache.geometry[i];if(g.coverage<=0)continue;
    Vec n{g.x,g.y,g.z};double alpha=g.coverage,mu=g.mu;
    double limb=stellarLimbDarkening(mu,warm);
-   double pixelRadius=std::min(disc,disc*size/std::max(width,height));
+   double pixelRadius=std::min(disc,disc*size/std::max(width,height))/profile.cellScale;
    double localFine=stellarDetailWeight(pixelRadius,mu,65.,180.);
    double micro=stellarDetailWeight(pixelRadius,mu,85.,125.);
-   auto sample=compatibilityPhotosphere(n,seed,time,localFine,surface_[3],mu,micro);
+   auto sample=compatibilityPhotosphere(n,seed,time,localFine,surface_[3]*profile.magnetic,mu,micro,profile.cellScale);
    double lane=sample.lane,heat=sample.heat;
    double pattern=std::lerp(.94,detail?heat:.92+.08*lane,stellarDetailWeight(pixelRadius,mu,24.,65.));
    double energy=limb*pattern*(detail?std::min(brightness,.95):brightness*1.7);
@@ -405,7 +444,8 @@ void StarGpu::drawFallbackCorona(const Object& star,const Camera& cam,int w,int 
  double scale=std::clamp(pixels/150.,.65,3.);
  double gain=linear?1.:std::exp2(exposure);
  auto tint=stellarTint(star);auto seed=stellarSeed(star);
- double time=surface_[0];
+ auto profile=stellarVisualProfile(star);
+ double time=surface_[0]*profile.rotation;
  // Draw in additive mode, using only segments whose rays miss the disk.
  auto project=[&](Vec p)->std::optional<Vector2>{
   if(!prominenceOffLimb(observer,p))return {};
@@ -416,7 +456,8 @@ void StarGpu::drawFallbackCorona(const Object& star,const Camera& cam,int w,int 
  };
  for(int i=0;i<8;++i){
   auto loop=stellarProminence(seed,i,time);
-  double energy=.18*loop.pulse*surface_[3]*smoothUnit((pixels-40.)/45.);
+  double flare=stellarFlareEnvelope(time*.055+double((seed+unsigned(i)*37u)%101u)/101.);
+  double energy=.18*loop.pulse*surface_[3]*profile.magnetic*(1.+2.2*flare)*smoothUnit((pixels-40.)/45.);
   Color core{displayByte(tint.x*energy,gain,linear),displayByte(tint.y*energy*.68,gain,linear),displayByte(tint.z*energy*.46,gain,linear),255};
   Color glow{core.r,core.g,core.b,50};
   auto prev=project(prominencePoint(loop,0.));

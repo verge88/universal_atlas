@@ -23,6 +23,18 @@ int main(){try{
  check(stellarFocusDistance(0)==2.,"unknown radius focus");
  Camera view;view.lookAt({0,0,1});
  if(!resolvedStellarVisible(view,{0,0,4},1,720,480)||resolvedStellarVisible(view,{0,0,100},1,720,480)||resolvedStellarVisible(view,{100,0,4},1,720,480)||resolvedStellarVisible(view,{0,0,.5},1,720,480))throw std::runtime_error("stellar inspection visibility");
+ // Illustrative profiles are continuous and do not invent catalog properties.
+ auto solarProfile=stellarVisualProfile(sun);
+ Object giant;giant.colorIndex=1.5;giant.luminositySolar=1000.;
+ Object compact;compact.colorIndex=-.25;compact.luminositySolar=.002;
+ auto gp=stellarVisualProfile(giant),cp=stellarVisualProfile(compact);
+ check(gp.cellScale<solarProfile.cellScale&&gp.rotation<solarProfile.rotation,"large cool star profile");
+ check(cp.cellScale>solarProfile.cellScale&&cp.rotation>solarProfile.rotation&&cp.magnetic<solarProfile.magnetic,"compact hot star profile");
+ check(stellarVisualProfile(unknown).rotation==1.,"unknown profile neutral");
+ check(stellarFlareEnvelope(0.)==0.&&stellarFlareEnvelope(.045)>.99&&stellarFlareEnvelope(.5)==0.,"flare rise and decay");
+ check(std::abs(stellarFlareEnvelope(.1)-stellarFlareEnvelope(1.1))<1e-12,"repeatable flare phase");
+ check(stellarInspectionExposure(10.,1080.,1.)==0.&&stellarInspectionExposure(400.,1080.,2.)<-.5,"inspection exposure");
+ check(stellarInspectionExposure(400.,1080.,2.)>=-1.5,"bounded exposure");
  // Display-only limb law and LOD are bounded, continuous and independent of photometry.
  for(double warm:{0.,.5,1.}){
   check(stellarLimbDarkening(1.,warm)==1.,"unit disk center");

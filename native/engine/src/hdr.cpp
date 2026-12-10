@@ -10,10 +10,11 @@ uniform sampler2D texture0;
 uniform vec2 pixelSize;
 uniform float exposure;
 uniform int bloomOn;
+uniform float bloomThreshold;
 out vec4 finalColor;
 vec3 highlight(vec2 uv){
  vec3 c=max(texture(texture0,uv).rgb,vec3(0.));
- float l=max(max(c.r,c.g),c.b);return c*max(0.,l-1.5)/max(l,.0001);
+ float l=max(max(c.r,c.g),c.b);return c*max(0.,l-bloomThreshold)/max(l,.0001);
 }
 vec3 filmic(vec3 c){return clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);}
 vec3 srgb(vec3 x){return mix(12.92*x,1.055*pow(x,vec3(1./2.4))-.055,step(vec3(.0031308),x));}
@@ -53,11 +54,13 @@ bool PlanetHdr::begin(int w,int h){
  }
  BeginTextureMode(target_);ClearBackground(BLACK);return true;
 }
-void PlanetHdr::end(double ev,bool bloom){
+void PlanetHdr::end(double ev,bool bloom,double threshold){
  EndTextureMode();float e=float(ev),pixel[]={1.f/width_,1.f/height_};int b=bloom?1:0;
  SetShaderValue(post_,GetShaderLocation(post_,"exposure"),&e,SHADER_UNIFORM_FLOAT);
  SetShaderValue(post_,GetShaderLocation(post_,"pixelSize"),pixel,SHADER_UNIFORM_VEC2);
  SetShaderValue(post_,GetShaderLocation(post_,"bloomOn"),&b,SHADER_UNIFORM_INT);
+ float cutoff=float(std::max(.01,threshold));
+ SetShaderValue(post_,GetShaderLocation(post_,"bloomThreshold"),&cutoff,SHADER_UNIFORM_FLOAT);
  BeginShaderMode(post_);
  DrawTexturePro(target_.texture,{0,0,float(width_),-float(height_)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{0,0},0,WHITE);
  EndShaderMode();

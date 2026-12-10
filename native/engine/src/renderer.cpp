@@ -1,6 +1,7 @@
 #include "atlas/renderer.hpp"
 #include "atlas/solar.hpp"
 #include "atlas/stellar.hpp"
+#include "atlas/stellar_surface.hpp"
 #include "atlas/minor.hpp"
 #include "atlas/additional_visual.hpp"
 #include "atlas/universe.hpp"
@@ -28,7 +29,23 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  }
  candidates_=selection.indices.size();hits_.reserve(candidates_);
  // The GPU receives stable high/low coordinates; only selected labels and click picking use CPU projection.
- const double catalogExposure=starExposure_+starBackgroundBias_;
+ // Adapt only for a resolved inspection target; ordinary catalog photometry remains unchanged.
+ double targetExposure=0.;bool inspection=false;
+ auto inspect=[&](const Object& o){
+  if(o.kind!=Kind::star)return;
+  double radius=estimatedRadiusPc(o);
+  if(!resolvedStellarVisible(cam,o.position,radius,w,h))return;
+  inspection=true;
+  double z=(o.position-cam.position).dot(cam.forward());
+  double px=radius*h/(2*std::tan(pi/6)*z);
+  double brightness=std::clamp(std::pow(std::max(2500.,stellarTemperature(o))/solarTemperature,1.15),.55,2.4);
+  targetExposure=std::min(targetExposure,stellarInspectionExposure(px,h,brightness));
+ };
+ if(selected>=0&&std::size_t(selected)<objects.size())inspect(objects[std::size_t(selected)]);
+ if(hideSun&&sunIndex_)inspect(objects[*sunIndex_]);
+ if(starAutoExposure_)starAdaptation_+=(targetExposure-starAdaptation_)*(1.-std::exp(-std::clamp(double(GetFrameTime()),0.,.1)*3.));
+ else starAdaptation_=0.;
+ const double catalogExposure=starExposure_+starBackgroundBias_+(hideSun?0.:starAdaptation_);
  const bool catalogHalos=starHalos_&&!solarContrastActive_;
  const bool hdr=starHdr_&&stellarHdr_.begin(w,h);
  if(archive&&archiveIds&&archivePage>=0&&(filter==0||filter==1)){
@@ -38,7 +55,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   archiveStars_.draw(*archive,drawIds,cam,w,h,false,hdr,catalogHalos,catalogExposure);candidates_+=drawIds.size();
  }
  stars_.draw(objects,selection.indices,cam,w,h,false,hdr,catalogHalos,catalogExposure);
- if(hdr)stellarHdr_.end(catalogExposure,false);
+ if(hdr)stellarHdr_.end(catalogExposure,catalogHalos&&inspection&&!hideSun,.75);
  pickObjects_=&objects;pickIds_=std::move(selection.indices);pickCamera_=cam;pickWidth_=w;pickHeight_=h;
  if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)){
   const auto& o=objects[std::size_t(selected)];auto p=cam.project(o.position,w,h);
@@ -96,7 +113,7 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
   bool detailed=traced;
   if(!traced&&b.i==0&&world&&sunCatalog_&&sunIndex_&&
      (resolvedStellarVisible(cam,b.position,b.worldRadius,w,h)||(!solarContrastActive_&&b.actual>=2))){
-   localSun_.draw(*sunCatalog_,{*sunIndex_},cam,w,h,false,false,starHalos_,starExposure_);
+   localSun_.draw(*sunCatalog_,{*sunIndex_},cam,w,h,false,false,starHalos_,starExposure_+starAdaptation_);
    detailed=true;
   }
   if(!detailed&&b.actual>=2)detailed=globes_.draw(b.i,b.position,b.worldRadius,cam,w,h,jd,world);

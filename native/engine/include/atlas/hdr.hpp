@@ -12,6 +12,6 @@ class PlanetHdr {
  PlanetHdr(const PlanetHdr&)=delete;
  PlanetHdr& operator=(const PlanetHdr&)=delete;
  bool begin(int w,int h);
- void end(double exposure,bool bloom);
+ void end(double exposure,bool bloom,double threshold=1.5);
 };
 }
