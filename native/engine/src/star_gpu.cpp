@@ -146,7 +146,7 @@ float surfacePattern(vec3 n,float mu){
   sub=(.7*a+.3*b-.5)*.28*micro;
  }
  float facularLimb=.55+1.15*(1.-mu);
- float heat=clamp(.48+.62*lane+.22*core(-.38*spots+.15*faculae*facularLimb)*surfaceOptions.w*profile.z+pulse+sub,.17,1.55);
+ float heat=clamp(.48+.62*lane+.22*core+(-.38*spots+.15*faculae*facularLimb)*surfaceOptions.w*profile.z+pulse+sub,.17,1.55);
  // A small disc should not sparkle with unresolved high-frequency granulation.
  return mix(.94,mix(.92+.08*lane,heat,surfaceOptions.y),smoothstep(24.,65.,resolvedPixels));
 }
