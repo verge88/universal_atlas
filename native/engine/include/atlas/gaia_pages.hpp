@@ -6,6 +6,7 @@
 #include <future>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 namespace ua {
 // One bounded page resident; disk reads never block the render loop.
 // The index bounds are in equatorial parsecs, matching the engine.
@@ -50,7 +51,7 @@ class GaiaPages {
   }
   if(best<0||best==current_)return;
   requested_=best;auto p=pages_[std::size_t(best)];
-  pending_=std::async(std::launch::async,[p]{auto a=loadCatalog(p.file);if(a.size()!=p.count)throw std::runtime_error("Gaia page count mismatch");for(auto& o:a)if(o.kind!=Kind::star||o.source!="ESA Gaia DR3")throw std::runtime_error("Invalid Gaia page");return a;});
+  pending_=std::async(std::launch::async,[p]{auto a=loadCatalog(p.file,p.count);if(a.size()!=p.count)throw std::runtime_error("Gaia page count mismatch");for(auto& o:a)if(o.kind!=Kind::star||o.source!="ESA Gaia DR3")throw std::runtime_error("Invalid Gaia page");return a;});
  }
 };
 }

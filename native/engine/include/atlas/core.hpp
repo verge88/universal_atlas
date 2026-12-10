@@ -29,7 +29,7 @@ struct Object {
  double radiusKm=0;
 };
 Vec cartesian(double ra,double dec,double distance);
-std::vector<Object> loadCatalog(const std::filesystem::path& path);
+std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t limit=5000000);
 std::string lowercase(std::string s);
 struct ScreenPoint { double x,y,depth; };
 struct Camera {

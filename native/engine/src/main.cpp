@@ -51,10 +51,10 @@ int main(int argc,char** argv){
  std::filesystem::path gaiaDir,gaiaPage;
  bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false;int smoke=0;
  try{
-  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
+  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
   if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.10.4 startup");}
   auto objects=loadCatalog(catalogPath);
-  if(!gaiaPage.empty()){auto page=loadCatalog(gaiaPage);if(page.size()>100000)throw std::runtime_error("Gaia page too large");std::erase_if(objects,[](const auto& o){return isGaia(o);});objects.insert(objects.end(),std::make_move_iterator(page.begin()),std::make_move_iterator(page.end()));}
+  if(!gaiaPage.empty()){auto page=loadCatalog(gaiaPage,100000);for(const auto& o:page)if(!isGaia(o))throw std::runtime_error("Not a Gaia star page");std::erase_if(objects,[](const auto& o){return isGaia(o);});objects.insert(objects.end(),std::make_move_iterator(page.begin()),std::make_move_iterator(page.end()));}
   GaiaPages gaiaArchive(gaiaDir.empty()?catalogPath.parent_path()/"gaia":gaiaDir);
   auto extraPath=catalogPath.parent_path()/"deep-objects.tsv";
   if(std::filesystem::exists(extraPath)){auto extra=loadCatalog(extraPath);objects.insert(objects.end(),std::make_move_iterator(extra.begin()),std::make_move_iterator(extra.end()));}
@@ -116,7 +116,7 @@ int main(int argc,char** argv){
    int quality=(smoke||inputTest)?1:2;bool autoQuality=false;QualityController adaptive;Preferences prefs;SettingsMenu settingsMenu;bool menuOpen=false;
    auto go=[&](Vec p,double d,bool instant){terrain=false;linkedBody=0;autoLinked=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
    auto preset=[&](int p,bool instant=false){selected=-1;filter=0;go({},presetDistance(p),instant);};
-   auto target=[&]{if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=eclipticToWorld(solarBodyPosition(i,jd));go(p,i==0?stellarFocusDistance(solarRadiusKm/(auKm*pcAu)):bodyFocusDistance(solarBodyRadius(i)),false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},stellarFocusDistance(solarRadiusKm/(auKm*pcAu)),false);return;}double radius=o.kind==Kind::star?estimatedRadiusPc(o):0.;double d=isMinor(o.kind)?std::max(1e-10,4*o.radiusKm/auKm/pcAu):o.kind==Kind::nebula||o.kind==Kind::cluster?5.:o.kind==Kind::galaxy?1e6:2.;go(o.position,radius>0?stellarFocusDistance(radius):d,false);}};
+   auto target=[&]{if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=eclipticToWorld(solarBodyPosition(i,jd));go(p,i==0?stellarFocusDistance(solarRadiusKm/(auKm*pcAu)):bodyFocusDistance(solarBodyRadius(i)),false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},stellarFocusDistance(solarRadiusKm/(auKm*pcAu)),false);return;}double radius=o.kind==Kind::star?estimatedRadiusPc(o):0.;double d=isMinor(o.kind)?std::max(1e-10,4*o.radiusKm/auKm/pcAu):o.kind==Kind::nebula||o.kind==Kind::cluster?5.:o.kind==Kind::galaxy?1e6:2.;Vec destination=isMinor(o.kind)?minorPosition(minor.at(std::size_t(selected)-minorStart),jd):o.position;go(destination,radius>0?stellarFocusDistance(radius):d,false);}};
    auto bodyCenter=[&](int id){return eclipticToWorld(solarBodyPosition(id,jd));};
    auto enterTerrain=[&](int automaticId=0){
     if(terrain)return;
@@ -164,7 +164,7 @@ int main(int argc,char** argv){
     if(deep)return;
     if(terrain)leaveTerrain();
     black=false;deep=true;flight.cancel();renderer.clearHits();notice.clear();deepKind=DeepKind::spiral;modelSeed=42;deepDust=prefs.dust;deepStars=prefs.modelStars;modelLabel="Generic synthetic model";
-    if(selected>=0&&selected<offset&&objects[std::size_t(selected)].kind==Kind::galaxy){const auto& o=objects[std::size_t(selected)];modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;}
+    if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];if(o.kind==Kind::galaxy||o.kind==Kind::nebula||o.kind==Kind::cluster){modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;if(o.kind==Kind::nebula)deepKind=DeepKind::nebula;else if(o.kind==Kind::cluster)deepKind=DeepKind::cluster;}}
     deepCamera.position={.4,1.3,2.4};deepCamera.lookAt({});deepCamera.speed=.6;
    };
    auto enterBlack=[&]{

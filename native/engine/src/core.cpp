@@ -12,7 +12,7 @@ Vec cartesian(double ra,double dec,double d){
  return {d*std::cos(b)*std::cos(a),d*std::sin(b),-d*std::cos(b)*std::sin(a)};
 }
 std::string lowercase(std::string s){for(char& c:s)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return s;}
-std::vector<Object> loadCatalog(const std::filesystem::path& path){
+std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t limit){
  std::ifstream in(path);if(!in)throw std::runtime_error("Cannot open catalog: "+path.string());
  in.imbue(std::locale::classic());
  std::string line;if(!std::getline(in,line))throw std::runtime_error("Empty catalog");
@@ -33,7 +33,7 @@ std::vector<Object> loadCatalog(const std::filesystem::path& path){
   if(o.kind==Kind::star){auto tag=[&](const char* key,double fallback){auto at=o.note.find(key);if(at==std::string::npos)return fallback;at+=std::string(key).size();auto end=o.note.find(';',at);try{return number(o.note.substr(at,end-at));}catch(const std::exception&){return fallback;}};double l=tag("Lsun=",0),bv=tag("B-V=",99);if(l>0&&l<=1e8)o.luminositySolar=l;if(bv>=-.5&&bv<=3)o.colorIndex=bv;
    double m=tag("AppMag=",99),a=tag("AbsMag=",99),g=tag("BP-RP=",99);if(m>=-30&&m<=40)o.apparentMagnitude=m;if(a>=-30&&a<=40)o.absoluteMagnitude=a;if(g>=-1&&g<=8)o.gaiaColor=g;}
   o.position=cartesian(o.ra,o.dec,o.distancePc);out.push_back(std::move(o));
-  if(out.size()>5000000)throw std::runtime_error("Catalog safety limit exceeded");
+  if(out.size()>limit)throw std::runtime_error("Catalog safety limit exceeded");
  }
  if(out.empty())throw std::runtime_error("Catalog contains no objects");
  return out;

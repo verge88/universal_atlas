@@ -81,10 +81,21 @@ jobs:
         continue-on-error: true
         timeout-minutes: 8
         run: python scripts/fetch_minor.py
+      - uses: actions/cache/restore@v4
+        with:
+          path: build/gaia.json
+          key: native-gaia-sample-v1-${{ github.run_id }}
+          restore-keys: native-gaia-sample-v1-
       - name: Fetch Gaia DR3 sample
+        id: fetch-gaia
         continue-on-error: true
         timeout-minutes: 12
         run: python -m scripts.gaia --limit 50000
+      - uses: actions/cache/save@v4
+        if: steps.fetch-gaia.outcome == 'success'
+        with:
+          path: build/gaia.json
+          key: native-gaia-sample-v1-${{ github.run_id }}
       - name: Export native data
         run: |
           args=()
@@ -102,7 +113,7 @@ jobs:
           python scripts/export_native.py "${args[@]}"
           cp native/engine/assets/deep-objects.tsv build/native-data/deep-objects.tsv
           if [ -f site/galaxies.json ]; then status="$status | SDSS"; else status="$status | no SDSS"; fi
-          if [ -f build/gaia.json ]; then status="$status | Gaia"; else status="$status | no Gaia"; fi
+          if [ -f build/gaia.json ]; then if [ "${{ steps.fetch-gaia.outcome }}" = success ]; then status="$status | Gaia fresh"; else status="$status | Gaia cached"; fi; else status="$status | no Gaia"; fi
           printf '%s\n' "$status" > build/native-data/catalog-status.txt
           echo "$status" >> "$GITHUB_STEP_SUMMARY"
           printf 'Gaia data included: ' >> "$GITHUB_STEP_SUMMARY"
