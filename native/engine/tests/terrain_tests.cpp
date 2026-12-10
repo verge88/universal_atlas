@@ -35,5 +35,14 @@ int main(){try{
  check(!mappedMesh.positions.empty(),"DEM mesh");
  ElevationGrid half(4,2,{100,200,300,400,100,200,300,400},.5);
  check(std::abs(half.sample({1,0,0})-125)<1e-9,"LOLA half-metre scale");
+ auto region=std::make_shared<const RegionalElevation>(64,64,-1.,1.,-1.,1.,1000.,std::vector<std::int16_t>(4096,250));
+ ElevationGrid merged(4,2,{100,100,100,100,100,100,100,100},1.,region);
+ check(std::abs(merged.sample({1,0,0})-1025.)<1e-8,"regional measured height");
+ check(std::abs(merged.sample({0,0,-1})-100.)<1e-8,"regional global fallback");
+ Vec edge{std::cos(.99*pi/180.),0.,-std::sin(.99*pi/180.)};
+ check(std::abs(merged.sample(edge)-100.)<1e-8,"regional edge feather");
+ std::vector<std::int16_t> holes(4096,-32768);
+ ElevationGrid missing(4,2,{100,100,100,100,100,100,100,100},1.,std::make_shared<const RegionalElevation>(64,64,-1.,1.,-1.,1.,1000.,holes));
+ check(std::abs(missing.sample({1,0,0})-100.)<1e-8,"regional nodata fallback");
  std::cout<<"Terrain tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
