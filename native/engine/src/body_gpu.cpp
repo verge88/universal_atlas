@@ -3,13 +3,15 @@
 #include "atlas/light_uniforms.hpp"
 #include "atlas/stellar_surface.hpp"
 #include "atlas/orbital_relief.hpp"
+#include "atlas/atmosphere_lut.hpp"
 #include <limits>
 #include "rlgl.h"
 #include <algorithm>
 namespace ua {
 namespace {
 constexpr const char* fs=R"GLSL(#version 330 core
-uniform sampler2D texture0,nightMap,cloudMap,orbitalAtlas,orbitalTable,reliefMap;
+uniform sampler2D texture0,nightMap,cloudMap,orbitalAtlas,orbitalTable,reliefMap,atmosphereLut;
+uniform int atmosphereLutOn;
 uniform int reliefOn;
 uniform float reliefMin,reliefMax,rockRoughness;
 uniform int orbitalOn,orbitalDepth,orbitalColumns;
@@ -244,12 +246,27 @@ vec3 extinctionColor(){
  return vec3(.85,1.,1.15);
 }
 float verticalTau(){return airDensity*sqrt(max(airScale,1e-6));}
+vec3 opticalColumns(float altitude,float mu){
+ float r=1.+max(0.,altitude),horizon=-sqrt(max(0.,1.-1./(r*r)));
+ if(atmosphereLutOn==0){
+  float column=exp(-max(0.,altitude)/max(airScale,1e-6))*airMass(mu-horizon);
+  return vec3(column,column,1.-exp(-verticalTau()*exp(-max(0.,altitude)/max(airScale,1e-6))));
+ }
+ float x=sqrt(clamp((mu-horizon)/(1.-horizon),0.,1.));
+ float y=clamp(altitude/max(airHeight,1e-6),0.,1.);
+ vec2 size=vec2(textureSize(atmosphereLut,0));
+ return textureLod(atmosphereLut,(vec2(x,y)*(size-1.)+.5)/size,0.).rgb;
+}
+vec3 solarTransmission(vec3 columns){
+ return exp(-verticalTau()*(extinctionColor()*.85*columns.r+vec3(.15)*columns.g));
+}
 vec3 surfaceLighting(vec3 p,vec3 n,vec3 viewDir,float shadow){
  float geometric=dot(p,sun);
  float direct=solarIncidence(geometric);
  float mu0=reliefOn==1?solarIncidence(dot(n,sun)):min(solarIncidence(dot(n,sun)),direct*2.);
  float mu=max(0.,dot(n,viewDir));
- vec3 transmission=airDensity>0.?exp(-extinctionColor()*verticalTau()*airMass(geometric)):vec3(1.);
+ float altitude=reliefOn==1?max(0.,heightAt(p,0.)):0.;
+ vec3 transmission=airDensity>0.?solarTransmission(opticalColumns(altitude,geometric)):vec3(1.);
  vec3 result=vec3(solarFlux*shadow*lunarLambert(mu0,mu,surfaceScatteringWeight()))*transmission;
  // Diffuse sky irradiance fades through the actual optical horizon.
  float skyWidth=sqrt(2.*max(airScale,1e-6));
@@ -323,19 +340,18 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
   float lightCos=dot(n,sun);
   float horizon=-sqrt(max(0.,1.-1./max(1.,r*r)));
   float lit=smoothstep(horizon-sunAngularRadius,horizon+sunAngularRadius,lightCos);
-  float sunPath=airMass(lightCos-horizon);
   float scale=max(airScale,1e-6);
   float dens=airDensity>0.&&r<1.+airHeight?exp(-alt/scale)/sqrt(scale):0.;
   float aerosol=exp(-alt/(scale*.45))/sqrt(scale);
   float airExt=dens*airDensity;
-  vec3 warm=exp(-extinctionColor()*verticalTau()*exp(-alt/scale)*sunPath);
+  vec3 columns=airDensity>0.?opticalColumns(alt,lightCos):vec3(0.);
+  vec3 warm=solarTransmission(columns);
   vec3 airSource=airExt>0.? (airTint*rayleigh+vec3(.8,.71,.58)*mie*.075*aerosol/max(dens,1e-7))*warm*solarFlux*lit:vec3(0.);
   // Bounded second-order scattering approximation, proportional to
   // local optical depth and lit sky fraction; no constant night emission.
   if(airExt>0.&&planetQuality>0){
-   float tau=verticalTau()*exp(-alt/scale);
-   float sky=smoothstep(horizon-.12,horizon+.04,lightCos);
-   airSource+=airTint*solarFlux*sky*(1.-exp(-tau*2.))*.22;
+   float sky=smoothstep(horizon-.10,horizon+.04,lightCos);
+   airSource+=airTint*solarFlux*sky*columns.b*.28;
   }
   float cloudExt=0.;vec3 cloudSource=vec3(0.);
   if(cloudBand&&cloudOn>.5){
@@ -350,7 +366,19 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
    cloudExt=max(0.,mask+fine*.36)*vertical*1050.;
    float above=clamp((CLOUD_TOP-r)/(CLOUD_TOP-CLOUD_BASE),0.,1.);
    float sunTrans=exp(-mask*above*1.1/max(.18,lightCos+.2));
-   cloudSource=vec3(.90,.94,1.)*solarFlux*(lit*(.35+.65*sunTrans)*(.65+.13*cloudPhase));
+   if(planetQuality==2&&lit>.001){
+    // Sample the real curved solar path through the cloud layer.
+    float bs=dot(q,sun),exitH=bs*bs+CLOUD_TOP*CLOUD_TOP-dot(q,q);
+    float span=max(0.,-bs+sqrt(max(0.,exitH))),dsSun=span/3.;
+    float optical=0.;
+    for(int j=0;j<3;j++){
+     vec3 cq=q+sun*((float(j)+.5)*dsSun);
+     float cr=length(cq);
+     optical+=cloudCoverage(cq/max(cr,.001),min(resolution,180.))*cloudVertical(cr-1.)*1050.*dsSun;
+    }
+    sunTrans=exp(-optical);
+   }
+   cloudSource=vec3(.90,.94,1.)*warm*solarFlux*(lit*(.22+.78*sunTrans)*(.65+.13*cloudPhase));
    cloudSource+=illumination(n,1.)*.10;
   }
   float extinction=airExt+cloudExt;
@@ -535,7 +563,7 @@ void BodyGpu::prepareRelief(int id,double radiusM){
  if(relief_.id)UnloadTexture(relief_);relief_={};reliefBody_=id;reliefMin_=reliefMax_=0.;
  relief_=loadOrbitalRelief(id,radiusM,reliefMin_,reliefMax_);
 }
-BodyGpu::~BodyGpu(){if(relief_.id)UnloadTexture(relief_);if(night_.id)UnloadTexture(night_);if(cloudMap_.id)UnloadTexture(cloudMap_);for(auto t:maps_)if(t.id)UnloadTexture(t);for(auto t:ultra_)if(t.id)UnloadTexture(t);if(shader_.id)UnloadShader(shader_);}
+BodyGpu::~BodyGpu(){if(relief_.id)UnloadTexture(relief_);if(night_.id)UnloadTexture(night_);if(cloudMap_.id)UnloadTexture(cloudMap_);for(auto t:maps_)if(t.id)UnloadTexture(t);for(auto t:airLuts_)if(t.id)UnloadTexture(t);for(auto t:ultra_)if(t.id)UnloadTexture(t);if(shader_.id)UnloadShader(shader_);}
 bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int h,double jd,bool world){
  if(id<0||id>=int(maps_.size())||shaderFailed_||radius<=0)return false;
  Vec delta=position-cam.position,f=cam.forward(),r=cam.right(),u=cam.up();
@@ -613,10 +641,24 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
   scalar(shader_,"orbitalBaseDepth",baseDepth);
  }
  integer("reliefOn",useRelief?1:0);scalar(shader_,"reliefMin",reliefMin_);scalar(shader_,"reliefMax",reliefMax_);scalar(shader_,"rockRoughness",planetReliefRoughness(id));
+ // raylib's default batch supports four additional texture slots. Avoid
+ // exhausting them on Earth with night, cloud and two VT textures active.
+ int extraCount=(table.id&&atlas.id?2:0)+(useRelief?1:0)+(id==3&&night_.id?1:0)+(id==3&&cloudMap_.id?1:0);
+ bool useAirLut=air.density>0.&&quality_>0&&extraCount<4;
+ if(useAirLut&&!airLutAttempted_[id]){
+  airLutAttempted_[id]=true;
+  auto pixels=makeAtmosphereLut(air.scaleHeight,air.thickness,air.density);
+  Image image{pixels.data(),atmosphereLutWidth,atmosphereLutHeight,1,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32};
+  airLuts_[id]=LoadTextureFromImage(image);
+  if(airLuts_[id].id){SetTextureFilter(airLuts_[id],TEXTURE_FILTER_BILINEAR);SetTextureWrap(airLuts_[id],TEXTURE_WRAP_CLAMP);TraceLog(LOG_INFO,"Atmospheric optical depth LUT: body %d",id);}
+ }
+ useAirLut=useAirLut&&airLuts_[id].id;
+ integer("atmosphereLutOn",useAirLut?1:0);
  integer("orbitalOn",table.id&&atlas.id?1:0);
  if(table.id&&atlas.id){integer("orbitalDepth",orbitalColor_.depth());integer("orbitalColumns",orbitalColor_.columns());activeOrbitalPages_=orbitalColor_.cached();}
  BeginShaderMode(shader_);
  if(useRelief)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"reliefMap"),relief_);
+ if(useAirLut)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"atmosphereLut"),airLuts_[id]);
  if(table.id&&atlas.id){
   SetShaderValueTexture(shader_,GetShaderLocation(shader_,"orbitalAtlas"),atlas);
   SetShaderValueTexture(shader_,GetShaderLocation(shader_,"orbitalTable"),table);

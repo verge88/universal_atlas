@@ -1,6 +1,7 @@
 #include "atlas/body_visual.hpp"
 #include "atlas/solar.hpp"
 #include "atlas/elevation.hpp"
+#include "atlas/atmosphere_lut.hpp"
 #include <iostream>
 #include <stdexcept>
 using namespace ua;
@@ -15,6 +16,13 @@ int main(){try{
  ElevationGrid dem(4,2,{100,200,-300,400,100,200,-300,400},.5);
  if(dem.width()!=4||dem.height()!=2||dem.metres(2,1)!=-150.)throw std::runtime_error("DEM upload scale");
  if(planetReliefRoughness(4)<=0.||planetReliefRoughness(9)>=1.)throw std::runtime_error("rock roughness range");
+ auto zenith=atmosphereColumns(0.,1.,.00319,.020),horizon=atmosphereColumns(0.,0.,.00319,.020);
+ if(std::abs(zenith.molecular-(1.-std::exp(-.020/.00319)))>.001||horizon.molecular<zenith.molecular*10.)throw std::runtime_error("spherical optical columns");
+ auto high=atmosphereColumns(.010,1.,.00319,.020);
+ if(high.molecular>=zenith.molecular*.06||atmosphereColumns(.020,1.,.00319,.020).molecular>1e-9)throw std::runtime_error("altitude optical columns");
+ auto lut=makeAtmosphereLut(.00319,.020,.42);
+ if(lut.size()!=std::size_t(atmosphereLutWidth)*atmosphereLutHeight*4)throw std::runtime_error("atmosphere table dimensions");
+ for(std::size_t i=0;i<lut.size();i+=4)if(!std::isfinite(lut[i])||!std::isfinite(lut[i+1])||lut[i]<0.f||lut[i+1]<0.f||lut[i+2]<0.f||lut[i+2]>1.f)throw std::runtime_error("atmosphere LUT finite bounds");
  constexpr double solarRadius=.003;
  if(planetSolarIncidence(-.1,solarRadius)!=0.||planetSolarIncidence(.5,solarRadius)!=.5||planetSolarIncidence(0.,solarRadius)<=0.)throw std::runtime_error("finite solar disk horizon");
  double prev=0.;for(int i=0;i<=200;++i){

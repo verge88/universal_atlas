@@ -7,7 +7,8 @@
 namespace ua {
 class BodyGpu {
  Shader shader_{};
- std::array<Texture2D,15> maps_{};
+ std::array<Texture2D,15> maps_{},airLuts_{};
+ std::array<bool,15> airLutAttempted_{};
  std::array<bool,15> attempted_{},ultraAttempted_{};
  std::array<Texture2D,15> ultra_{};
  std::array<unsigned long long,15> ultraUsed_{};
