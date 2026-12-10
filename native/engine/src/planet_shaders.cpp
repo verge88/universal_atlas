@@ -1,6 +1,7 @@
 #include "atlas/planet_shaders.hpp"
 #include "atlas/light_uniforms.hpp"
 #include "atlas/materials.hpp"
+#include "atlas/scientific_maps.hpp"
 #include "rlgl.h"
 #include <string>
 #include <stdexcept>
@@ -524,19 +525,21 @@ void PlanetShaders::bindMaterials(Material& material){
  material.maps[MATERIAL_MAP_OCCLUSION].texture=materialResponse_;
 }
 void PlanetShaders::loadSurface(int profile){
- if(loadedProfile_==profile)return;
- if(surfaceMap_.id)UnloadTexture(surfaceMap_);
- surfaceMap_={};surfacePages_.clear();loadedProfile_=profile;
  constexpr const char* names[]={"","mercury","venus_surface","earth_daymap","mars","","","","","moon","io","europa","ganymede","callisto","enceladus"};
+ auto base=std::filesystem::path(GetApplicationDirectory())/"data";
+ auto science=profile>0&&profile<=14?scienceData(base,names[profile]):base;
+ if(loadedProfile_==profile&&loadedScience_==science)return;
+ if(surfaceMap_.id)UnloadTexture(surfaceMap_);
+ surfaceMap_={};surfacePages_.clear();loadedProfile_=profile;loadedScience_=science;
  if(profile<=0||profile>14||!names[profile][0])return;
  auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/(std::string(names[profile])+".jpg");
  std::error_code ec;
- auto ultra=path.parent_path()/"ultra"/path.filename();
+ auto ultra=science/"textures"/"ultra"/path.filename();
  if(std::filesystem::exists(ultra,ec))surfaceMap_=LoadTexture(ultra.string().c_str());
  if(!surfaceMap_.id&&std::filesystem::exists(path,ec))surfaceMap_=LoadTexture(path.string().c_str());
  if(surfaceMap_.id){GenTextureMipmaps(&surfaceMap_);SetTextureFilter(surfaceMap_,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(surfaceMap_,TEXTURE_WRAP_CLAMP);TraceLog(LOG_INFO,"Terrain map loaded: %s (%dx%d)",names[profile],surfaceMap_.width,surfaceMap_.height);}
  if(!surfaceMap_.id)TraceLog(LOG_WARNING,"Terrain map unavailable: %s",names[profile]);
- else surfacePages_=path.parent_path().parent_path()/"surface-pages"/names[profile];
+ else surfacePages_=science/"surface-pages"/names[profile];
 }
 void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
  init(e.compatibility,e.gpuTerrain&&!e.pathTracing);loadSurface(e.profile);if(ground().id!=rlGetShaderIdDefault())setFloat(ground(),"surfacePageOn",0.);

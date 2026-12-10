@@ -17,6 +17,7 @@
 #include "atlas/gaia_pages.hpp"
 #include "atlas/solar_visibility.hpp"
 #include "atlas/materials.hpp"
+#include "atlas/scientific_maps.hpp"
 #include "raylib.h"
 #include "rlgl.h"
 #include <algorithm>
@@ -394,6 +395,8 @@ int main(int argc,char** argv){
    TraceLog(LOG_INFO,"Stellar compatibility pixels validated");return 0;
   }
   {
+   ScienceInstaller science(std::filesystem::path(GetApplicationDirectory()).lexically_normal(),!smoke&&!inputTest&&!safeLaunch);
+   bool sciencePanel=science.prompt();
    double stellarClock=0;
    Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false,evolutionMagnetic=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
    int selected=-1,filter=0,frames=0;std::size_t budget=32768;std::string search,notice;
@@ -492,6 +495,27 @@ int main(int argc,char** argv){
     float uiZoom=float(std::min({prefs.uiScale,w/700.,h/480.}));int uw=int(w/uiZoom),uh=int(h/uiZoom);
     auto uiText=[&](const char* str,int x,int y,int size,Color color){DrawText(str,x,y,std::max(10,int(std::round(size*prefs.fontScale))),color);};
     if(smoke>0&&frames>0&&frames%smoke==0){int stage=frames/smoke;if(stage==1)preset(3,true);else if(stage==2)preset(4,true);else if(stage==3)preset(1,true);else if(stage==4){prefs.compatibility=false;enterTerrain();}else if(stage==5){surface.position=surface.radial()*(surface.groundRadius()+2);surface.pitch=-.18;}else if(stage==6){enterDeep();deepKind=DeepKind::spiral;}else if(stage==7){deepKind=DeepKind::elliptical;}else if(stage==8){deepKind=DeepKind::irregular;}else if(stage==9){deepKind=DeepKind::cluster;}else if(stage==10){deepKind=DeepKind::nebula;deepCamera.position={0,0,.4};deepCamera.lookAt({0,0,0});}else if(stage==11){enterBlack();blackView.quality=0;blackView.motion=false;}else if(stage==12){blackView.lensing=false;}else if(stage==13){openSettings();}else if(stage==14){settingsMenu.tab(2);}else if(stage==15){settingsMenu.tab(6);}else if(stage==16){settingsMenu.tab(8);}else if(stage==17){menuOpen=false;black=false;deep=false;terrain=false;selected=offset+3;go(bodyCenter(3),bodyFocusDistance(planets[2].radiusKm),true);}else if(stage==18){selected=offset+4;go(eclipticToWorld(planetPosition(planets[3],jd)),bodyFocusDistance(planets[3].radiusKm),true);}else if(stage==19){menuOpen=false;terrain=false;deep=false;black=false;Vec center=bodyCenter(4);cam.position=center+Vec{.7,.4,.6}.unit()*(planets[3].radiusKm*1000/metresPerPc*terrainEnterRatio);cam.lookAt(center);prefs.compatibility=true;enterTerrain(4);TraceLog(LOG_INFO,"Mars terrain smoke: profile=%d radius ratio=%.4f",effects.profile,surface.position.length()/surface.radiusM);}else if(stage==20){leaveTerrain();}else if(stage==21){selected=offset+2;go(bodyCenter(2),bodyFocusDistance(planets[1].radiusKm),true);}else if(stage==22){selected=offset+5;go(bodyCenter(5),bodyFocusDistance(planets[4].radiusKm),true);}else if(stage==23){selected=offset+8;go(bodyCenter(8),bodyFocusDistance(planets[7].radiusKm),true);}else if(stage==24){selected=offset+moonId;go(bodyCenter(moonId),bodyFocusDistance(moonRadiusKm),true);}else if(stage==25){selected=offset+6;go(bodyCenter(6),bodyFocusDistance(solarBodyRadius(6))*1.6,true);}else if(stage==26){selected=offset+3;Vec p=bodyCenter(3);go(p,bodyFocusDistance(solarBodyRadius(3)),true);cam.position=p+p.unit()*bodyFocusDistance(solarBodyRadius(3));cam.lookAt(p);}else if(stage==27){Vec c=bodyCenter(moonId);cam.position=c+Vec{.7,.4,.6}.unit()*(moonRadiusKm*1000/metresPerPc*terrainEnterRatio);cam.lookAt(c);prefs.compatibility=true;enterTerrain(moonId);}else if(stage==28){leaveTerrain();}else if(stage>=29&&stage<=33){int id=firstOuterMoon+stage-29;selected=offset+id;go(bodyCenter(id),bodyFocusDistance(solarBodyRadius(id)),true);}else if(stage==34){openSettings();settingsMenu.tab(9);}else if(stage==35){settingsMenu.tab(7);}else if(stage==36){menuOpen=false;prefs.pathTracing=true;prefs.pathScale=.25;prefs.pathBounces=4;prefs.reflectedLight=true;hud=false;selected=offset+3;Vec p=bodyCenter(3);go(p,bodyFocusDistance(solarBodyRadius(3)),true);cam.position=p-p.unit()*bodyFocusDistance(solarBodyRadius(3));cam.lookAt(p);}else if(stage==37){selected=offset+moonId;Vec p=bodyCenter(moonId);go(p,bodyFocusDistance(moonRadiusKm),true);cam.position=p+(bodyCenter(3)-p).unit()*bodyFocusDistance(moonRadiusKm);cam.lookAt(p);}else if(stage==38){prefs.pathTracing=false;hud=true;openSettings();settingsMenu.tab(9);}else if(stage==39){menuOpen=false;prefs.pathTracing=true;prefs.pathScale=.25;prefs.pathBounces=3;prefs.compatibility=true;hud=false;selected=offset+4;Vec p=bodyCenter(4);go(p,bodyFocusDistance(solarBodyRadius(4)),true);cam.position=p-p.unit()*(solarBodyRadius(4)*1000/metresPerPc*terrainEnterRatio);cam.lookAt(p);enterTerrain(4);}else if(stage==40){surface.pitch=-pi/2+.03;}else if(stage==41){prefs.pathTracing=false;prefs.hdr=true;prefs.bloom=true;prefs.exposure=0;hud=false;selected=offset;go({},bodyFocusDistance(695700),true);}else if(stage==42){auto it=std::find_if(objects.begin(),objects.end(),[](const Object& o){return o.kind==Kind::star&&o.id!="Sun"&&!isGaia(o)&&estimatedRadiusPc(o)>0&&o.distancePc<100;});if(it!=objects.end()){selected=int(it-objects.begin());go(it->position,estimatedRadiusPc(*it)*4,true);}else{selected=offset;go({},bodyFocusDistance(695700),true);}filter=1;gaia=false;}else if(stage==43){selected=-1;}else break;}
+    science.poll();
+    if(science.available()&&IsKeyPressed(KEY_F8))sciencePanel=!sciencePanel;
+    if(sciencePanel){
+     BeginDrawing();ClearBackground(Color{8,14,25,255});
+     int x=24,y=28;
+     DrawText("Scientific surface maps",x,y,26,RAYWHITE);
+     DrawText("USGS originals: Mars, Moon and Mercury",x,y+40,18,LIGHTGRAY);
+     DrawText("Automatic download, GDAL setup and installation",x,y+68,16,LIGHTGRAY);
+     DrawText("Large downloads and disk usage. Existing maps remain available.",x,y+96,15,ORANGE);
+     DrawText("32K: allow tens of GiB; 64K: allow more than 50 GiB.",x,y+122,15,LIGHTGRAY);
+     DrawText(science.status().substr(0,80).c_str(),x,y+152,15,SKYBLUE);
+     if(science.status().size()>80)DrawText(science.status().substr(80,80).c_str(),x,y+174,14,SKYBLUE);
+     if(!science.running()){
+      if(button({float(x),float(y+208),300,32},"Install 32K / resume")){science.choose(32768);sciencePanel=false;}
+      if(button({float(x),float(y+248),300,32},"Install 64K / resume")){science.choose(65536);sciencePanel=false;}
+     }
+     if(button({float(x),float(y+288),300,32},"Pause automatic downloads")){science.choose(0);sciencePanel=false;}
+     if(button({float(x),float(y+328),300,32},"Continue to simulator (F8)")){if(science.prompt())science.choose(0);sciencePanel=false;}
+     if(IsKeyPressed(KEY_ESCAPE)){if(science.prompt())science.choose(0);sciencePanel=false;}
+     EndDrawing();++frames;continue;
+    }
     if(!smoke&&(IsKeyPressed(KEY_F10)||IsKeyPressed(KEY_ESCAPE))){
      if(menuOpen){menuOpen=false;TraceLog(LOG_INFO,"Settings closed");}
      else if(searching)searching=false;else openSettings();
@@ -749,6 +773,10 @@ int main(int argc,char** argv){
        else if(i==11){if(terrain)leaveTerrain();deep=black=false;renderer.clearHits();}
       }
      }
+    }
+    if(science.available()&&hud){
+     auto label=std::string("F8 maps | ")+science.status().substr(0,55);
+     DrawRectangle(12,302,std::min(uw-24,510),27,Color{11,20,37,235});uiText(label.c_str(),24,308,12,SKYBLUE);
     }
     EndMode2D();
     Image opticalFrame{};

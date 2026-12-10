@@ -11,6 +11,7 @@ class BodyGpu {
  std::array<bool,15> airLutAttempted_{};
  std::array<bool,15> attempted_{},ultraAttempted_{};
  std::array<Texture2D,15> ultra_{};
+ std::array<std::filesystem::path,15> ultraRoot_{};
  std::array<unsigned long long,15> ultraUsed_{};
  unsigned long long mapTick_=0;
  int quality_=2;

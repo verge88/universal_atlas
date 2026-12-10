@@ -14,6 +14,7 @@ class PlanetShaders {
  void prepareMaterials();
  std::filesystem::path surfacePages_;
  int loadedProfile_=-1;
+ std::filesystem::path loadedScience_;
  void loadSurface(int profile);
  public:
  ~PlanetShaders();

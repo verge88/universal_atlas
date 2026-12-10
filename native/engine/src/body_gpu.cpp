@@ -3,6 +3,7 @@
 #include "atlas/light_uniforms.hpp"
 #include "atlas/stellar_surface.hpp"
 #include "atlas/orbital_relief.hpp"
+#include "atlas/scientific_maps.hpp"
 #include "atlas/atmosphere_lut.hpp"
 #include <limits>
 #include "rlgl.h"
@@ -586,13 +587,16 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
   if(!maps_[id].id)TraceLog(LOG_WARNING,"Planet map missing: %s",names[id]);
  }
  auto t=maps_[id];
+ auto baseData=std::filesystem::path(GetApplicationDirectory())/"data";
+ auto data=scienceData(baseData,names[id]);
+ if(ultraRoot_[id]!=data){if(ultra_[id].id)UnloadTexture(ultra_[id]);ultra_[id]={};ultraAttempted_[id]=false;ultraRoot_[id]=data;}
  // Prefer high-resolution maps for nearby planets only. Keep at most two
  // resident to bound memory, and preserve the ordinary map as fallback.
  double projected=h/(2*std::tan(pi/6))*radius/std::max(radius,c.length()-radius);
  if(!t.id||planetUltraMap(projected,quality_)){
   if(!ultra_[id].id&&!ultraAttempted_[id]){
    ultraAttempted_[id]=true;
-   auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/"ultra"/(std::string(names[id])+".jpg");
+   auto path=data/"textures"/"ultra"/(std::string(names[id])+".jpg");
    if(std::filesystem::exists(path)){
     int count=0,victim=-1;
     for(int k=0;k<int(ultra_.size());++k)if(ultra_[k].id){++count;if(victim<0||ultraUsed_[k]<ultraUsed_[victim])victim=k;}
@@ -629,7 +633,7 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  scalar(shader_,"cloudOn",id==3&&clouds_&&cloudMap_.id?1:0);
  Texture2D table{},atlas{};
  if(virtualColor_&&virtualBody_==id&&quality_>0&&id>0&&projected>100.){
-  auto source=std::filesystem::path(GetApplicationDirectory())/"data"/"surface-pages"/names[id];
+  auto source=data/"surface-pages"/names[id];
   Vec observer=spinVector(axis(delta*-1)*(delta.length()/radius),bodySpin(id,jd));
   double focal=h/(2*std::tan(pi/6));
   auto wanted=orbitalColorTiles(observer,focal,quality_==2?96:42,7);

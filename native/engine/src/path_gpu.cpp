@@ -1,6 +1,7 @@
 #include "atlas/path_gpu.hpp"
 #include "atlas/body_visual.hpp"
 #include "atlas/orbital_relief.hpp"
+#include "atlas/scientific_maps.hpp"
 #include "rlgl.h"
 #include <algorithm>
 #include <filesystem>
@@ -342,7 +343,7 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   auto forward=worldToEcliptic(cam.forward()).unit(),right=worldToEcliptic(cam.right()).unit(),up=worldToEcliptic(cam.up()).unit();
   if(radius>0.&&delta.length()>radius&&focal*radius/(delta.length()-radius)>60.&&
      bodyBounds({delta.dot(right),delta.dot(up),delta.dot(forward)},radius,w,h)){
-   auto source=std::filesystem::path(GetApplicationDirectory())/"data"/"surface-pages"/maps[candidate];
+   auto source=scienceData(std::filesystem::path(GetApplicationDirectory())/"data",maps[candidate])/"surface-pages"/maps[candidate];
    Vec bodyObserver=spinVector(delta*(-1./radius),bodySpin(candidate,jd));
    auto wanted=orbitalColorTiles(bodyObserver,focal,96,7);
    virtualColor_.prepareObserver(source,cacheMiB,bodyObserver,wanted);

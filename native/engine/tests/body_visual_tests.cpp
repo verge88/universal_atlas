@@ -1,6 +1,7 @@
 #include "atlas/body_visual.hpp"
 #include "atlas/solar.hpp"
 #include "atlas/elevation.hpp"
+#include "atlas/scientific_maps.hpp"
 #include "atlas/atmosphere_lut.hpp"
 #include <iostream>
 #include <stdexcept>
@@ -23,6 +24,17 @@ int main(){try{
  auto lut=makeAtmosphereLut(.00319,.020,.42);
  if(lut.size()!=std::size_t(atmosphereLutWidth)*atmosphereLutHeight*4)throw std::runtime_error("atmosphere table dimensions");
  for(std::size_t i=0;i<lut.size();i+=4)if(!std::isfinite(lut[i])||!std::isfinite(lut[i+1])||lut[i]<0.f||lut[i+1]<0.f||lut[i+2]<0.f||lut[i+2]>1.f)throw std::runtime_error("atmosphere LUT finite bounds");
+ auto science=std::filesystem::temp_directory_path()/"ua-science-ready-test";
+ std::filesystem::remove_all(science);
+ auto pack=science/"scientific"/"mars-32768";
+ std::filesystem::create_directories(pack/"data"/"surface-pages"/"mars");
+ std::filesystem::create_directories(pack/"data"/"textures"/"ultra");
+ std::ofstream(pack/"data"/"surface-pages"/"mars"/"index.txt")<<"UA-COLOR-1 6 32768 16384";
+ std::ofstream(pack/"data"/"textures"/"ultra"/"mars.jpg")<<"test";
+ if(scienceData(science,"mars")!=science)throw std::runtime_error("unpublished scientific pack ignored");
+ std::ofstream(pack/"ready.txt")<<"ready";
+ if(scienceData(science,"mars")!=pack/"data"||scienceData(science,"earth_daymap")!=science)throw std::runtime_error("published scientific pack selection");
+ std::filesystem::remove_all(science);
  constexpr double solarRadius=.003;
  if(planetSolarIncidence(-.1,solarRadius)!=0.||planetSolarIncidence(.5,solarRadius)!=.5||planetSolarIncidence(0.,solarRadius)<=0.)throw std::runtime_error("finite solar disk horizon");
  double prev=0.;for(int i=0;i<=200;++i){
