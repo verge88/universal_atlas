@@ -100,7 +100,7 @@ def download_original(body,directory):
     target.with_suffix(".download.json").write_text(json.dumps({"url":url,"sha256":digest.hexdigest(),"bytes":total,"credit":product["credit"]},indent=2),encoding="utf-8")
     return target
 
-def import_map(source,body,out,width,layout_confirmed,region=None,resume=False):
+def import_map(source,body,out,width,layout_confirmed,region=None,resume=False,longitude_shift=0.):
     if not layout_confirmed:
         raise ValueError("confirm verified -180..180 east-positive, north-up global layout")
     w,h,bands=source_info(source)
@@ -133,17 +133,19 @@ def import_map(source,body,out,width,layout_confirmed,region=None,resume=False):
                 raise RuntimeError("unexpected raw raster length")
             pixels=np.memmap(raw,dtype=np.uint8,mode="r",shape=(size//2,size,bands))
             if size==8192:
-                image=Image.fromarray(np.asarray(pixels[:,:,0] if bands==1 else pixels))
+                preview_pixels=np.asarray(pixels[:,:,0] if bands==1 else pixels)
+                if longitude_shift:preview_pixels=np.roll(preview_pixels,-int(size*longitude_shift),axis=1)
+                image=Image.fromarray(preview_pixels)
                 temp_preview=preview.with_suffix(".tmp")
                 image.save(temp_preview,format="JPEG",quality=95,subsampling=0)
                 temp_preview.replace(preview)
-                del image
+                del image,preview_pixels
             for tile in layer:
                 path=dest/f"{tile[-1]}.rgba"
                 if resume and path.is_file() and path.stat().st_size==SIDE*SIDE*4:
                     count+=1
                     continue
-                page=sample_page(pixels,tile)
+                page=sample_page(pixels,tile,longitude_shift)
                 temp=path.with_suffix(".tmp")
                 temp.write_bytes(page.tobytes())
                 temp.replace(path)
@@ -156,7 +158,7 @@ def import_map(source,body,out,width,layout_confirmed,region=None,resume=False):
     metadata={"product":product,"local_source":source.name,"source_dimensions":[w,h],
               "page_sampling_dimensions":[width,width//2],"page_count":count,
               "regional_high_detail":region,"global_complete_depth":min(depth,4) if region else depth,
-              "layout":"north up, longitude -180..180 east positive",
+              "layout":"north up, longitude -180..180 east positive","source_longitude_shift":longitude_shift,
               "processing":"GDAL average resampling; bordered cube-sphere virtual pages; 8K orbital preview; not radiometrically recalibrated"}
     (dest/"source.json").write_text(json.dumps(metadata,indent=2),encoding="utf-8")
     preview.with_suffix(".json").write_text(json.dumps(metadata,indent=2),encoding="utf-8")

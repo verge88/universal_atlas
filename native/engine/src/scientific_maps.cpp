@@ -9,6 +9,8 @@
 #endif
 namespace ua {
 ScienceInstaller::ScienceInstaller(std::filesystem::path root,bool enabled):root_(std::move(root)),work_(root_/"science-cache"){
+ if(root_.filename().empty()&&root_.has_relative_path())root_=root_.parent_path();
+ work_=root_/"science-cache";
 #ifdef _WIN32
  std::error_code ec;
  enabled_=enabled&&std::filesystem::is_regular_file(root_/"science-tools"/"install_scientific_maps.ps1",ec);
@@ -35,6 +37,7 @@ void ScienceInstaller::choose(int width){
 void ScienceInstaller::closeProcess(bool stop){
 #ifdef _WIN32
  if(job_){if(stop)TerminateJobObject(static_cast<HANDLE>(job_),1);CloseHandle(static_cast<HANDLE>(job_));job_=nullptr;}
+ if(stop&&process_)WaitForSingleObject(static_cast<HANDLE>(process_),2000);
  if(process_){CloseHandle(static_cast<HANDLE>(process_));process_=nullptr;}
 #else
  (void)stop;
@@ -49,6 +52,7 @@ void ScienceInstaller::launch(){
 #ifdef _WIN32
  std::error_code ec;std::filesystem::create_directories(work_,ec);
  if(ec){status_="Cannot create science-cache";return;}
+ std::filesystem::remove(work_/"status.txt",ec);
  // Use the system PowerShell binary, no shell interpolation or arbitrary URL.
  wchar_t system[MAX_PATH];UINT n=GetSystemDirectoryW(system,MAX_PATH);
  if(!n||n>=MAX_PATH){status_="Windows system directory unavailable";return;}

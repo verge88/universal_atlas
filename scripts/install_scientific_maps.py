@@ -20,7 +20,11 @@ RADII={"mars":3396190,"moon":1737400,"mercury":2439400}
 def atomic_text(path,text):
     tmp=path.with_suffix(".tmp")
     tmp.write_text(text,encoding="utf-8")
-    tmp.replace(path)
+    for attempt in range(10):
+        try:tmp.replace(path);break
+        except PermissionError:
+            if attempt==9:raise
+            time.sleep(.05)
 
 def status(root,text):
     print(text,flush=True)
@@ -119,11 +123,17 @@ def verify_layout(source,body):
     trans=osr.CoordinateTransformation(crs,geo)
     gt=ds.GetGeoTransform()
     if gt[1]<=0 or gt[5]>=0 or abs(gt[2])+abs(gt[4])>1e-8:raise ValueError("rotated source")
+    midpoint,_lat,_=trans.TransformPoint(gt[0]+w*.5*gt[1],gt[3]+h*.5*gt[5])
+    centered=abs((midpoint+180)%360-180)<.02
+    shifted=abs(abs((midpoint+180)%360-180)-180)<.02
+    if not centered and not shifted:raise ValueError("unrecognized longitude origin")
+    longitude_shift=.5 if shifted else 0.
     for x,y,lon,lat in [(w*.25,h*.5,-90,0),(w*.75,h*.5,90,0),(w*.5,h*.25,0,45),(w*.5,h*.75,0,-45),(w*.5,h*.5,0,0)]:
+        lon+=longitude_shift*360.
         a,b,_=trans.TransformPoint(gt[0]+x*gt[1],gt[3]+y*gt[5])
         if abs((a-lon+180)%360-180)>.02 or abs(b-lat)>.02:
             raise ValueError("source longitude/latitude layout does not match the renderer")
-    return w,h,bands
+    return w,h,bands,longitude_shift
 
 def install(root,width):
     from import_scientific_planet import CATALOG,import_map
@@ -134,7 +144,7 @@ def install(root,width):
     errors=[]
     for body in BODIES:
         final=scientific/f"{body}-{width}"
-        if (final/"ready.txt").is_file() and (final/"data"/"surface-pages"/body/"index.txt").is_file():
+        if (final/"ready.txt").is_file() and (final/"data"/"surface-pages"/body/"index.txt").is_file() and (final/"data"/"textures"/"ultra"/(body+".jpg")).is_file():
             status(work,f"{body}: already installed")
             continue
         try:
@@ -145,18 +155,21 @@ def install(root,width):
             source=work/url.rsplit("/",1)[1]
             record=download(url,source,lambda msg:status(work,msg))
             status(work,f"{body}: verifying GeoTIFF coordinates")
-            w,h,bands=verify_layout(source,body)
+            w,h,bands,longitude_shift=verify_layout(source,body)
             if w<width:raise ValueError("source is smaller than selected resolution")
             stage=scientific/f".{body}-{width}.stage"
             stage.mkdir(exist_ok=True)
-            identity=json.dumps({"sha256":record["sha256"],"width":width,"format":1},sort_keys=True)
+            identity=json.dumps({"sha256":record["sha256"],"width":width,"format":2,"longitude_shift":longitude_shift},sort_keys=True)
             if not (stage/"identity.json").is_file() or (stage/"identity.json").read_text()!=identity:
                 shutil.rmtree(stage);stage.mkdir()
                 atomic_text(stage/"identity.json",identity)
             # Clean only our own abandoned scratch directories after interruption.
             for path in stage.glob("atlas-science-*"):
                 if path.is_dir():shutil.rmtree(path)
-            disk(work,(width*width//2*bands)+(9 if width==65536 else 3)*GIB)
+            depth=int(math.log2(width/512))
+            total_pages=2*(4**(depth+1)-1)
+            existing=sum(p.stat().st_size for p in (stage/"data"/"surface-pages"/body).glob("*.rgba") if p.is_file())
+            disk(work,width*width//2*bands+max(0,total_pages*130*130*4-existing)+GIB)
             status(work,f"{body}: preparing {width//1024}K virtual pages")
             # Progress is also persisted for the native HUD. Avoid recursive print.
             original=sys.stdout
@@ -167,7 +180,7 @@ def install(root,width):
                         atomic_text(work/"status.txt",text.strip()+"\n")
                 def flush(self):original.flush()
             with contextlib.redirect_stdout(Reporter()):
-                import_map(source,body,stage,width,True,resume=True)
+                import_map(source,body,stage,width,True,resume=True,longitude_shift=longitude_shift)
             atomic_text(stage/"ready.txt",identity)
             if final.exists():raise OSError("existing incomplete destination; move it aside")
             stage.rename(final)

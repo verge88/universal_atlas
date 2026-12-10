@@ -23,13 +23,13 @@ def tiles(depth):
             layer=[(face,u+(q&1)*size/2,v+(q>>1)*size/2,size/2,(ident<<3)|(q+1))
                    for face,u,v,size,ident in layer for q in range(4)]
 
-def sample_page(src,tile):
+def sample_page(src,tile,longitude_shift=0.):
     face,u,v,size,_=tile
     a,b=np.meshgrid(u+size*OFFSETS,v+size*OFFSETS)
     p=NORMAL[face]+a[...,None]*U[face]+b[...,None]*V[face]
     p/=np.linalg.norm(p,axis=-1,keepdims=True)
     h,w,_=src.shape
-    x=np.mod(.5-np.arctan2(p[...,2],p[...,0])/(2*math.pi),1.)*w-.5
+    x=np.mod(.5-np.arctan2(p[...,2],p[...,0])/(2*math.pi)+longitude_shift,1.)*w-.5
     y=np.clip((.5-np.arcsin(np.clip(p[...,1],-1,1))/math.pi)*h-.5,0,h-1)
     ix=np.floor(x).astype(np.int32);iy=np.floor(y).astype(np.int32)
     fx=(x-ix)[...,None];fy=(y-iy)[...,None]
