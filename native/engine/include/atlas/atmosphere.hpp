@@ -17,7 +17,7 @@ struct PlanetEffects {
  int profile=0;
  bool atmosphere=true,clouds=true;
  double sunAngle=.7,clock=0,exposure=0;
- bool bloom=true,materialDetail=true,hdr=true,compatibility=true;
+ bool bloom=true,materialDetail=true,hdr=true,compatibility=true,gpuTerrain=true;
  Vec actualSun{};
  Lighting lighting;
  bool pathTracing=false,pathReflected=true;

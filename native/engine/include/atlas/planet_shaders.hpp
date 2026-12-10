@@ -1,10 +1,12 @@
 #pragma once
 #include "atlas/atmosphere.hpp"
 #include "atlas/terrain.hpp"
+#include "atlas/height_tiles.hpp"
 #include "raylib.h"
 namespace ua {
 class PlanetShaders {
- Shader sky_{},ground_{},safeGround_{},safeSky_{};
+ Shader sky_{},ground_{},safeGround_{},safeSky_{},heightGround_{},safeHeightGround_{};
+ bool displacement_=false,heightFailed_=false,safeHeightFailed_=false;
  bool safeSkyFailed_=false;
  bool safe_=true,advancedFailed_=false;
  Texture2D surfaceMap_{};
@@ -15,10 +17,12 @@ class PlanetShaders {
  PlanetShaders()=default;
  PlanetShaders(const PlanetShaders&)=delete;
  PlanetShaders& operator=(const PlanetShaders&)=delete;
- void init(bool compatibility);
+ void init(bool compatibility,bool displacement=false);
  void update(const SurfaceCamera& camera,const PlanetEffects& effects);
  void sky();
- Shader ground()const{return safe_?safeGround_:ground_;}
+ Shader ground()const{return displacement_?(safe_?safeHeightGround_:heightGround_):(safe_?safeGround_:ground_);}
+ bool displacement()const{return displacement_;}
+ void heightPatch(const HeightTile& tile,int slot);
  bool compatibility()const{return safe_;}
  Texture2D surfaceMap()const{return surfaceMap_;}
  void patch(Vec origin,Vec observer,double radius);

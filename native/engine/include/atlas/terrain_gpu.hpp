@@ -3,6 +3,7 @@
 #include "atlas/terrain_worker.hpp"
 #include "atlas/planet_shaders.hpp"
 #include "atlas/terrain_path_gpu.hpp"
+#include "atlas/height_gpu.hpp"
 #include "raylib.h"
 #include <unordered_map>
 namespace ua {
@@ -12,6 +13,8 @@ class TerrainGpu {
  Material material_{};
  PlanetShaders shaders_;
  TerrainPathGpu path_;
+ HeightGpu height_;
+ bool gpuActive_=false;
  std::uint64_t revision_=1;
  bool pathActive_=false;
  bool ocean_{};
@@ -31,9 +34,10 @@ class TerrainGpu {
  TerrainGpu& operator=(const TerrainGpu&)=delete;
  void reset();
  void draw(const SurfaceCamera& camera,std::size_t budget,const PlanetEffects& effects);
+ bool gpuActive()const{return gpuActive_;}
  bool pathActive()const{return pathActive_;}
  int pathSamples()const{return path_.samples();}
  std::size_t active()const{return active_;}
- std::size_t cached()const{return cache_.size();}
+ std::size_t cached()const{return gpuActive_?height_.cached():cache_.size();}
 };
 }

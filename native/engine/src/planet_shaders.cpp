@@ -52,7 +52,7 @@ vec3 scatter(vec3 d,float limit,out vec3 trans){
  return result*7.;
 }
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
-float noise3(vec3 p){
+float uaPlanetNoise(vec3 p){
  vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
 }
@@ -67,7 +67,7 @@ vec4 clouds(vec3 d,float limit){
  for(int i=0;i<5;i++){
   vec3 p=observer+d*(a+(float(i)+.5)*stepSize);
   vec3 q=normalize(p)*8.+vec3(cloudClock,0.,0.);
-  float n=.6*noise3(q)+.3*noise3(q*2.1)+.1*noise3(q*4.3);
+  float n=.6*uaPlanetNoise(q)+.3*uaPlanetNoise(q*2.1)+.1*uaPlanetNoise(q*4.3);
   float h=(length(p)-1.007)/.003;
   float den=smoothstep(.48,.72,n)*max(0.,1.-abs(2.*h-1.));
   float alpha=1.-exp(-den*stepSize*1200.);
@@ -84,7 +84,7 @@ vec3 finishColor(vec3 c){
 }
 float cloudField(vec3 p){
  vec3 q=normalize(p)*8.+vec3(cloudClock,0.,0.);
- return .6*noise3(q)+.3*noise3(q*2.1)+.1*noise3(q*4.3);
+ return .6*uaPlanetNoise(q)+.3*uaPlanetNoise(q*2.1)+.1*uaPlanetNoise(q*4.3);
 }
 float cloudShadow(vec3 p){
  if(cloudOn<.5)return 1.;
@@ -142,6 +142,48 @@ void main(){
  gl_Position=mvp*vec4(vertexPosition,1.);
 }
 )GLSL";
+// Shared grid vertex shader: reconstruct a local offset without subtracting
+// two planet-scale floats. A one-sample border supplies finite-difference normals.
+constexpr const char* heightVS=R"GLSL(#version 330 core
+in vec3 vertexPosition;
+uniform mat4 mvp;
+uniform vec3 patchOrigin,patchRelative,detailOrigin,cubeCenter,cubeU,cubeV;
+uniform vec2 atlasOffset;
+uniform float invRadius,centerRadius,centerHeight,tileSize,oceanOn;
+uniform sampler2D terrainData;
+out vec3 worldPos,normal,relativePos,detailPos;
+out vec4 albedo;
+const float RES=32.;
+float sampleHeight(ivec2 p){return texelFetch(terrainData,ivec2(atlasOffset)+p+ivec2(1),0).r;}
+vec3 localPosition(ivec2 p,float drop,out vec3 radial,out float raw){
+ vec2 uv=vec2(p)/RES-.5;
+ vec3 delta=(cubeU*uv.x+cubeV*uv.y)*tileSize;
+ float a=length(cubeCenter),b=length(cubeCenter+delta);
+ float diff=(2.*dot(cubeCenter,delta)+dot(delta,delta))/(a+b);
+ vec3 dd=delta/b-cubeCenter*(diff/(a*b));
+ radial=cubeCenter/a+dd;
+ float dh=sampleHeight(p);
+ raw=centerHeight+dh;
+ float heightDelta=oceanOn>.5?max(0.,raw)-max(0.,centerHeight):dh;
+ return dd*centerRadius+radial*(heightDelta-drop);
+}
+void main(){
+ ivec2 p=ivec2(vertexPosition.xy+.5);
+ float drop=vertexPosition.z>.5?max(.02,tileSize*.025/invRadius):0.;
+ vec3 radial,temp;float raw,unused;
+ vec3 v=localPosition(p,drop,radial,raw);
+ vec3 u=localPosition(p+ivec2(1,0),0.,temp,unused)-localPosition(p-ivec2(1,0),0.,temp,unused);
+ vec3 w=localPosition(p+ivec2(0,1),0.,temp,unused)-localPosition(p-ivec2(0,1),0.,temp,unused);
+ bool water=oceanOn>.5&&raw<0.;
+ vec3 n=cross(u,w);normal=water||dot(n,n)<1e-18?radial:normalize(n);
+ if(dot(normal,radial)<0.)normal=-normal;
+ float h=raw*invRadius;
+ vec3 col=h<-.001?vec3(48,91,130):h>.002?vec3(208,215,223):vec3(102,140,83);
+ albedo=vec4(col/255.,water?0.:1.);
+ worldPos=patchOrigin+v*invRadius;relativePos=patchRelative+v*invRadius;
+ detailPos=detailOrigin+v;gl_Position=mvp*vec4(v,1.);
+}
+)GLSL";
 constexpr const char* groundBody=R"GLSL(
 in vec3 worldPos,normal,relativePos,detailPos;
 in vec4 albedo;
@@ -151,14 +193,14 @@ void main(){
  float distanceToSurface=max(1e-9,length(delta));
  vec3 d=delta/distanceToSurface,v=-d,n=normalize(normal),radial=normalize(worldPos);
  float h=length(worldPos)-1.,slope=1.-clamp(dot(n,radial),0.,1.);
- float latitude=abs(radial.y),climate=noise3(radial*19.);
+ float latitude=abs(radial.y),climate=uaPlanetNoise(radial*19.);
  vec3 base=pow(albedo.rgb,vec3(2.2));
  float rough=.82;vec3 f0=vec3(.04);
  bool water=mapOn<.5&&albedo.a<.5;
  if(water){
   base=vec3(.003,.018,.028);rough=.13;f0=vec3(.0204);
   vec3 p=worldPos*1800.;
-  vec3 wave=vec3(noise3(p+vec3(cloudClock,0,0)),noise3(p+vec3(0,3,0)),noise3(p+vec3(0,0,7)))-.5;
+  vec3 wave=vec3(uaPlanetNoise(p+vec3(cloudClock,0,0)),uaPlanetNoise(p+vec3(0,3,0)),uaPlanetNoise(p+vec3(0,0,7)))-.5;
   n=normalize(n+wave*.045);
  }else{
   vec3 rock=mix(vec3(.09,.072,.054),vec3(.24,.20,.16),climate);
@@ -177,9 +219,9 @@ void main(){
    float footprint=max(length(dFdx(detailPos)),length(dFdy(detailPos)));
    float fade=1.-smoothstep(.4,2.,footprint);
    vec3 p=detailPos*.7;
-   float micro=noise3(p);float grains=noise3(p*3.);
+   float micro=uaPlanetNoise(p);float grains=uaPlanetNoise(p*3.);
    base*=mix(1.,.72+.35*micro+.25*grains,fade);
-   vec3 g=vec3(noise3(p+vec3(.15,0,0)),noise3(p+vec3(0,.15,0)),noise3(p+vec3(0,0,.15)))-micro;
+   vec3 g=vec3(uaPlanetNoise(p+vec3(.15,0,0)),uaPlanetNoise(p+vec3(0,.15,0)),uaPlanetNoise(p+vec3(0,0,.15)))-micro;
    g-=n*dot(g,n);n=normalize(n+g*.6*fade);
    rough=mix(.65,.94,climate);
   }
@@ -257,8 +299,9 @@ Shader compile(const char* vs,const char* body){
  return s;
 }
 }
-PlanetShaders::~PlanetShaders(){if(surfaceMap_.id)UnloadTexture(surfaceMap_);if(safeSky_.id&&safeSky_.id!=rlGetShaderIdDefault())UnloadShader(safeSky_);if(sky_.id)UnloadShader(sky_);if(ground_.id)UnloadShader(ground_);if(safeGround_.id&&safeGround_.id!=rlGetShaderIdDefault())UnloadShader(safeGround_);}
-void PlanetShaders::init(bool compatibility){
+PlanetShaders::~PlanetShaders(){if(surfaceMap_.id)UnloadTexture(surfaceMap_);if(safeSky_.id&&safeSky_.id!=rlGetShaderIdDefault())UnloadShader(safeSky_);if(sky_.id)UnloadShader(sky_);if(ground_.id)UnloadShader(ground_);if(heightGround_.id)UnloadShader(heightGround_);if(safeHeightGround_.id)UnloadShader(safeHeightGround_);if(safeGround_.id&&safeGround_.id!=rlGetShaderIdDefault())UnloadShader(safeGround_);}
+void PlanetShaders::init(bool compatibility,bool displacement){
+ displacement_=false;
  safe_=compatibility||advancedFailed_;
  if(!safe_){
   try{if(!sky_.id)sky_=compile(nullptr,skyBody);if(!ground_.id)ground_=compile(groundVS,groundBody);}
@@ -271,6 +314,20 @@ void PlanetShaders::init(bool compatibility){
    safeGround_={rlGetShaderIdDefault(),rlGetShaderLocsDefault()};
    TraceLog(LOG_WARNING,"Compatibility planet shader failed; default material fallback");
   }
+ }
+ if(displacement){
+  Shader& target=safe_?safeHeightGround_:heightGround_;
+  bool& failed=safe_?safeHeightFailed_:heightFailed_;
+  if(!target.id&&!failed){
+   try{
+    if(safe_){target=LoadShaderFromMemory(heightVS,safeFS);if(!target.id||target.id==rlGetShaderIdDefault()){target={};throw std::runtime_error("Safe displacement shader");}}
+    else target=compile(heightVS,groundBody);
+    int loc=GetShaderLocation(target,"terrainData");if(loc<0){UnloadShader(target);target={};throw std::runtime_error("Height sampler unavailable");}
+    target.locs[SHADER_LOC_MAP_METALNESS]=loc;
+    TraceLog(LOG_INFO,"GPU terrain displacement shader ready (compatibility=%d)",int(safe_));
+   }catch(const std::exception& e){failed=true;TraceLog(LOG_WARNING,"Height displacement unavailable: %s; CPU fallback",e.what());}
+  }
+  displacement_=target.id&&!failed;
  }
 }
 void PlanetShaders::loadSurface(int profile){
@@ -285,22 +342,22 @@ void PlanetShaders::loadSurface(int profile){
  if(!surfaceMap_.id)TraceLog(LOG_WARNING,"Terrain map unavailable: %s",names[profile]);
 }
 void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
- init(e.compatibility);loadSurface(e.profile);
+ init(e.compatibility,e.gpuTerrain&&!e.pathTracing);loadSurface(e.profile);
  Vec light=e.actualSun.length()>0?e.actualSun.unit():sunDirection(e.sunAngle);
  if(safe_){
   Vec tint=e.profile==2?Vec{1.,.79,.43}:e.profile==4?Vec{.95,.44,.22}:Vec{.19,.43,1.};
   double scale=e.profile==2?.00263:e.profile==4?.00319:.00133;
   double height=e.profile==2?.018:e.profile==4?.025:.016;
   double density=!e.atmosphere||e.profile==1||e.profile>=9?0.:e.profile==2?3.8:e.profile==4?.7:2.1;
-  for(auto s:{safeSky_,safeGround_})if(s.id&&s.id!=rlGetShaderIdDefault()){
+  for(auto s:{safeSky_,ground()})if(s.id&&s.id!=rlGetShaderIdDefault()){
    setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"airTint",tint);setFloat(s,"airScale",scale);setFloat(s,"airDensity",density);setFloat(s,"airHeight",height);setLightUniforms(s,e.lighting,e.exposure);
   }
-  if(safeGround_.id!=rlGetShaderIdDefault())setFloat(safeGround_,"mapOn",surfaceMap_.id?1:0);
+  if(ground().id!=rlGetShaderIdDefault())setFloat(ground(),"mapOn",surfaceMap_.id?1:0);
   if(safeSky_.id){Vec f=c.forward(),up=c.viewUp();setVec(safeSky_,"viewForward",f);setVec(safeSky_,"viewUp",up);setVec(safeSky_,"viewRight",f.cross(up).unit());float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(safeSky_,GetShaderLocation(safeSky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);}
   return;
  }
- auto p=atmospherePreset(e.profile);setFloat(ground_,"mapOn",surfaceMap_.id?1:0);
- for(auto s:{sky_,ground_}){
+ auto p=atmospherePreset(e.profile);setFloat(ground(),"mapOn",surfaceMap_.id?1:0);
+ for(auto s:{sky_,ground()}){
   setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"betaR",e.atmosphere?p.rayleigh:Vec{});
   setFloat(s,"betaM",e.atmosphere?p.mie:0);setFloat(s,"scaleR",p.scaleR);setFloat(s,"scaleM",p.scaleM);setFloat(s,"outerRadius",1+p.height);
   setFloat(s,"cloudOn",e.clouds&&p.clouds?1:0);setFloat(s,"cloudClock",e.clock);
@@ -311,10 +368,15 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
 }
 void PlanetShaders::sky(){Shader s=safe_?safeSky_:sky_;if(!s.id)return;BeginShaderMode(s);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();}
 void PlanetShaders::patch(Vec origin,Vec observer,double radius){
- if(safe_){if(safeGround_.id!=rlGetShaderIdDefault()){setVec(safeGround_,"patchOrigin",origin/radius);setFloat(safeGround_,"invRadius",1/radius);}return;}
- setVec(ground_,"patchOrigin",origin/radius);setVec(ground_,"patchRelative",(origin-observer)/radius);
- // Meter-space material coordinates; derivative filter suppresses subpixel detail.
- setVec(ground_,"detailOrigin",origin);
- setFloat(ground_,"invRadius",1/radius);
+ Shader s=ground();if(!s.id||s.id==rlGetShaderIdDefault())return;
+ setVec(s,"patchOrigin",origin/radius);setVec(s,"patchRelative",(origin-observer)/radius);
+ setVec(s,"detailOrigin",origin);setFloat(s,"invRadius",1/radius);
+}
+void PlanetShaders::heightPatch(const HeightTile& t,int slot){
+ Shader s=ground();
+ setVec(s,"cubeCenter",t.cubeCenter);setVec(s,"cubeU",t.axisU);setVec(s,"cubeV",t.axisV);
+ setFloat(s,"centerRadius",t.centerRadius);setFloat(s,"centerHeight",t.centerHeight);setFloat(s,"tileSize",t.tile.size);setFloat(s,"oceanOn",t.ocean?1.:0.);
+ float xy[]={float((slot%heightAtlasColumns)*heightSide),float((slot/heightAtlasColumns)*heightSide)};
+ SetShaderValue(s,GetShaderLocation(s,"atlasOffset"),xy,SHADER_UNIFORM_VEC2);
 }
 }

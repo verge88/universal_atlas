@@ -50,6 +50,7 @@ class Renderer {
  void solar(const Camera& camera,double jd,int selected,int w,int h,bool physical,bool world=false,std::size_t idOffset=0,bool traced=false);
  std::optional<std::size_t> pick(float x,float y)const;
  void terrain(const SurfaceCamera& camera,std::size_t budget,const PlanetEffects& effects){terrain_.draw(camera,budget,effects);}
+ bool terrainGpuActive()const{return terrain_.gpuActive();}
  bool terrainPathActive()const{return terrain_.pathActive();}
  int terrainPathSamples()const{return terrain_.pathSamples();}
  std::size_t terrainTiles()const{return terrain_.active();}
