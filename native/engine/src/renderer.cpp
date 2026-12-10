@@ -1,6 +1,7 @@
 #include "atlas/renderer.hpp"
 #include "atlas/solar.hpp"
 #include "atlas/stellar.hpp"
+#include "atlas/stellar_surface.hpp"
 #include "atlas/minor.hpp"
 #include "atlas/additional_visual.hpp"
 #include "atlas/universe.hpp"
@@ -28,9 +29,27 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  }
  candidates_=selection.indices.size();hits_.reserve(candidates_);
  // The GPU receives stable high/low coordinates; only selected labels and click picking use CPU projection.
- const double catalogExposure=starExposure_+starBackgroundBias_;
+ // Adapt only for a resolved inspection target; ordinary catalog photometry remains unchanged.
+ double targetExposure=0.;bool inspection=false;
+ auto inspect=[&](const Object& o){
+  if(o.kind!=Kind::star)return;
+  double radius=estimatedRadiusPc(o);
+  if(!resolvedStellarVisible(cam,o.position,radius,w,h))return;
+  inspection=true;
+  double z=(o.position-cam.position).dot(cam.forward());
+  double px=radius*h/(2*std::tan(pi/6)*z);
+  double brightness=std::clamp(std::pow(std::max(2500.,stellarTemperature(o))/solarTemperature,1.15),.55,2.4);
+  targetExposure=std::min(targetExposure,stellarInspectionExposure(px,h,brightness));
+ };
+ if(selected>=0&&std::size_t(selected)<objects.size())inspect(objects[std::size_t(selected)]);
+ if(hideSun&&sunIndex_)inspect(objects[*sunIndex_]);
+ if(starAutoExposure_)starAdaptation_+=(targetExposure-starAdaptation_)*(1.-std::exp(-std::clamp(double(GetFrameTime()),0.,.1)*3.));
+ else starAdaptation_=0.;
+ const double catalogExposure=starExposure_+starBackgroundBias_+(hideSun?0.:starAdaptation_);
  const bool catalogHalos=starHalos_&&!solarContrastActive_;
- const bool hdr=starHdr_&&stellarHdr_.begin(w,h);
+ // Forced compatibility uses an RGBA8 cached photosphere, so avoid a second
+ // tone map and loss of highlight range in that path.
+ const bool hdr=starHdr_&&!stars_.usingFallback()&&stellarHdr_.begin(w,h);
  if(archive&&archiveIds&&archivePage>=0&&(filter==0||filter==1)){
   if(archivePage_!=archivePage){archivePage_=archivePage;archiveStars_.invalidate();}
   // Bound GPU work by the chosen quality budget, while retaining the whole disk page.
@@ -38,7 +57,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   archiveStars_.draw(*archive,drawIds,cam,w,h,false,hdr,catalogHalos,catalogExposure);candidates_+=drawIds.size();
  }
  stars_.draw(objects,selection.indices,cam,w,h,false,hdr,catalogHalos,catalogExposure);
- if(hdr)stellarHdr_.end(catalogExposure,false);
+ if(hdr)stellarHdr_.end(catalogExposure,catalogHalos&&inspection&&!hideSun,.65);
  pickObjects_=&objects;pickIds_=std::move(selection.indices);pickCamera_=cam;pickWidth_=w;pickHeight_=h;
  if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)){
   const auto& o=objects[std::size_t(selected)];auto p=cam.project(o.position,w,h);
@@ -66,7 +85,8 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
  auto add=[&](int i,Vec bodyPos,double radius,Color col,const char* name){
   Vec pworld=pos(bodyPos),delta=pworld-cam.position;double wr=radius/auKm/(world?pcAu:1);
   double depth=delta.dot(cam.forward()),distance=delta.length();
-  if(distance<=wr||depth+wr<=0)return;
+  bool insideSunWind=i==0&&world&&spaceWeather_&&starHalos_&&distance>wr&&distance<2.4*wr;
+  if(distance<=wr||(!insideSunWind&&depth+wr<=0))return;
   auto p=cam.project(pworld,w,h);
   double actual=wr*h/(2*std::tan(pi/6)*std::max(wr,depth));
   if(actual<2&&(!p||!onscreen(*p,w,h)))return;
@@ -95,11 +115,45 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
   }
   bool detailed=traced;
   if(!traced&&b.i==0&&world&&sunCatalog_&&sunIndex_&&
-     (resolvedStellarVisible(cam,b.position,b.worldRadius,w,h)||(!solarContrastActive_&&b.actual>=2))){
-   localSun_.draw(*sunCatalog_,{*sunIndex_},cam,w,h,false,false,starHalos_,starExposure_);
+     ((spaceWeather_&&starHalos_&&(cam.position-b.position).length()<2.4*b.worldRadius)||resolvedStellarVisible(cam,b.position,b.worldRadius,w,h)||(!solarContrastActive_&&b.actual>=2))){
+   localSun_.draw(*sunCatalog_,{*sunIndex_},cam,w,h,false,false,starHalos_,starExposure_+starAdaptation_);
    detailed=true;
   }
   if(!detailed&&b.actual>=2)detailed=globes_.draw(b.i,b.position,b.worldRadius,cam,w,h,jd,world);
+  // Selected magnetized planet: sparse, depth-clipped dipole field lines.
+  // Planetary weather remains illustrative and uses the existing corona toggle.
+  if(!traced&&spaceWeather_&&b.i==selected&&b.actual>=22&&b.actual<300){
+   auto magnetic=planetMagnetosphere(b.i);
+   if(magnetic.strength>0.&&plasmaActivity_>0.){
+    Vec observer=(cam.position-b.position)/b.worldRadius;
+    Vec sun=(b.position*-1).unit();
+    Vec axis=world?eclipticToWorld(magnetic.axis).unit():magnetic.axis;
+    double wind=solarWindActivity(b.position.length()*(world?pcAu:1.),plasmaTime_,plasmaActivity_);
+    double opacity=smoothUnit((b.actual-22.)/35.)*(1.-smoothUnit((b.actual-220.)/80.));
+    Color color{75,170,235,static_cast<unsigned char>(std::clamp(95.*opacity*wind,0.,150.))};
+    auto project=[&](Vec p)->std::optional<Vector2>{
+     if(!prominenceOffLimb(observer,p))return {};
+     auto q=cam.project(b.position+p*b.worldRadius,w,h);
+     if(!q||!onscreen(*q,w,h))return {};
+     return point(*q);
+    };
+    for(int k=0;k<6+3*plasmaQuality_;++k){
+     double longitude=2*pi*k/(6+3*plasmaQuality_),shell=2.2+double(k%3)*.65;
+     double start=std::asin(std::sqrt(1./shell));
+     std::optional<Vector2> prev;
+     for(int j=0;j<=48;++j){
+      double theta=std::lerp(start,pi-start,double(j)/48.);
+      auto p=magnetospherePoint(axis,sun,longitude,theta,shell,wind);
+      auto q=project(p);
+      if(q&&prev){
+       double mid=std::lerp(start,pi-start,(j-.5)/48.);
+       if(prominenceOffLimb(observer,magnetospherePoint(axis,sun,longitude,mid,shell,wind)))DrawLineEx(*prev,*q,1.0f,color);
+      }
+      prev=q;
+     }
+    }
+   }
+  }
   if(!b.projected)continue;
   if(!detailed&&onscreen(b.p,w,h)){
    float rr=float(std::min(b.radius,3000.));

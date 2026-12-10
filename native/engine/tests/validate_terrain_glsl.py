@@ -29,4 +29,11 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise RuntimeError("GLSL reserved built-in noise function redeclaration")
         fs.write_text(body, encoding="utf-8")
         subprocess.run(["glslangValidator", "-l", str(vs), str(fs)], check=True)
-print("Terrain displacement GLSL validation passed")
+    for name in ("skyBody", "safeSky"):
+        code = block(name)
+        if name == "skyBody":
+            code = "#version 330 core\n" + block("common") + code
+        path = root / (name + ".frag")
+        path.write_text(code, encoding="utf-8")
+        subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
+print("Terrain displacement and aurora sky GLSL validation passed")
