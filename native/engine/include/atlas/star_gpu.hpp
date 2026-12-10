@@ -7,7 +7,8 @@
 namespace ua {
 class StarGpu {
  unsigned vao_{},quad_{},instances_{},shader_{};
- std::array<int,12> uniforms_{};
+ std::array<int,13> uniforms_{};
+ int plasmaQuality_=2;
  std::vector<std::size_t> resident_;
  std::array<float,4> surface_{0,1,1,1};
  bool ready_{},residentModel_{},fallback_{};
@@ -39,6 +40,7 @@ class StarGpu {
  StarGpu& operator=(const StarGpu&)=delete;
  void init();
  void surfaceEffects(double time,bool detail,bool corona,double activity){surface_={float(time),detail?1.f:0.f,corona?1.f:0.f,float(activity)};}
+ void plasmaQuality(int quality){plasmaQuality_=quality<0?0:quality>2?2:quality;}
  static void forceCompatibility(bool enabled){forceCompatibility_=enabled;}
  bool usingFallback()const{return forceCompatibility_||fallback_;}
  void draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model=false,bool linear=false,bool halos=true,double exposure=0);

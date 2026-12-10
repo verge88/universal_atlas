@@ -532,7 +532,7 @@ int main(int argc,char** argv){
      if(gaia&&gaiaArchive.available()&&gaiaPage.empty()&&!smoke&&!inputTest)gaiaArchive.update(cam,w,h,budget);
      StarGpu::forceCompatibility(safeLaunch||safeStars||prefs.compatibilityStars);
      if(prefs.starAnimation)stellarClock+=std::min(.1,double(GetFrameTime()))*prefs.starAnimationRate;
-     renderer.stellarSurface(stellarClock,prefs.starSurfaceDetail,prefs.starCorona,prefs.starActivity);
+     renderer.stellarSurface(stellarClock,prefs.starSurfaceDetail,prefs.starCorona,prefs.starActivity,quality);
      double contrastWeight=prefs.solarSystemContrast&&solar?solarContrastWeight(cam.position):0.;
      double starBackgroundBias=-prefs.solarBackgroundDim*contrastWeight;
      renderer.stellarPhotography(prefs.exposure,prefs.bloom,prefs.hdr&&!safeLaunch,starBackgroundBias,contrastWeight>.001,prefs.autoExposure);renderer.labelScale(uiZoom*prefs.fontScale);renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar,gaia&&gaiaPage.empty()?&gaiaArchive.objects():nullptr,gaia&&gaiaPage.empty()?&gaiaArchive.ids():nullptr,gaiaArchive.page());

@@ -1,6 +1,7 @@
 #include "atlas/body_gpu.hpp"
 #include "atlas/universe.hpp"
 #include "atlas/light_uniforms.hpp"
+#include "atlas/stellar_surface.hpp"
 #include "rlgl.h"
 #include <algorithm>
 namespace ua {
@@ -12,6 +13,8 @@ uniform vec3 center,axisRight,axisUp,axisForward,sun;
 uniform float spin,emissive,airHeight,airScale,airDensity,nightOn,cloudOn,ringOn;
 uniform vec3 ringNormal;
 uniform vec3 airTint;
+uniform vec3 magneticAxis;
+uniform float auroraStrength,auroraOval,auroraTime,auroraHeight;
 uniform float solarFlux,lightGain;
 uniform vec3 extraDir[4],extraRgb[4];
 out vec4 finalColor;
@@ -22,6 +25,20 @@ vec3 illumination(vec3 n,float shadow){
  return l;
 }
 vec3 display(vec3 linear){return pow(clamp(1.-exp(-max(linear,vec3(0.))*1.6),0.,1.),vec3(1./2.2));}
+vec3 auroraEmission(vec3 p){
+ float r=length(p);
+ vec3 n=p/max(r,.001);
+ float latitude=acos(clamp(abs(dot(n,magneticAxis)),0.,1.));
+ float oval=(latitude-auroraOval)/.048;
+ vec3 bx=normalize(cross(magneticAxis,vec3(0,0,1)));
+ vec3 by=cross(magneticAxis,bx);
+ float az=atan(dot(n,by),dot(n,bx));
+ float curtain=.55+.25*sin(az*19.+auroraTime*.7)+.20*sin(az*43.-auroraTime*.4+sin(az*7.)*2.);
+ float height=clamp((r-1.)/max(auroraHeight,.001),0.,1.);
+ float vertical=smoothstep(0.,.16,height)*(1.-smoothstep(.4,1.,height));
+ float night=1.-smoothstep(-.25,.25,dot(n,sun));
+ return mix(vec3(.08,1.,.36),vec3(.65,.16,.85),height)*exp(-oval*oval)*vertical*curtain*(.16+.84*night);
+}
 float ringOpacity(float r){
  float km=r*58232.;
  if(km<74658.||km>140220.)return 0.;
@@ -39,7 +56,8 @@ void main(){
  float b=dot(ray,center);
  vec3 closest=ray*b-center;
  float impact2=dot(closest,closest),h=1.-impact2,outer=1.+airHeight,ha=outer*outer-impact2;
- if(b<=0.||(ha<0.&&ringOn<.5))discard;
+ float auroraOuter=1.+auroraHeight,hm=auroraOuter*auroraOuter-impact2;
+ if(b<=0.||(ha<0.&&ringOn<.5&&(auroraStrength<=0.||hm<0.)))discard;
  bool solid=h>=0.;
  float t=solid?b-sqrt(max(0.,h)):b+sqrt(max(0.,ha));
  if(t<=0.&&ringOn<.5)discard;
@@ -77,6 +95,24 @@ void main(){
   vec3 scatter=airTint*solarFlux*(.015+.985*lit/max(optical,1e-6))*(.7+.3*mu*mu);
   if(solid)color=mix(color,scatter,opacity);
   else{color=scatter;alpha=opacity;}
+ }
+ if(auroraStrength>0.&&hm>=0.){
+  float lo=max(0.,b-sqrt(hm)),hi=solid?t:b+sqrt(hm);
+  float ds=max(0.,hi-lo)/6.;
+  vec3 emission=vec3(0.);
+  for(int i=0;i<6;i++){
+   vec3 z=ray*(lo+(float(i)+.5)*ds)-center;
+   vec3 p=axisRight*z.x+axisUp*z.y+axisForward*z.z;
+   emission+=auroraEmission(p)*ds/max(auroraHeight,.001);
+  }
+  emission*=auroraStrength*.20;
+  // Off-limb glow uses straight alpha to retain faint emissions.
+  float glow=clamp(max(emission.r,max(emission.g,emission.b)),0.,.8);
+  if(solid)color+=emission;
+  else if(glow>0.){
+   float combined=alpha+glow*(1.-alpha);
+   color=(color*alpha+emission)/max(combined,.0001);alpha=combined;
+  }
  }
  if(ringOn>.5){
   vec3 rayE=axisRight*ray.x+axisUp*ray.y+axisForward*ray.z;
@@ -125,7 +161,12 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  Vec c{delta.dot(r),delta.dot(u),delta.dot(f)};
  if(c.length()<=radius)return false;
  const auto air=atmosphere_?airProfiles[id]:OrbitalAir{};
- auto bounds=bodyBounds(c,radius*(id==6?2.42:1+air.thickness),w,h);if(!bounds)return false;
+ auto magnetic=planetMagnetosphere(id);
+ double distanceAu=position.length()*(world?pcAu:1.);
+ double wind=solarWindActivity(distanceAu,plasmaTime_,plasmaActivity_);
+ double auroraStrength=atmosphere_&&aurora_?magnetic.strength*wind:0.;
+ double auroraHeight=auroraStrength>0.?std::max(air.thickness,.025):0.;
+ auto bounds=bodyBounds(c,radius*(id==6?2.42:1+std::max(air.thickness,auroraHeight)),w,h);if(!bounds)return false;
  if(!attempted_[id]){
   attempted_[id]=true;
   auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/(std::string(names[id])+".jpg");
@@ -139,6 +180,8 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  vec(shader_,"center",c/radius);vec(shader_,"axisRight",axis(r));vec(shader_,"axisUp",axis(u));vec(shader_,"axisForward",axis(f));vec(shader_,"sun",axis(position*-1));
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};
  SetShaderValue(shader_,GetShaderLocation(shader_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
+ vec(shader_,"magneticAxis",magnetic.axis);scalar(shader_,"auroraStrength",auroraStrength);
+ scalar(shader_,"auroraOval",magnetic.oval);scalar(shader_,"auroraTime",plasmaTime_);scalar(shader_,"auroraHeight",auroraHeight);
  scalar(shader_,"airHeight",air.thickness);scalar(shader_,"airScale",air.scaleHeight);scalar(shader_,"airDensity",air.density);vec(shader_,"airTint",air.tint);
  static const std::vector<StellarEmitter> empty;
  auto lights=solarLighting(id,jd,reflected_,adapt_,emitters_?*emitters_:empty);

@@ -112,11 +112,45 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
   }
   bool detailed=traced;
   if(!traced&&b.i==0&&world&&sunCatalog_&&sunIndex_&&
-     (resolvedStellarVisible(cam,b.position,b.worldRadius,w,h)||(!solarContrastActive_&&b.actual>=2))){
+     ((spaceWeather_&&starHalos_&&(cam.position-b.position).length()<2.4*b.worldRadius)||resolvedStellarVisible(cam,b.position,b.worldRadius,w,h)||(!solarContrastActive_&&b.actual>=2))){
    localSun_.draw(*sunCatalog_,{*sunIndex_},cam,w,h,false,false,starHalos_,starExposure_+starAdaptation_);
    detailed=true;
   }
   if(!detailed&&b.actual>=2)detailed=globes_.draw(b.i,b.position,b.worldRadius,cam,w,h,jd,world);
+  // Selected magnetized planet: sparse, depth-clipped dipole field lines.
+  // Planetary weather remains illustrative and uses the existing corona toggle.
+  if(!traced&&spaceWeather_&&b.i==selected&&b.actual>=22&&b.actual<300){
+   auto magnetic=planetMagnetosphere(b.i);
+   if(magnetic.strength>0.&&plasmaActivity_>0.){
+    Vec observer=(cam.position-b.position)/b.worldRadius;
+    Vec sun=(b.position*-1).unit();
+    Vec axis=world?eclipticToWorld(magnetic.axis).unit():magnetic.axis;
+    double wind=solarWindActivity(b.position.length()*(world?pcAu:1.),plasmaTime_,plasmaActivity_);
+    double opacity=smoothUnit((b.actual-22.)/35.)*(1.-smoothUnit((b.actual-220.)/80.));
+    Color color{75,170,235,static_cast<unsigned char>(std::clamp(95.*opacity*wind,0.,150.))};
+    auto project=[&](Vec p)->std::optional<Vector2>{
+     if(!prominenceOffLimb(observer,p))return {};
+     auto q=cam.project(b.position+p*b.worldRadius,w,h);
+     if(!q||!onscreen(*q,w,h))return {};
+     return point(*q);
+    };
+    for(int k=0;k<6+3*plasmaQuality_;++k){
+     double longitude=2*pi*k/(6+3*plasmaQuality_),shell=2.2+double(k%3)*.65;
+     double start=std::asin(std::sqrt(1./shell));
+     std::optional<Vector2> prev;
+     for(int j=0;j<=48;++j){
+      double theta=std::lerp(start,pi-start,double(j)/48.);
+      auto p=magnetospherePoint(axis,sun,longitude,theta,shell,wind);
+      auto q=project(p);
+      if(q&&prev){
+       double mid=std::lerp(start,pi-start,(j-.5)/48.);
+       if(prominenceOffLimb(observer,magnetospherePoint(axis,sun,longitude,mid,shell,wind)))DrawLineEx(*prev,*q,1.0f,color);
+      }
+      prev=q;
+     }
+    }
+   }
+  }
   if(!b.projected)continue;
   if(!detailed&&onscreen(b.p,w,h)){
    float rr=float(std::min(b.radius,3000.));

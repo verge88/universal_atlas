@@ -23,6 +23,20 @@ int main(){try{
  check(stellarFocusDistance(0)==2.,"unknown radius focus");
  Camera view;view.lookAt({0,0,1});
  if(!resolvedStellarVisible(view,{0,0,4},1,720,480)||resolvedStellarVisible(view,{0,0,100},1,720,480)||resolvedStellarVisible(view,{100,0,4},1,720,480)||resolvedStellarVisible(view,{0,0,.5},1,720,480))throw std::runtime_error("stellar inspection visibility");
+ // A camera inside the corona can look toward or away from the photosphere.
+ auto inward=stellarPlasmaSegment({0,0,1.5},{0,0,-1},2.4);
+ auto outward=stellarPlasmaSegment({0,0,1.5},{0,0,1},2.4);
+ check(inward&&std::abs(inward->end-.5)<1e-12&&inward->start==0.,"inward ray clips opaque photosphere");
+ check(outward&&std::abs(outward->end-.9)<1e-12&&outward->start==0.,"outward ray exits wind shell");
+ check(!stellarPlasmaSegment({0,0,3},{0,0,1},2.4),"outside ray misses shell");
+ check(!stellarPlasmaSegment({0,0,.9},{0,0,1},2.4),"no interior photosphere rendering");
+ check(stellarPlasmaSamples(0)==4&&stellarPlasmaSamples(2)==12&&stellarPlasmaSamples(9)==12,"adaptive plasma budget");
+ auto earth=planetMagnetosphere(3);
+ check(earth.strength>0.&&planetMagnetosphere(4).strength==0.,"planetary dipole profiles");
+ Vec day=magnetospherePoint({0,1,0},{1,0,0},0.,pi/2,3.,1.);
+ Vec tail=magnetospherePoint({0,1,0},{1,0,0},pi,pi/2,3.,1.);
+ check(day.length()<3.&&tail.length()>3.,"dayside compression and tail extension");
+ check(solarWindActivity(1.,2.,0.)==0.&&solarWindActivity(1.,2.,1.)>solarWindActivity(10.,2.,1.),"solar wind attenuation");
  // Wind shell is bounded, continuous, outward-advected and display-only.
  check(stellarWindDensity(1.)==0.&&stellarWindDensity(windInnerRadius)==0.&&stellarWindDensity(windOuterRadius)==0.,"wind shell bounds");
  check(stellarWindDensity(1.6)>stellarWindDensity(2.2)&&stellarWindDensity(1.6)>0.,"wind radial attenuation");

@@ -39,13 +39,19 @@ out vec2 pixelOffset;
 flat out vec3 rgb,centerRadius;
 flat out vec4 optics;
 flat out vec3 profile;
-flat out float type,discRadius,surfaceBrightness,centerDepth,stellarSeed;
+flat out float type,discRadius,surfaceBrightness,centerDepth,stellarSeed,insidePlasma,physicalRadius;
 void main(){
  vec3 relative=(positionHigh-cameraHigh)+(positionLow-cameraLow);
  float z=dot(relative,forwardDir);centerDepth=z;stellarSeed=instanceSeed;profile=visualProfile;
  rgb=pointColor;type=properties.w;centerRadius=vec3(0.);discRadius=0.;surfaceBrightness=properties.z;
  optics=vec4(0.);pixelOffset=vec2(0.);
  float distance=length(relative);
+ physicalRadius=properties.y;insidePlasma=0.;
+ if(type<.5&&properties.y>0.&&distance>properties.y&&distance<2.4*properties.y&&renderPass==1&&haloOn>.5){
+  centerRadius=vec3(dot(relative,rightDir),dot(relative,upDir),z)/properties.y;
+  discRadius=focal/max(distance/properties.y,1.);
+  insidePlasma=1.;gl_Position=vec4(corner,0.,1.);return;
+ }
  if(z<=1e-12||distance<=properties.y){gl_Position=vec4(3.,3.,0.,1.);return;}
  vec3 cameraRelative=vec3(dot(relative,rightDir),dot(relative,upDir),z);
  vec2 center=cameraRelative.xy*focal/z;
@@ -94,9 +100,10 @@ in vec2 pixelOffset;
 flat in vec3 rgb,centerRadius;
 flat in vec4 optics;
 flat in vec3 profile;
-flat in float type,discRadius,surfaceBrightness,centerDepth,stellarSeed;
+flat in float type,discRadius,surfaceBrightness,centerDepth,stellarSeed,insidePlasma,physicalRadius;
 uniform vec3 forwardDir,rightDir,upDir;
 uniform vec4 surfaceOptions; // time, enhanced detail, corona, activity
+uniform int plasmaQuality;
 uniform vec2 viewport;
 uniform float focal,haloOn,linearOutput,exposure;
 uniform int renderPass;
@@ -164,20 +171,28 @@ float flareEnvelope(float phase){
 }
 // Integrate optically thin emission over the finite ray/shell intersection.
 // A fixed eight-sample budget keeps large stellar disks tractable on GL 3.3.
-float volumeCorona(vec3 ray,vec3 p,float b,float time){
+float volumeCorona(vec3 ray,vec3 p,float b,float time,float stopAt){
  float chord=sqrt(max(0.,1.65*1.65-dot(p,p)));
- float lo=max(-b,-chord),hi=chord;
+ float lo=max(-b,-chord),hi=min(chord,stopAt);
  if(hi<=lo)return 0.;
- float stepSize=(hi-lo)/8.,sum=0.;
- for(int i=0;i<8;i++){
+ int samples=4+4*plasmaQuality;
+ float stepSize=(hi-lo)/float(samples),sum=0.;
+ for(int i=0;i<12;i++){
+  if(i>=samples)break;
   vec3 v=p+ray*(lo+(float(i)+.5)*stepSize);
   float r=length(v),alt=r-1.;
+  if(r<1.||r>=1.65)continue;
   vec3 n=rotateStellar(stellarWorld(v/max(r,.001)),time);
   vec3 bend=vec3(n.z,-.2*n.x,-n.x)*alt*.32;
   float stream=pow(uaStellarValueNoise((n+bend)*4.+stellarSeed*.17),3.);
   float threads=pow(uaStellarValueNoise((n+bend)*15.+stellarSeed*.17),3.);
   float density=exp(-max(0.,alt)*8.)*(1.-smoothstep(.38,.65,alt));
-  sum+=density*(.018+.25*stream+.12*threads)*stepSize;
+  // Dipole field-line invariant L = r / sin^2(colatitude).
+  // Faint emissive bands trace the field without drawing through the star.
+  float fieldL=r/max(.12,1.-n.y*n.y);
+  float band=abs(fract(fieldL*3.)-.5);
+  float field=(1.-smoothstep(.015,.085,band))*smoothstep(.02,.12,alt)*(1.-smoothstep(.32,.65,alt));
+  sum+=density*(.018+.25*stream+.12*threads+.035*field*profile.z*min(surfaceOptions.w,2.))*stepSize;
  }
  return sum;
 }
@@ -190,13 +205,14 @@ float windDelay(float r){
  float x=max(0.,r-1.28);
  return x/.4+1.5*(1.-exp(-3.*x));
 }
-float volumeWind(vec3 ray,vec3 p,float b,float time){
+float volumeWind(vec3 ray,vec3 p,float b,float time,float stopAt){
  float chord=sqrt(max(0.,2.4*2.4-dot(p,p)));
- float lo=max(-b,-chord),hi=chord;
+ float lo=max(-b,-chord),hi=min(chord,stopAt);
  if(hi<=lo)return 0.;
- // Separate wind budget: six samples, only outside the photosphere.
- float ds=(hi-lo)/6.,sum=0.;
- for(int i=0;i<6;i++){
+ int samples=4+3*plasmaQuality;
+ float ds=(hi-lo)/float(samples),sum=0.;
+ for(int i=0;i<10;i++){
+  if(i>=samples)break;
   vec3 v=p+ray*(lo+(float(i)+.5)*ds);
   float r=length(v);
   if(r<=1.28||r>=2.4)continue;
@@ -215,7 +231,34 @@ float volumeWind(vec3 ray,vec3 p,float b,float time){
  }
  return sum;
 }
-// A few optically thin magnetic-loop illustrations in fixed star coordinates.
+// GPU-evaluated discrete particle kernels for transient CME packets.
+ // The seed and launch epoch determine every particle, so pause is deterministic.
+ float cmeParticles(vec3 ray,vec3 p,float b,float time,float stopAt){
+  float sum=0.;
+  int count=8+8*plasmaQuality;
+  for(int j=0;j<24;j++){
+   if(j>=count)break;
+   float id=float(j)+stellarSeed;
+   float eventId=floor(float(j)/8.)+stellarSeed;
+   float phase=fract(time*.055+hash(vec3(eventId,21,5))-.025*hash(vec3(id,3,7)));
+   if(phase<.04||phase>.38)continue;
+   float age=clamp((phase-.04)/.34,0.,1.);
+   float radius=1.12+1.24*age;
+   float lat=(hash(vec3(eventId,8,23))-.5)*1.5+(hash(vec3(id,11,7))-.5)*(.08+.45*age);
+   float lon=6.2831853*hash(vec3(eventId,12,4))+(time-age*.34/.055)*.035*profile.x+
+      stellarSeed*.013+(hash(vec3(id,17,2))-.5)*(.12+.55*age);
+   vec3 worldPos=radius*vec3(cos(lat)*cos(lon),sin(lat),cos(lat)*sin(lon));
+   vec3 pos=vec3(dot(worldPos,rightDir),dot(worldPos,upDir),dot(worldPos,forwardDir));
+   float along=dot(pos-p,ray);
+   if(along+b<=0.||along>stopAt)continue;
+   vec3 delta=p+ray*along-pos;
+   float sigma=.014+.030*age;
+   float envelope=smoothstep(.04,.09,phase)*(1.-smoothstep(.21,.38,phase));
+   sum+=exp(-dot(delta,delta)/(2.*sigma*sigma))*envelope*.045;
+  }
+  return sum*8./float(count);
+ }
+ // A few optically thin magnetic-loop illustrations in fixed star coordinates.
 // Evaluate the plane crossing of each arc; only off-limb emission is drawn.
 float prominence(vec3 ray,vec3 p,float b,float time){
  vec3 dir=stellarWorld(ray),closest=stellarWorld(p);
@@ -263,7 +306,21 @@ void main(){
   vec3 ray=normalize(vec3((gl_FragCoord.xy-.5*viewport)/focal,1.));
   float b=dot(ray,centerRadius);vec3 p=ray*b-centerRadius;
   float h=1.-dot(p,p);
-  if(h>=0.&&b>0.){
+  if(insidePlasma>.5){
+   if(renderPass!=1||surfaceOptions.z<.5)discard;
+   // From within the shell, integrate only the visible forward segment;
+   // rays pointing into the star stop at its near photosphere.
+   float stopAt=(h>=0.&&b>0.)?-sqrt(h):1e6;
+   float corona=volumeCorona(ray,p,b,surfaceOptions.x,stopAt);
+   float wind=volumeWind(ray,p,b,surfaceOptions.x,stopAt);
+   float particles=cmeParticles(ray,p,b,surfaceOptions.x,stopAt)*profile.z;
+   float amount=corona+(wind+particles)*min(surfaceOptions.w,2.);
+   // Smoothly hand off to the ordinary off-limb path at the shell boundary.
+   float transition=1.-smoothstep(2.28,2.4,length(centerRadius));
+   if(h>=0.&&b>0.)amount*=transition;
+   light=rgb*min(surfaceBrightness,1.4)*amount;
+   depth=max(1e-12,physicalRadius*.0005*ray.z);
+  }else if(h>=0.&&b>0.){
    if(renderPass!=0)discard;
    depth=centerDepth*(b-sqrt(h))*ray.z/centerRadius.z;
    vec3 n=normalize(p-ray*sqrt(h));
@@ -300,12 +357,12 @@ void main(){
     float loops=x<.65?prominence(ray,p,b,surfaceOptions.x)*.42*surfaceOptions.w*profile.z:0.;
     float volumeLOD=smoothstep(90.,220.,discRadius);
     float volume=0.;
-    if(volumeLOD>0.&&x<.65)volume=volumeCorona(ray,p,b,surfaceOptions.x);
+    if(volumeLOD>0.&&x<.65)volume=volumeCorona(ray,p,b,surfaceOptions.x,1e6);
     float corona=mix(streamer*.12+thread*.09,volume,volumeLOD)*(1.-smoothstep(.48,.65,x));
     float windLOD=smoothstep(75.,180.,discRadius);
     float wind=0.;
     if(windLOD>0.&&surfaceOptions.w>0.)
-     wind=volumeWind(ray,p,b,surfaceOptions.x)*windLOD*min(surfaceOptions.w,2.)*(.45+.55*profile.z);
+     wind=(volumeWind(ray,p,b,surfaceOptions.x,1e6)+cmeParticles(ray,p,b,surfaceOptions.x,1e6)*profile.z)*windLOD*min(surfaceOptions.w,2.)*(.45+.55*profile.z);
     light+=rgb*min(surfaceBrightness,1.4)*coronaLOD*(corona+chromosphere+loops+wind);
    }
   }
@@ -331,8 +388,8 @@ void StarGpu::init(){
  try{
  shader_=rlLoadShaderCode(vs,fs);
  if(!shader_||shader_==rlGetShaderIdDefault()){shader_=0;throw std::runtime_error("Native star GLSL compilation failed");}
- const char* names[]={"cameraHigh","cameraLow","forwardDir","rightDir","upDir","viewport","focal","haloOn","linearOutput","exposure","renderPass","surfaceOptions"};
- for(int i=0;i<12;++i){uniforms_[i]=rlGetLocationUniform(shader_,names[i]);if(uniforms_[i]<0)throw std::runtime_error("Missing native star shader uniform");}
+ const char* names[]={"cameraHigh","cameraLow","forwardDir","rightDir","upDir","viewport","focal","haloOn","linearOutput","exposure","renderPass","surfaceOptions","plasmaQuality"};
+ for(int i=0;i<13;++i){uniforms_[i]=rlGetLocationUniform(shader_,names[i]);if(uniforms_[i]<0)throw std::runtime_error("Missing native star shader uniform");}
  vao_=rlLoadVertexArray();if(!vao_||!rlEnableVertexArray(vao_))throw std::runtime_error("OpenGL vertex arrays unavailable");
  constexpr float corners[]={-1,-1,1,-1,1,1,-1,-1,1,1,-1,1};
  quad_=rlLoadVertexBuffer(corners,sizeof(corners),false);
@@ -406,6 +463,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
   float halo=halos?1.f:0.f,lin=linear?1.f:0.f,ev=float(exposure);
   rlSetUniform(uniforms_[7],&halo,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[8],&lin,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[9],&ev,RL_SHADER_UNIFORM_FLOAT,1);
   rlSetUniform(uniforms_[10],&mode,RL_SHADER_UNIFORM_INT,1);rlSetUniform(uniforms_[11],surface_.data(),RL_SHADER_UNIFORM_VEC4,1);
+  rlSetUniform(uniforms_[12],&plasmaQuality_,RL_SHADER_UNIFORM_INT,1);
   rlEnableVertexArray(vao_);rlDrawVertexArrayInstanced(0,6,int(ids.size()));rlDisableVertexArray();rlDisableShader();
  };
  if(hasDisc)pass(0);pass(1);
@@ -532,7 +590,7 @@ void StarGpu::drawFallbackCorona(const Object& star,const Camera& cam,int w,int 
  }
  // Sparse, low-cost tracers are an illustrative CPU alternative to ray integration.
  double windLOD=smoothUnit((pixels-75.)/105.);
- if(windLOD>0.)for(int i=0;i<48;++i){
+ if(windLOD>0.)for(int i=0;i<16+16*plasmaQuality_;++i){
   auto loop=stellarProminence(seed,i,0.);
   double latitude=std::asin(std::clamp(loop.radial.y,-1.,1.));
   double longitude=std::atan2(loop.radial.z,loop.radial.x);

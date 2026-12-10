@@ -59,6 +59,18 @@ inline Vec stellarWindPoint(double latitude,double longitude,double r,double rot
  double a=longitude-.42*rotation*(r-windInnerRadius);
  return Vec{std::cos(latitude)*std::cos(a),std::sin(latitude),std::cos(latitude)*std::sin(a)}*r;
 }
+// Forward ray segment through a finite spherical shell, clipped at the
+// photosphere. All inputs are in stellar radii; ray must have unit length.
+struct StellarRaySegment {double start,end;};
+inline std::optional<StellarRaySegment> stellarPlasmaSegment(Vec observer,Vec ray,double outer){
+ double b=-observer.dot(ray),p2=std::max(0.,observer.dot(observer)-b*b);
+ if(observer.length()<=1.||outer<=1.||p2>=outer*outer)return {};
+ double chord=std::sqrt(outer*outer-p2),lo=std::max(0.,b-chord),hi=b+chord;
+ if(p2<1.&&b>0.)hi=std::min(hi,b-std::sqrt(1.-p2));
+ if(hi<=lo)return {};
+ return StellarRaySegment{lo,hi};
+}
+inline int stellarPlasmaSamples(int quality){return 4+4*std::clamp(quality,0,2);}
 inline double stellarFlareEnvelope(double phase){
  phase-=std::floor(phase);
  return smoothUnit(phase/.045)*(1.-smoothUnit((phase-.045)/.22));
@@ -68,6 +80,37 @@ inline double stellarInspectionExposure(double radiusPixels,double viewportHeigh
  if(!(radiusPixels>0.&&viewportHeight>0.&&brightness>0.))return 0.;
  double coverage=radiusPixels/viewportHeight;
  return -std::clamp(std::log2(std::max(1.,brightness))*.55+.70,0.,1.5)*smoothUnit((coverage-.035)/.30);
+}
+// Visual solar-wind proxy at a planet; the animation clock is not physical time.
+inline double solarWindActivity(double distanceAu,double time,double activity){
+ double d=std::max(.1,distanceAu);
+ double pulse=stellarFlareEnvelope((time-d*.65)*.055);
+ return std::clamp(activity,0.,2.)*(.25+.75*pulse)/std::max(1.,std::sqrt(d));
+}
+struct MagnetosphereProfile {Vec axis;double strength,oval;};
+inline MagnetosphereProfile planetMagnetosphere(int id){
+ // Approximate illustrative dipole axes relative to the ecliptic, not IAU poles.
+ switch(id){
+ case 3:return {Vec{.19,.98,0.}.unit(),1.,.28};
+ case 5:return {Vec{.17,.98,.08}.unit(),1.4,.22};
+ case 6:return {Vec{.04,1.,0.}.unit(),1.1,.25};
+ case 7:return {Vec{.85,.51,.12}.unit(),.75,.34};
+ case 8:return {Vec{.67,.73,.11}.unit(),.7,.34};
+ default:return {{0,1,0},0.,.28};
+ }
+}
+inline Vec magnetospherePoint(Vec axis,Vec sun,double longitude,double theta,double shell,double wind){
+ axis=axis.unit();sun=sun.unit();
+ Vec right=axis.cross(Vec{0,0,1}).unit();
+ if(right.length()<.1)right=axis.cross(Vec{1,0,0}).unit();
+ Vec side=axis.cross(right).unit();
+ Vec dir=axis*std::cos(theta)+(right*std::cos(longitude)+side*std::sin(longitude))*std::sin(theta);
+ double r=shell*std::sin(theta)*std::sin(theta);
+ double day=dir.dot(sun),pressure=std::clamp(wind,0.,2.);
+ // Preserve the anchored near-surface field; compress the dayside and extend the tail.
+ double taper=smoothUnit((r-1.)/.8);
+ r*=1.+taper*(.42*std::max(0.,-day)-.22*std::max(0.,day))*(.5+.25*pressure);
+ return dir*r;
 }
 inline double surfaceNoise(Vec p,std::uint32_t seed){
  const int x=int(std::floor(p.x)),y=int(std::floor(p.y)),z=int(std::floor(p.z));
