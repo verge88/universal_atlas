@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import time
 import urllib.request
+import urllib.parse
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,9 +20,20 @@ def validated(data):
         im.load()
         return im.size
 
+def candidates(item):
+    filename = item["url"].rsplit("/", 1)[-1]
+    stem = Path(filename).stem
+    title = "Solarsystemscope_texture_" + stem + ".jpg"
+    digest = hashlib.md5(title.encode("utf-8")).hexdigest()
+    yield "https://upload.wikimedia.org/wikipedia/commons/" + digest[0] + "/" + digest[:2] + "/" + urllib.parse.quote(title)
+    yield item["url"]
+    yield item["url"].replace("www.solarsystemscope.com", "cloud.solarsystemscope.com")
+    if stem.startswith("2k_"):
+        yield "https://www.simplespacedata.org/texture/solarsystemscope/" + stem[3:] + "/latest/" + filename
+
 def fetch(item, dest):
     path = dest / item["file"]
-    for attempt in range(3):
+    for attempt, url in enumerate(candidates(item)):
         try:
             if path.exists():
                 try:
@@ -31,7 +43,7 @@ def fetch(item, dest):
                     return {**item, "size": size, "sha256": hashlib.sha256(data).hexdigest()}
                 except (OSError, ValueError):
                     path.unlink()
-            req = urllib.request.Request(item["url"], headers={"User-Agent": "UniversalAtlas/0.9.4 (CC BY 4.0 planet maps)"})
+            req = urllib.request.Request(url, headers={"User-Agent": "UniversalAtlas/0.9.4 (CC BY 4.0 planet maps)"})
             with urllib.request.urlopen(req, timeout=30) as response:
                 data = response.read(64 * 1024 * 1024 + 1)
             if len(data) > 64 * 1024 * 1024:
@@ -41,11 +53,10 @@ def fetch(item, dest):
             tmp = path.with_suffix(".tmp")
             tmp.write_bytes(data)
             tmp.replace(path)
-            return {**item, "size": size, "sha256": hashlib.sha256(data).hexdigest()}
+            return {**item, "resolved_url": url, "size": size, "sha256": hashlib.sha256(data).hexdigest()}
         except (OSError, ValueError) as exc:
             print(f"{item['file']}: attempt {attempt+1}: {exc}", flush=True)
-            if attempt < 2:
-                time.sleep(2**attempt)
+            time.sleep(.5)
     return {**item, "missing": True}
 
 def main():
@@ -57,7 +68,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if args.ultra:
-        manifest["maps"] = [{**item, "url": item["ultra_url"], "required_width": 8192}
+        manifest["maps"] = [{**item, "url": item["ultra_url"], "required_width": item.get("ultra_min_width",8192)}
                             for item in manifest["maps"] if "ultra_url" in item]
     with concurrent.futures.ThreadPoolExecutor(max_workers=2 if args.ultra else 4) as pool:
         results = list(pool.map(lambda item: fetch(item, args.out), manifest["maps"]))
