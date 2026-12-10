@@ -88,6 +88,15 @@ int main(){try{
  check(stellarDetailWeight(24.,1.,65.,180.)==0.&&stellarDetailWeight(180.,1.,65.,180.)==1.,"LOD endpoints");
  check(stellarDetailWeight(120.,.3,65.,180.)<stellarDetailWeight(120.,1.,65.,180.),"limb suppresses unresolved detail");
  check(stellarFaculaBoost(0.)>stellarFaculaBoost(1.),"limb facula contrast");
+ // Third-party isotropic noise and display radiance stay finite and deterministic.
+ check(stellarGranulationContrast(16000.)<stellarGranulationContrast(5772.),"hot star lower surface contrast");
+ check(stellarDisplayRadiance(16000.)>stellarDisplayRadiance(5772.),"hot star display radiance");
+ for(int i=0;i<64;++i){
+  Vec p{.31*i,.23*i,-.12*i};
+  double n=surfaceNoise(p,42u),edge=stellarCellEdge(p,42u);
+  check(n>=0.&&n<=1.&&std::isfinite(edge)&&edge>=0.,"third party noise bounds");
+  check(n==surfaceNoise(p,42u)&&edge==stellarCellEdge(p,42u),"third party noise deterministic");
+ }
  // CPU fallback math is tested even when a hosted Windows runner lacks GL.
  Object fixture;fixture.id="animation-test";auto seed=stellarSeed(fixture);
  std::size_t changed=0,distinct=0,active=0,microChanged=0;

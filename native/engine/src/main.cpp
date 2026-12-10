@@ -10,6 +10,7 @@
 #include "atlas/body_visual.hpp"
 #include "atlas/lighting.hpp"
 #include "atlas/stellar.hpp"
+#include "atlas/stellar_surface.hpp"
 #include "atlas/path_gpu.hpp"
 #include "atlas/minor.hpp"
 #include "atlas/additional_visual.hpp"

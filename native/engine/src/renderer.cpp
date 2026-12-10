@@ -47,7 +47,9 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  else starAdaptation_=0.;
  const double catalogExposure=starExposure_+starBackgroundBias_+(hideSun?0.:starAdaptation_);
  const bool catalogHalos=starHalos_&&!solarContrastActive_;
- const bool hdr=starHdr_&&stellarHdr_.begin(w,h);
+ // Forced compatibility uses an RGBA8 cached photosphere, so avoid a second
+ // tone map and loss of highlight range in that path.
+ const bool hdr=starHdr_&&!stars_.usingFallback()&&stellarHdr_.begin(w,h);
  if(archive&&archiveIds&&archivePage>=0&&(filter==0||filter==1)){
   if(archivePage_!=archivePage){archivePage_=archivePage;archiveStars_.invalidate();}
   // Bound GPU work by the chosen quality budget, while retaining the whole disk page.
@@ -55,7 +57,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   archiveStars_.draw(*archive,drawIds,cam,w,h,false,hdr,catalogHalos,catalogExposure);candidates_+=drawIds.size();
  }
  stars_.draw(objects,selection.indices,cam,w,h,false,hdr,catalogHalos,catalogExposure);
- if(hdr)stellarHdr_.end(catalogExposure,catalogHalos&&inspection&&!hideSun,.75);
+ if(hdr)stellarHdr_.end(catalogExposure,catalogHalos&&inspection&&!hideSun,.65);
  pickObjects_=&objects;pickIds_=std::move(selection.indices);pickCamera_=cam;pickWidth_=w;pickHeight_=h;
  if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)){
   const auto& o=objects[std::size_t(selected)];auto p=cam.project(o.position,w,h);

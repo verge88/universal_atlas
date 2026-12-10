@@ -1,6 +1,7 @@
 #pragma once
 #include "atlas/core.hpp"
 #include "atlas/stellar.hpp"
+#include "third_party/FastNoiseLite.h"
 #include <algorithm>
 #include <cstdint>
 namespace ua {
@@ -112,20 +113,31 @@ inline Vec magnetospherePoint(Vec axis,Vec sun,double longitude,double theta,dou
  r*=1.+taper*(.42*std::max(0.,-day)-.22*std::max(0.,day))*(.5+.25*pressure);
  return dir*r;
 }
+// FastNoiseLite v1.1.1 (MIT): isotropic OpenSimplex2S and cellular distance
+// for the compatibility renderer. Thread-local generators avoid allocation.
 inline double surfaceNoise(Vec p,std::uint32_t seed){
- const int x=int(std::floor(p.x)),y=int(std::floor(p.y)),z=int(std::floor(p.z));
- const double u=smoothUnit(p.x-x),v=smoothUnit(p.y-y),w=smoothUnit(p.z-z);
- auto sample=[&](int i,int j,int k){
-  std::uint32_t h=seed^(std::uint32_t(x+i)*73856093u)^(std::uint32_t(y+j)*19349663u)^(std::uint32_t(z+k)*83492791u);
-  h=(h^(h>>16))*0x7feb352du;
-  h=(h^(h>>15))*0x846ca68bu;
-  return double(h>>16)/65535.;
- };
- auto slice=[&](int k){
-  return std::lerp(std::lerp(sample(0,0,k),sample(1,0,k),u),
-                   std::lerp(sample(0,1,k),sample(1,1,k),u),v);
- };
- return std::lerp(slice(0),slice(1),w);
+ thread_local FastNoiseLite noise=[]{
+  FastNoiseLite n;n.SetNoiseType(FastNoiseLite::NoiseType_OpenSimplex2S);n.SetFrequency(1.f);return n;
+ }();
+ noise.SetSeed(int(seed&0x7fffffffu));
+ return std::clamp(.5+.5*double(noise.GetNoise(p.x,p.y,p.z)),0.,1.);
+}
+inline double stellarCellEdge(Vec p,std::uint32_t seed){
+ thread_local FastNoiseLite cells=[]{
+  FastNoiseLite n;n.SetNoiseType(FastNoiseLite::NoiseType_Cellular);n.SetFrequency(1.f);
+  n.SetCellularDistanceFunction(FastNoiseLite::CellularDistanceFunction_Euclidean);
+  n.SetCellularReturnType(FastNoiseLite::CellularReturnType_Distance2Sub);
+  n.SetCellularJitter(.85f);return n;
+ }();
+ cells.SetSeed(int(seed&0x7fffffffu));
+ return std::max(0.,1.+double(cells.GetNoise(p.x,p.y,p.z)));
+}
+// Modest display contrast; hot stars have less solar-style texture contrast.
+inline double stellarGranulationContrast(double temperature){
+ return std::lerp(.30,.13,smoothUnit((temperature-6500.)/11000.));
+}
+inline double stellarDisplayRadiance(double temperature){
+ return std::clamp(1.7*std::pow(std::max(2500.,temperature)/5772.,.32),1.25,2.7);
 }
 
 // Smooth, seeded magnetic-region geometry in stellar-radius units.
@@ -177,28 +189,21 @@ struct PhotosphereSample {double lane,heat,spots,faculae;};
 inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,double time,double fine,double activity,double mu=1.,double micro=0.,double cellScale=1.){
  double angle=.035*time*(1.-.24*normal.y*normal.y),c=std::cos(angle),ss=std::sin(angle);
  Vec q{c*normal.x+ss*normal.z,normal.y,-ss*normal.x+c*normal.z};
- double flow=surfaceNoise(q*6.+Vec{time*.24,0.,0.},seed)-.5;
- Vec warped=q+Vec{flow*.037,flow*-.025,flow*.018};
- double cell=surfaceNoise(warped*(14.*cellScale)+Vec{0.,time*.65,0.},seed);
- double fineCell=surfaceNoise(warped*(38.*cellScale)+Vec{0.,0.,time*.93},seed^0x2479u);
- double lane=std::lerp(smoothUnit(std::abs(cell-.5)*8.),smoothUnit(std::abs(fineCell-.5)*9.),std::clamp(fine,0.,1.)*.65);
- double region=surfaceNoise(q*5.+Vec{time*.026,0.,0.},seed^0x37a2u);
+ Vec drift{surfaceNoise(q*5.+Vec{time*.11,0.,0.},seed)-.5,
+  surfaceNoise(q*5.+Vec{0.,time*.09,0.},seed^0x9a51u)-.5,
+  surfaceNoise(q*5.+Vec{0.,0.,time*.13},seed^0xc721u)-.5};
+ Vec warped=q+drift*.045;
+ // Crossfade two smoothly evolving, spatially isotropic cellular layers.
+ Vec a=warped*(18.*cellScale)+Vec{time*.17,time*.08,0.};
+ Vec b=warped*(52.*cellScale)+Vec{0.,time*.15,time*.10};
+ double coarse=smoothUnit(stellarCellEdge(a,seed)/.20);
+ double small=fine>0.?smoothUnit(stellarCellEdge(b,seed^0x2479u)/.18):coarse;
+ double lane=std::lerp(coarse,small,std::clamp(fine,0.,1.)*.65);
+ double cell=surfaceNoise(warped*(21.*cellScale)+Vec{0.,time*.22,0.},seed);
+ double region=surfaceNoise(q*6.+Vec{time*.018,0.,0.},seed^0x37a2u);
  double spots=stellarSpotMask(region)*(.58+.42*surfaceNoise(q*23.,seed^0x5219u));
  double facula=smoothUnit((region-.56)*8.)*(1.-smoothUnit((region-.76)*9.));
- // A low-cost subgranular layer for large, genuinely resolved surfaces.
  double sub=0.;
- if(micro>0.)sub=(surfaceNoise(warped*(65.*cellScale)+Vec{time*.17,0.,time*.31},seed^0x913du)-.5)*.24*std::clamp(micro,0.,1.);
- double heat=std::clamp(.46+.68*lane+.22*cell-.36*spots*std::clamp(activity,0.,2.)+.12*facula*stellarFaculaBoost(mu)*std::clamp(activity,0.,2.)+sub,.17,1.55);
- return {lane,heat,spots,facula};
-}
-// Camera-space unit sphere. Only the antialiasing edge may be translucent.
-struct PhotosphereHit {Vec normal;double mu,coverage;};
-inline std::optional<PhotosphereHit> compatibilitySphereHit(Vec center,Vec ray,double footprint){
- double near=ray.dot(center);Vec p=ray*near-center;double impact=p.length();
- double width=std::max(1e-6,footprint);
- if(near<=0.||impact>=1.+width*.5)return {};
- double coverage=std::clamp((1.-impact)/width+.5,0.,1.);
- Vec n=(p-ray*std::sqrt(std::max(0.,1.-impact*impact))).unit();
- return PhotosphereHit{n,std::max(0.,-ray.dot(n)),coverage};
-}
-}
+ if(micro>0.)sub=(surfaceNoise(warped*(95.*cellScale)+Vec{time*.17,0.,time*.31},seed^0x913du)-.5)*.24*std::clamp(micro,0.,1.);
+ double act=std::clamp(activity,0.,2.);
+ double heat=std::clamp(.73+.34*lane+.18*cell-.36*spots*act+.12*facula*stellarFaculaBoost(mu)*act+sub,.17,1.55);

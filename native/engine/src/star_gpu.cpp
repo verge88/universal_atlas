@@ -110,11 +110,121 @@ uniform int renderPass;
 out vec4 outColor;
 const float PI=3.141592653589793;
 float gauss(float r2,float sigma){return exp(-.5*r2/(sigma*sigma))/(2.*PI*sigma*sigma);}
-float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
-float uaStellarValueNoise(vec3 p){
- vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
- return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
- mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
+// Integer hashing avoids sin(dot(...)) precision loss at large seeds.
+float hash(vec3 p){
+ uvec3 k=uvec3(ivec3(floor(p)));
+ uint h=k.x*73856093u ^ k.y*19349663u ^ k.z*83492791u;
+ h=(h^(h>>16u))*0x7feb352du;h=(h^(h>>15u))*0x846ca68bu;
+ return float(h^(h>>16u))*(1./4294967295.);
+}
+// Vendored WebGL Noise 3D simplex implementation (MIT). See licenses.
+//
+// Description : Array and textureless GLSL 2D/3D/4D simplex 
+//               noise functions.
+//      Author : Ian McEwan, Ashima Arts.
+//  Maintainer : stegu
+//     Lastmod : 20201014 (stegu)
+//     License : Copyright (C) 2011 Ashima Arts. All rights reserved.
+//               Distributed under the MIT License. See LICENSE file.
+//               https://github.com/ashima/webgl-noise
+//               https://github.com/stegu/webgl-noise
+// 
+
+vec3 mod289(vec3 x) {
+  return x - floor(x * (1.0 / 289.0)) * 289.0;
+}
+
+vec4 mod289(vec4 x) {
+  return x - floor(x * (1.0 / 289.0)) * 289.0;
+}
+
+vec4 permute(vec4 x) {
+     return mod289(((x*34.0)+10.0)*x);
+}
+
+vec4 taylorInvSqrt(vec4 r)
+{
+  return 1.79284291400159 - 0.85373472095314 * r;
+}
+
+float snoise(vec3 v)
+  { 
+  const vec2  C = vec2(1.0/6.0, 1.0/3.0) ;
+  const vec4  D = vec4(0.0, 0.5, 1.0, 2.0);
+
+// First corner
+  vec3 i  = floor(v + dot(v, C.yyy) );
+  vec3 x0 =   v - i + dot(i, C.xxx) ;
+
+// Other corners
+  vec3 g = step(x0.yzx, x0.xyz);
+  vec3 l = 1.0 - g;
+  vec3 i1 = min( g.xyz, l.zxy );
+  vec3 i2 = max( g.xyz, l.zxy );
+
+  //   x0 = x0 - 0.0 + 0.0 * C.xxx;
+  //   x1 = x0 - i1  + 1.0 * C.xxx;
+  //   x2 = x0 - i2  + 2.0 * C.xxx;
+  //   x3 = x0 - 1.0 + 3.0 * C.xxx;
+  vec3 x1 = x0 - i1 + C.xxx;
+  vec3 x2 = x0 - i2 + C.yyy; // 2.0*C.x = 1/3 = C.y
+  vec3 x3 = x0 - D.yyy;      // -1.0+3.0*C.x = -0.5 = -D.y
+
+// Permutations
+  i = mod289(i); 
+  vec4 p = permute( permute( permute( 
+             i.z + vec4(0.0, i1.z, i2.z, 1.0 ))
+           + i.y + vec4(0.0, i1.y, i2.y, 1.0 )) 
+           + i.x + vec4(0.0, i1.x, i2.x, 1.0 ));
+
+// Gradients: 7x7 points over a square, mapped onto an octahedron.
+// The ring size 17*17 = 289 is close to a multiple of 49 (49*6 = 294)
+  float n_ = 0.142857142857; // 1.0/7.0
+  vec3  ns = n_ * D.wyz - D.xzx;
+
+  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);  //  mod(p,7*7)
+
+  vec4 x_ = floor(j * ns.z);
+  vec4 y_ = floor(j - 7.0 * x_ );    // mod(j,N)
+
+  vec4 x = x_ *ns.x + ns.yyyy;
+  vec4 y = y_ *ns.x + ns.yyyy;
+  vec4 h = 1.0 - abs(x) - abs(y);
+
+  vec4 b0 = vec4( x.xy, y.xy );
+  vec4 b1 = vec4( x.zw, y.zw );
+
+  //vec4 s0 = vec4(lessThan(b0,0.0))*2.0 - 1.0;
+  //vec4 s1 = vec4(lessThan(b1,0.0))*2.0 - 1.0;
+  vec4 s0 = floor(b0)*2.0 + 1.0;
+  vec4 s1 = floor(b1)*2.0 + 1.0;
+  vec4 sh = -step(h, vec4(0.0));
+
+  vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy ;
+  vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww ;
+
+  vec3 p0 = vec3(a0.xy,h.x);
+  vec3 p1 = vec3(a0.zw,h.y);
+  vec3 p2 = vec3(a1.xy,h.z);
+  vec3 p3 = vec3(a1.zw,h.w);
+
+//Normalise gradients
+  vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2, p2), dot(p3,p3)));
+  p0 *= norm.x;
+  p1 *= norm.y;
+  p2 *= norm.z;
+  p3 *= norm.w;
+
+// Mix final noise value
+  vec4 m = max(0.5 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+  m = m * m;
+  return 105.0 * dot( m*m, vec4( dot(p0,x0), dot(p1,x1), 
+                                dot(p2,x2), dot(p3,x3) ) );
+  }
+
+float uaStellarValueNoise(vec3 p){return clamp(.5+.5*snoise(p),0.,1.);}
+vec3 stellarOffset(){
+ return vec3(hash(vec3(stellarSeed,3,7)),hash(vec3(stellarSeed,9,13)),hash(vec3(stellarSeed,17,5)))*12.;
 }
 vec3 stellarWorld(vec3 n){return rightDir*n.x+upDir*n.y+forwardDir*n.z;}
 vec3 rotateStellar(vec3 n,float t){
@@ -135,17 +245,17 @@ vec2 cellularGranules(vec3 p,float time){
 }
 float surfacePattern(vec3 n,float mu){
  float t=surfaceOptions.x;
- vec3 p=rotateStellar(n,t)+vec3(stellarSeed*.17);
+ vec3 p=rotateStellar(n,t)+stellarOffset();
  // Continuous LOD blend, not a rescaling of the same lattice as the camera moves.
  float resolvedPixels=discRadius*clamp(mu,.25,1.)/max(profile.y,.3);
  float blend=smoothstep(65.,180.,resolvedPixels);
  float micro=smoothstep(210.,520.,resolvedPixels);
  vec3 drift=vec3(uaStellarValueNoise(p*3.+t*.08),uaStellarValueNoise(p*3.+vec3(4,8,2)-t*.07),uaStellarValueNoise(p*3.+vec3(1,7,5)+t*.06))-.5;
  vec3 q=p+drift*.045;
- vec2 coarse=cellularGranules(q*(10.*profile.y),t*.65);
+ vec2 coarse=cellularGranules(q*(18.*profile.y),t*.40);
  vec2 fine=coarse;
- if(blend>0.)fine=cellularGranules(q*(38.*profile.y),t*1.1);
- float lane=mix(smoothstep(.02,.17,coarse.y),smoothstep(.025,.16,fine.y),blend);
+ if(blend>0.)fine=cellularGranules(q*(52.*profile.y),t*.58);
+ float lane=mix(smoothstep(.015,.22,coarse.y),smoothstep(.018,.19,fine.y),blend*.65);
  float core=mix(1.-smoothstep(.22,.80,coarse.x),1.-smoothstep(.18,.75,fine.x),blend);
  float activeRegion=uaStellarValueNoise(p*5.+vec3(t*.014,0,0));
  float penumbra=smoothstep(.69,.80,activeRegion);
@@ -161,7 +271,7 @@ float surfacePattern(vec3 n,float mu){
   sub=(.7*a+.3*b-.5)*.28*micro;
  }
  float facularLimb=.55+1.15*(1.-mu);
- float heat=clamp(.48+.62*lane+.22*core+(-.38*spots+.15*faculae*facularLimb)*surfaceOptions.w*profile.z+pulse+sub,.17,1.55);
+ float heat=clamp(.73+.34*lane+.18*core+(-.36*spots+.12*faculae*facularLimb)*surfaceOptions.w*profile.z+pulse+sub,.17,1.55);
  // A small disc should not sparkle with unresolved high-frequency granulation.
  return mix(.94,mix(.92+.08*lane,heat,surfaceOptions.y),smoothstep(24.,65.,resolvedPixels));
 }
@@ -281,9 +391,10 @@ float prominence(vec3 ray,vec3 p,float b,float time){
   if(abs(x)>span*1.65||y>1.65)continue;
   float foot=sqrt(max(0.,1.-x*x));if(y<foot)continue;
   float arc=length(vec2(x/span,(y-foot)/height));
-  float distanceToArc=(arc-1.)/.055;
-  float sheath=(arc-1.)/.16;
-  float tube=.82*exp(-distanceToArc*distanceToArc)+.18*exp(-sheath*sheath);
+  float distanceToArc=(arc-1.)/.095;
+  float sheath=(arc-1.)/.24;
+  float strand=uaStellarValueNoise(hit*32.+vec3(time*.21,id*.37,0.));
+  float tube=(.45*exp(-distanceToArc*distanceToArc)+.55*exp(-sheath*sheath))*(.45+.55*strand);
   // A transient brightening followed by an expanding, fading magnetic arc.
   float ejectPhase=smoothstep(.04,.31,phase);
   float ejectHeight=height+.36*ejectPhase;
@@ -328,12 +439,14 @@ void main(){
    float detail=surfacePattern(stellarWorld(n),mu);
    float warm=smoothstep(-.05,.27,rgb.r-rgb.b);
    float x=1.-mu;
-   float limb=1.-mix(.48,.62,warm)*x-mix(.12,.16,warm)*x*x;
+   float limb=1.-mix(.24,.48,warm)*x-mix(.08,.14,warm)*x*x;
+   // A hot photosphere is much smoother in visible light than a solar surface.
+   detail=mix(1.,detail,mix(.45,1.,warm));
    // Enhanced display mode reveals granules without changing incident irradiance.
-   float level=mix(surfaceBrightness*1.7,min(surfaceBrightness,.95),surfaceOptions.y);
+   float level=mix(surfaceBrightness*2.7,clamp(1.7*pow(surfaceBrightness,.278),1.25,2.7),surfaceOptions.y);
    // Cooler lanes are redder; avoid painting every photosphere saturated orange.
    // Preserve the catalog-derived temperature tint, including hot blue stars.
-   vec3 dye=mix(vec3(1.,.77,.57),vec3(1.,1.03,1.07),smoothstep(.55,1.30,detail));
+   vec3 dye=mix(vec3(1.,.88,.72),vec3(1.,1.025,1.05),smoothstep(.60,1.30,detail));
    vec3 tint=rgb*mix(vec3(1.),dye,surfaceOptions.y*warm);
    light=tint*level*detail*limb;
   }else{
@@ -341,7 +454,7 @@ void main(){
    float x=max(0.,length(p)-1.);
    if(x>=1.4)discard;
    // Smooth, faint coronal wings, not an opaque enlarged sphere.
-   float halo=(.045*exp(-x*16.)+.012*exp(-x*5.))*(1.-smoothstep(.35,.65,x));
+   float halo=(.115*exp(-x*20.)+.035*exp(-x*6.)+.012*exp(-x*2.8))*(1.-smoothstep(.75,1.4,x));
    light=rgb*surfaceBrightness*halo;
    if(surfaceOptions.z>.5&&discRadius>40.){
     float coronaLOD=smoothstep(40.,85.,discRadius);
@@ -363,7 +476,7 @@ void main(){
     float wind=0.;
     if(windLOD>0.&&surfaceOptions.w>0.)
      wind=(volumeWind(ray,p,b,surfaceOptions.x,1e6)+cmeParticles(ray,p,b,surfaceOptions.x,1e6)*profile.z)*windLOD*min(surfaceOptions.w,2.)*(.45+.55*profile.z);
-    light+=rgb*min(surfaceBrightness,1.4)*coronaLOD*(corona+chromosphere+loops+wind);
+    light+=rgb*min(surfaceBrightness,2.)*coronaLOD*(1.9*corona+1.5*chromosphere+loops+1.4*wind);
    }
   }
  }else if(type>.5&&type<2.5){
@@ -516,18 +629,24 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
   for(std::size_t i=0;i<count;++i){
    const auto& g=cache.geometry[i];if(g.coverage<=0)continue;
    Vec n{g.x,g.y,g.z};double alpha=g.coverage,mu=g.mu;
-   double limb=stellarLimbDarkening(mu,warm);
+   double limb=std::lerp(1.,stellarLimbDarkening(mu,warm),std::lerp(.57,.85,warm));
    double pixelRadius=std::min(disc,disc*size/std::max(width,height))/profile.cellScale;
    double localFine=stellarDetailWeight(pixelRadius,mu,65.,180.);
    double micro=stellarDetailWeight(pixelRadius,mu,85.,125.);
    auto sample=compatibilityPhotosphere(n,seed,time,localFine,surface_[3]*profile.magnetic,mu,micro,profile.cellScale);
    double lane=sample.lane,heat=sample.heat;
    double pattern=std::lerp(.94,detail?heat:.92+.08*lane,stellarDetailWeight(pixelRadius,mu,24.,65.));
-   double energy=limb*pattern*(detail?std::min(brightness,.95):brightness*1.7);
+   double temp=stellarTemperature(star);
+   double contrast=stellarGranulationContrast(temp)/.30;
+   pattern=std::lerp(1.,pattern,contrast);
+   // RGBA8 cache is bounded in HDR; direct compatibility output can retain a
+   // brighter photographic disk without clipping the cached linear channels.
+   double level=linear?(detail?.88:1.):(detail?stellarDisplayRadiance(temp):brightness*2.7);
+   double energy=limb*pattern*level;
    double hot=detail?warm*smoothUnit((pattern-.55)/.75):0.,dye=detail?warm:0.;
    cache.pixels[i]={displayByte(tint.x*energy,gain,linear),
-    displayByte(tint.y*energy*(1.-dye*.23+hot*.26),gain,linear),
-    displayByte(tint.z*energy*(1.-dye*.43+hot*.50),gain,linear),
+    displayByte(tint.y*energy*(1.-dye*.12+hot*.145),gain,linear),
+    displayByte(tint.z*energy*(1.-dye*.28+hot*.33),gain,linear),
     static_cast<unsigned char>(alpha*255.+.5)};
   }
   rlDrawRenderBatchActive();
@@ -572,8 +691,9 @@ void StarGpu::drawFallbackCorona(const Object& star,const Camera& cam,int w,int 
    for(int j=1;j<=48;++j){
     auto p=project(prominencePoint(shape,double(j)/48.));
     if(prev&&p&&prominenceOffLimb(observer,prominencePoint(shape,(j-.5)/48.))){
-     DrawLineEx(*prev,*p,float(3.2*scale),soft);
-     DrawLineEx(*prev,*p,float(std::max(1.,scale)),bright);
+     DrawLineEx(*prev,*p,float(5.5*scale),Color{soft.r,soft.g,soft.b,static_cast<unsigned char>(soft.a/2)});
+     DrawLineEx(*prev,*p,float(3.0*scale),soft);
+     DrawLineEx(*prev,*p,float(std::max(1.,1.4*scale)),bright);
     }
     prev=p;
    }
@@ -643,8 +763,9 @@ void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<
   if(halos&&opaque&&surface_[2]>.5f){
    const Color edge{0,0,0,0};
    double pulse=.88+.12*std::sin(double(surface_[0])*.65+double(stellarSeed(o)%17u));
-   DrawCircleGradient(int(p->x),int(p->y),radius*1.10f,color(tint,.20*pulse),edge);
-   DrawCircleGradient(int(p->x),int(p->y),radius*1.30f,color(tint,.085*pulse),edge);
+   DrawCircleGradient(int(p->x),int(p->y),radius*1.20f,color(tint,.55*pulse),edge);
+   DrawCircleGradient(int(p->x),int(p->y),radius*1.55f,color(tint,.25*pulse),edge);
+   DrawCircleGradient(int(p->x),int(p->y),radius*2.0f,color(tint,.085*pulse),edge);
   }
   if(halos&&flux>.5){Color edge=color(tint,0);edge.a=0;Color core=color(tint,std::min(.55,flux*.06));DrawCircleGradient(int(p->x),int(p->y),radius+halo,core,edge);}
   if(opaque){
