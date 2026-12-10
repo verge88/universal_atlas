@@ -1,5 +1,6 @@
 #include "atlas/renderer.hpp"
 #include "atlas/solar.hpp"
+#include "atlas/stellar.hpp"
 #include "atlas/minor.hpp"
 #include "atlas/additional_visual.hpp"
 #include "atlas/universe.hpp"

@@ -1,4 +1,5 @@
 #include "atlas/stellar.hpp"
+#include "atlas/stellar_surface.hpp"
 #include "atlas/lighting.hpp"
 #include <iostream>
 #include <stdexcept>
@@ -22,5 +23,28 @@ int main(){try{
  check(stellarFocusDistance(0)==2.,"unknown radius focus");
  Camera view;view.lookAt({0,0,1});
  if(!resolvedStellarVisible(view,{0,0,4},1,720,480)||resolvedStellarVisible(view,{0,0,100},1,720,480)||resolvedStellarVisible(view,{100,0,4},1,720,480)||resolvedStellarVisible(view,{0,0,.5},1,720,480))throw std::runtime_error("stellar inspection visibility");
+ // CPU fallback math is tested even when a hosted Windows runner lacks GL.
+ Object fixture;fixture.id="animation-test";auto seed=stellarSeed(fixture);
+ std::size_t changed=0,distinct=0,active=0;
+ for(int y=0;y<24;++y)for(int x=0;x<48;++x){
+  double latitude=pi*(double(y)/23.-.5),longitude=2*pi*x/48.;
+  Vec n{std::cos(latitude)*std::cos(longitude),std::sin(latitude),std::cos(latitude)*std::sin(longitude)};
+  auto a=compatibilityPhotosphere(n,seed,0.,1.,1.);
+  auto b=compatibilityPhotosphere(n,seed,0.,1.,1.);
+  auto c=compatibilityPhotosphere(n,seed,2.4,1.,1.);
+  auto d=compatibilityPhotosphere(n,seed+1,0.,1.,1.);
+  auto e=compatibilityPhotosphere(n,seed,0.,1.,0.);
+  check(a.heat==b.heat&&a.lane==b.lane,"frozen photosphere deterministic");
+  check(std::isfinite(a.heat)&&a.heat>=.17&&a.heat<=1.55&&a.lane>=0&&a.lane<=1,"visual surface range");
+  changed+=std::abs(a.heat-c.heat)>.025;distinct+=std::abs(a.heat-d.heat)>.025;active+=std::abs(a.heat-e.heat)>.005;
+ }
+ check(changed>200&&distinct>200&&active>30,"time, identity and activity affect surface");
+ auto face=compatibilitySphereHit({0,0,3},{0,0,1},.02);
+ check(face&&face->coverage==1&&face->mu==1&&face->normal.z==-1,"opaque center");
+ auto edge=compatibilitySphereHit({0,0,3},Vec{1./3.,0,std::sqrt(8./9.)},.02);
+ check(edge&&std::abs(edge->coverage-.5)<1e-8,"antialiased tangent");
+ check(!compatibilitySphereHit({0,0,3},{1,0,0},.02),"empty background");
+ auto inside=compatibilitySphereHit({0,0,3},Vec{.15,0,1}.unit(),.02);
+ check(inside&&inside->coverage==1&&inside->mu<1,"perspective limb");
  std::cout<<"Stellar photometry tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
