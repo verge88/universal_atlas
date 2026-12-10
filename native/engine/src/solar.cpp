@@ -39,14 +39,36 @@ Vec moonRelative(double jd){
  double u=x*std::cos(w)-y*std::sin(w),v=x*std::sin(w)+y*std::cos(w);
  return {u*std::cos(N)-v*std::cos(i)*std::sin(N),v*std::sin(i),-(u*std::sin(N)+v*std::cos(i)*std::cos(N))};
 }
+namespace {
+struct Satellite {const char* name;int parent;double radius,a,e,phase,period,tilt;};
+// JPL mean size and orbit parameters; fixed approximate orbital planes and phases,
+// not precision ephemerides. Saturn plane matches the ring renderer.
+constexpr Satellite satellites[]={
+ {"Io",5,1821.49,421800,.004,20.,1.769137,3.13},
+ {"Europa",5,1560.8,671100,.009,214.4,3.551181,3.13},
+ {"Ganymede",5,2631.2,1070400,.001,221.6,7.154553,3.13},
+ {"Callisto",5,2410.3,1882700,.007,80.3,16.689018,3.13},
+ {"Enceladus",6,252.1,238400,.005,176.5,1.370218,26.73}
+};
+const Satellite& satellite(int id){if(id<firstOuterMoon||id>lastSolarBody)throw std::range_error("Satellite ID");return satellites[id-firstOuterMoon];}
+}
+int satelliteParent(int id){return id==moonId?3:satellite(id).parent;}
+Vec satelliteRelative(int id,double jd){
+ if(id==moonId)return moonRelative(jd);
+ auto s=satellite(id);double a=s.a/auKm,rad=pi/180;
+ double E=kepler(std::remainder((jd-j2000)*2*pi/s.period+s.phase*rad,2*pi),s.e);
+ double x=a*(std::cos(E)-s.e),z=-a*std::sqrt(1-s.e*s.e)*std::sin(E);
+ return {x*std::cos(s.tilt*rad),-x*std::sin(s.tilt*rad),z};
+}
 Vec solarBodyPosition(int id,double jd){
  if(id==0)return {};
+ if(id>=firstOuterMoon)return solarBodyPosition(satelliteParent(id),jd)+satelliteRelative(id,jd);
  if(id==3||id==moonId){
   Vec bary=planetPosition(planets[2],jd),rel=moonRelative(jd);
   Vec earth=bary-rel/82.30056;return id==3?earth:earth+rel;
  }
  return planetPosition(planets.at(std::size_t(id-1)),jd);
 }
-double solarBodyRadius(int id){return id==0?695700:id==moonId?moonRadiusKm:planets.at(std::size_t(id-1)).radiusKm;}
-const char* solarBodyName(int id){return id==0?"Sun":id==moonId?"Moon":id==3?"Earth":planets.at(std::size_t(id-1)).name;}
+double solarBodyRadius(int id){return id==0?695700:id==moonId?moonRadiusKm:id>=firstOuterMoon?satellite(id).radius:planets.at(std::size_t(id-1)).radiusKm;}
+const char* solarBodyName(int id){return id==0?"Sun":id==moonId?"Moon":id==3?"Earth":id>=firstOuterMoon?satellite(id).name:planets.at(std::size_t(id-1)).name;}
 }

@@ -100,9 +100,9 @@ constexpr OrbitalAir airProfiles[]={
  {{.67,.73,.85},.00038,.008,1.3},
  {{.92,.76,.49},.00099,.012,1.8},
  {{.32,.82,.91},.00109,.014,1.4},
- {{.27,.52,1.},.00081,.012,1.6},{{},0,0,0}
+ {{.27,.52,1.},.00081,.012,1.6},{{},0,0,0},{{},0,0,0},{{},0,0,0},{{},0,0,0},{{},0,0,0},{{},0,0,0}
 };
-constexpr const char* names[]={"sun","mercury","venus_atmosphere","earth_daymap","mars","jupiter","saturn","uranus","neptune","moon"};
+constexpr const char* names[]={"sun","mercury","venus_atmosphere","earth_daymap","mars","jupiter","saturn","uranus","neptune","moon","io","europa","ganymede","callisto","enceladus"};
 
 void vec(Shader s,const char* name,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};SetShaderValue(s,GetShaderLocation(s,name),a,SHADER_UNIFORM_VEC3);}
 void scalar(Shader s,const char* name,double x){float v=float(x);SetShaderValue(s,GetShaderLocation(s,name),&v,SHADER_UNIFORM_FLOAT);}

@@ -5,6 +5,7 @@ namespace ua {
 Atmosphere atmospherePreset(int kind){
  switch(kind){
  case 0:return {{12,27,62},18,.004,.0015,.045,true,true};
+ case 10: case 11: case 12: case 13: case 14:
  case 9:
  case 1:return {{0,0,0},0,.004,.0015,.025,false,false}; // Mercury
  case 2:return {{34,22,10},55,.006,.003,.055,true,false}; // Venus, illustrative

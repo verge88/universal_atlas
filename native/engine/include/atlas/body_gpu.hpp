@@ -5,8 +5,8 @@
 namespace ua {
 class BodyGpu {
  Shader shader_{};
- std::array<Texture2D,10> maps_{};
- std::array<bool,10> attempted_{};
+ std::array<Texture2D,15> maps_{};
+ std::array<bool,15> attempted_{};
  bool shaderFailed_{};
  bool atmosphere_=true,clouds_=true,earthExtrasAttempted_=false;
  Texture2D night_{},cloudMap_{};
