@@ -1,0 +1,41 @@
+#include "atlas/height_tiles.hpp"
+#include <iostream>
+#include <set>
+#include <stdexcept>
+using namespace ua;
+static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
+int main(){try{
+ constexpr double radius=6371000.;
+ auto roots=terrainTiles({0,0,30},6);
+ auto grid=sharedTerrainGrid();
+ check(grid.vertices.size()==3*(33*33+128)&&grid.indices.size()==6*(32*32+128),"shared mesh topology");
+ for(auto i:grid.indices)check(i<grid.vertices.size()/3,"index range");
+ ElevationGrid dem(4,2,{100,200,-300,400,100,200,-300,400});
+ for(bool ocean:{false,true}){
+  Tile t=roots[0];for(int i=0;i<19;++i)t=tileChildren(t)[i%4];
+  for(auto tile:{roots[0],t}){
+   auto p=buildHeightTile(tile,radius,42,ocean,&dem);check(p.heights.size()==heightSide*heightSide,"height border");
+   auto ref=buildPatch(tile,radius,42,heightResolution,ocean,&dem);
+   for(int y:{0,16,32})for(int x:{0,16,32}){
+    auto d=cubeDirection(tile.face,tile.u+tile.size*x/32.,tile.v+tile.size*y/32.);double h=dem.sample(d);
+    Vec expected=d*(radius+(ocean?std::max(0.,h):h));
+    Vec actual=p.origin+heightTilePosition(p,x,y);
+    check((actual-expected).length()<.002,"stable reconstruction");
+    int i=(y*33+x)*3;
+    Vec mesh=ref.origin+Vec{ref.positions[i],ref.positions[i+1],ref.positions[i+2]};
+    check((actual-mesh).length()<1.,"CPU reference agreement");
+   }
+  }
+ }
+ auto desired=terrainTiles({0,0,1.00001},96);auto all=tileHierarchy(desired);
+ check(all.size()<=128&&all.size()>=desired.size(),"hierarchy size");
+ std::set<std::uint64_t> resident;for(auto t:roots)resident.insert(t.id);
+ auto frontier=[&]{return readyTerrainFrontier(desired,[&](auto id){return resident.contains(id);});};
+ check(frontier().size()==6,"parent coverage");
+ for(auto t:all){
+  resident.insert(t.id);auto visible=frontier();double area=0;for(auto v:visible)area+=v.size*v.size;
+  check(std::abs(area-24)<1e-10,"incremental complete coverage");
+ }
+ check(frontier().size()==desired.size(),"full refined frontier");
+ std::cout<<"Height tile tests passed\n";return 0;
+}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

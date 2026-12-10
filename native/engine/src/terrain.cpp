@@ -1,4 +1,6 @@
 #include "atlas/terrain.hpp"
+#include "atlas/height_tiles.hpp"
+#include <unordered_set>
 #include <algorithm>
 #include <array>
 #include <stdexcept>
@@ -58,6 +60,73 @@ SurfaceMesh buildPatch(const Tile& t,double radiusM,unsigned seed,int n,bool oce
  for(auto e:edge)add(e[0],e[1],std::max(.02,radiusM*t.size*.025));
  for(int i=0;i<int(edge.size());++i){int j=(i+1)%int(edge.size()),a=edge[i][1]*stride+edge[i][0],b=edge[j][1]*stride+edge[j][0];for(int k:{a,base+i,b,b,base+i,base+j})index(k);}
  return m;
+}
+HeightTile buildHeightTile(const Tile& t,double radius,unsigned seed,bool ocean,const ElevationGrid* dem){
+ if(t.face<0||t.face>5||!std::isfinite(radius)||radius<=0||!std::isfinite(t.size)||t.size<=0)throw std::range_error("Invalid height tile");
+ HeightTile h;h.tile=t;h.radius=radius;h.ocean=ocean;h.axisU=axesU[t.face];h.axisV=axesV[t.face];
+ h.cubeCenter=normals[t.face]+h.axisU*(t.u+t.size*.5)+h.axisV*(t.v+t.size*.5);
+ Vec d=h.cubeCenter.unit();
+ auto sample=[&](Vec p){return dem?dem->sample(p):terrainHeight(p,seed)*radius;};
+ h.centerHeight=sample(d);h.centerRadius=radius+(ocean?std::max(0.,h.centerHeight):h.centerHeight);h.origin=d*h.centerRadius;
+ // Border samples use the same cube face extension: continuous across seams.
+ h.heights.reserve(heightSide*heightSide);
+ for(int y=-1;y<=heightResolution+1;++y)for(int x=-1;x<=heightResolution+1;++x){
+  Vec p=cubeDirection(t.face,t.u+t.size*x/heightResolution,t.v+t.size*y/heightResolution);
+  h.heights.push_back(float(sample(p)-h.centerHeight));
+ }
+ return h;
+}
+Vec heightTilePosition(const HeightTile& t,int x,int y,bool skirt){
+ if(x<0||x>heightResolution||y<0||y>heightResolution)throw std::range_error("Height coordinate");
+ Vec delta=(t.axisU*(double(x)/heightResolution-.5)+t.axisV*(double(y)/heightResolution-.5))*t.tile.size;
+ double a=t.cubeCenter.length(),b=(t.cubeCenter+delta).length();
+ double difference=(2*t.cubeCenter.dot(delta)+delta.dot(delta))/(a+b);
+ Vec direction=t.cubeCenter/a;
+ Vec dd=delta/b-t.cubeCenter*(difference/(a*b));Vec n=direction+dd;
+ // Raw heights are retained for water classification; compare with center radius.
+ double raw=t.centerHeight+t.heights[std::size_t(y+1)*heightSide+x+1];
+ double localRadius=t.radius+(t.ocean?std::max(0.,raw):raw);
+ return dd*t.centerRadius+n*(localRadius-t.centerRadius-(skirt?std::max(.02,t.radius*t.tile.size*.025):0.));
+}
+TerrainGrid sharedTerrainGrid(){
+ TerrainGrid g;constexpr int n=heightResolution,stride=n+1;
+ auto add=[&](int x,int y,bool skirt){g.vertices.insert(g.vertices.end(),{float(x),float(y),skirt?1.f:0.f});};
+ auto index=[&](int i){g.indices.push_back(static_cast<unsigned short>(i));};
+ for(int y=0;y<=n;++y)for(int x=0;x<=n;++x)add(x,y,false);
+ for(int y=0;y<n;++y)for(int x=0;x<n;++x){int a=y*stride+x;for(int j:{a,a+1,a+stride,a+1,a+stride+1,a+stride})index(j);}
+ std::vector<std::array<int,2>> edge;
+ for(int x=0;x<n;++x)edge.push_back({x,0});
+ for(int y=0;y<n;++y)edge.push_back({n,y});
+ for(int x=n;x>0;--x)edge.push_back({x,n});
+ for(int y=n;y>0;--y)edge.push_back({0,y});
+ int base=stride*stride;for(auto e:edge)add(e[0],e[1],true);
+ for(int i=0;i<int(edge.size());++i){int j=(i+1)%int(edge.size()),a=edge[i][1]*stride+edge[i][0],b=edge[j][1]*stride+edge[j][0];for(int k:{a,base+i,b,b,base+i,base+j})index(k);}
+ return g;
+}
+std::array<Tile,4> tileChildren(const Tile& t){
+ std::array<Tile,4> a{};double half=t.size*.5;
+ for(int j=0;j<4;++j)a[j]={t.face,t.depth+1,t.u+(j&1)*half,t.v+(j>>1)*half,half,(t.id<<3)|std::uint64_t(j+1)};
+ return a;
+}
+std::vector<Tile> tileHierarchy(const std::vector<Tile>& leaves){
+ std::unordered_set<std::uint64_t> split;
+ for(auto t:leaves)for(int d=t.depth;d>0;--d){t.id>>=3;split.insert(t.id);}
+ std::vector<Tile> all;
+ for(int f=0;f<6;++f)all.push_back({f,0,-1,-1,2,std::uint64_t(f+1)});
+ for(std::size_t i=0;i<all.size();++i)if(split.contains(all[i].id)){auto a=tileChildren(all[i]);all.insert(all.end(),a.begin(),a.end());}
+ return all;
+}
+std::vector<Tile> readyTerrainFrontier(const std::vector<Tile>& wanted,const std::function<bool(std::uint64_t)>& ready){
+ std::unordered_set<std::uint64_t> split;
+ for(auto t:wanted)for(int d=t.depth;d>0;--d){t.id>>=3;split.insert(t.id);}
+ std::vector<Tile> result;
+ std::function<void(Tile)> visit=[&](Tile t){
+  if(split.contains(t.id)){auto children=tileChildren(t);
+   if(std::all_of(children.begin(),children.end(),[&](Tile c){return ready(c.id);})){for(auto c:children)visit(c);return;}
+  }if(ready(t.id))result.push_back(t);
+ };
+ for(int f=0;f<6;++f)visit({f,0,-1,-1,2,std::uint64_t(f+1)});
+ return result;
 }
 Vec SurfaceCamera::radial()const{return position.length()>0?position.unit():Vec{1,0,0};}
 Vec SurfaceCamera::north()const{Vec n=Vec{0,1,0}-radial()*radial().y;if(n.length()<1e-7)n=Vec{0,0,1}-radial()*radial().z;return n.unit();}
