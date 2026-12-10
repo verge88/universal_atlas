@@ -503,7 +503,7 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
   scalar(shader_,"orbitalBaseDepth",baseDepth);
  }
  integer("orbitalOn",table.id&&atlas.id?1:0);
- if(table.id){integer("orbitalDepth",orbitalColor_.depth());integer("orbitalColumns",orbitalColor_.columns());}
+ if(table.id&&atlas.id){integer("orbitalDepth",orbitalColor_.depth());integer("orbitalColumns",orbitalColor_.columns());activeOrbitalPages_=orbitalColor_.cached();}
  BeginShaderMode(shader_);
  if(table.id&&atlas.id){
   SetShaderValueTexture(shader_,GetShaderLocation(shader_,"orbitalAtlas"),atlas);

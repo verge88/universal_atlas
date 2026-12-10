@@ -45,3 +45,5 @@ python scripts/import_scientific_planet.py --body mars --download --out science-
 ```
 
 This still downloads the full original and processes global temporary mip rasters, but greatly reduces the number of exported high-resolution pages. Use a fresh output directory when changing region, to avoid retaining old pages. NASA/USGS product metadata must be checked before interpreting the image as albedo; no source is bundled. The runtime prefers optional high-resolution Earth night/cloud maps when installed. Tests cover cube mapping orientation, page-table bounds, orbital LOD selection and regional tile selection. Runtime screenshots and performance remain unverified.
+
+The solar-system HUD displays `Globes | VT N pages` for the currently selected streaming cache (resident pages, not necessarily all sampled by the screen). Zero indicates no active higher-resolution indirection table or that its first pages have not arrived. Disabling Virtual textures releases the orbital cache. The GPU page table is rebuilt only on residency changes.
