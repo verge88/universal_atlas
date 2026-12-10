@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as tmp:
     y,x=np.mgrid[:48,:64]
     fits.writeto(root/"fixture.fits",np.asarray(10+np.sin(x*.2)+np.cos(y*.3),dtype=np.float32))
     prepare.observation(SimpleNamespace(fits=root/"fixture.fits",hdu=0,crop=None,source="synthetic test",instrument="SDO/HMI",credit="test",out=root))
-    a=read(root/"photosphere.uaf")
+    a=read(root/"photosphere.uaf").copy()
     assert a.shape==(96,128,4) and np.isfinite(a).all()
     prepare.exr_import(SimpleNamespace(exr=root/"photosphere.exr",out=root/"roundtrip.uaf"))
     assert np.array_equal(a,read(root/"roundtrip.uaf"))
