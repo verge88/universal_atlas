@@ -1,5 +1,6 @@
 #include "atlas/path_gpu.hpp"
 #include "atlas/body_visual.hpp"
+#include "atlas/orbital_relief.hpp"
 #include "rlgl.h"
 #include <algorithm>
 #include <filesystem>
@@ -9,7 +10,9 @@ constexpr int N=lastSolarBody+1;
 static_assert(N==15);
 constexpr const char* maps[]={"sun","mercury","venus_atmosphere","earth_daymap","mars","jupiter","saturn","uranus","neptune","moon","io","europa","ganymede","callisto","enceladus"};
 constexpr const char* traceFS=R"GLSL(#version 330 core
-uniform sampler2D texture0,bodyAtlas,orbitalAtlas,orbitalTable;
+uniform sampler2D texture0,bodyAtlas,orbitalAtlas,orbitalTable,reliefMap;
+uniform int reliefBody;
+uniform float reliefMin,reliefMax;
 uniform int orbitalOn,orbitalDepth,orbitalColumns,orbitalBody;
 uniform float orbitalBaseDepth;
 uniform vec4 spheres[15];
@@ -27,21 +30,84 @@ float rnd(){state=state*747796405u+2891336453u;uint w=((state>>((state>>28u)+4u)
 vec3 relativeCenter(int id,int anchor,vec3 offset){
  return (anchor<0?spheres[id].xyz:spheres[id].xyz-spheres[anchor].xyz)-offset;
 }
-struct Hit{int id;float t;vec3 n;};
+float heightAt(vec3 p,float lod){
+ vec3 n=normalize(p);float a=spins[reliefBody]*2.*PI,c=cos(a),s=sin(a);
+ n=vec3(c*n.x+s*n.z,n.y,-s*n.x+c*n.z);
+ vec2 uv=vec2(atan(-n.z,n.x)/(2.*PI),.5-asin(clamp(n.y,-1.,1.))/PI);
+ float halfY=.5/float(textureSize(reliefMap,0).y);
+ uv.y=clamp(uv.y,halfY,1.-halfY);
+ return textureLod(reliefMap,uv,lod).r;
+}
+float reliefField(vec3 p){return length(p)-1.-heightAt(p,0.);}
+bool displacedHit(vec3 d,vec3 p,float b,out float t,out vec3 surface){
+ float impact2=dot(p,p),outer=1.+reliefMax,inner=1.+reliefMin;
+ float h=outer*outer-impact2;if(h<0.)return false;
+ float a=max(-b+1e-5,-sqrt(h)),z=sqrt(h);
+ float ih=inner*inner-impact2;
+ if(ih>=0.&&-sqrt(ih)>a)z=min(z,-sqrt(ih));
+ if(z<=a)return false;
+ float prev=a;
+ if(reliefField(d*a-p)<=0.){surface=d*a-p;t=b+a;return true;}
+ for(int i=1;i<=32;i++){
+  float next=mix(a,z,float(i)/32.);
+  if(reliefField(d*next-p)<=0.){
+   float lo=prev,hi=next;
+   for(int j=0;j<8;j++){float mid=.5*(lo+hi);if(reliefField(d*mid-p)>0.)lo=mid;else hi=mid;}
+   float m=.5*(lo+hi);surface=d*m-p;t=b+m;return t>1e-5;
+  }
+  prev=next;
+ }
+ return false;
+}
+vec3 displacedNormal(vec3 p,float resolution){
+ vec3 east=normalize(cross(abs(p.y)>.95?vec3(1,0,0):vec3(0,1,0),p)),north=cross(p,east);
+ float e=max(2.*PI/float(textureSize(reliefMap,0).x),1./max(1.,resolution));
+ float lod=max(0.,log2(e*float(textureSize(reliefMap,0).x)/(2.*PI)));
+ float gx=(heightAt(normalize(p+east*e),lod)-heightAt(normalize(p-east*e),lod))/(2.*e);
+ float gy=(heightAt(normalize(p+north*e),lod)-heightAt(normalize(p-north*e),lod))/(2.*e);
+ return normalize(p-east*gx-north*gy);
+}
+// Local self-occlusion must be explicit because intersectScene excludes
+// the anchor body. Trace the sampled solar direction, not a fixed shadow.
+bool terrainClear(int id,vec3 origin,vec3 direction){
+ if(id!=reliefBody)return dot(normalize(origin),direction)>=0.;
+ vec3 p=origin/spheres[id].w;
+ float b=dot(p,direction);
+ float h=b*b+(1.+reliefMax)*(1.+reliefMax)-dot(p,p);
+ if(h<=0.)return true;
+ float end=-b+sqrt(h);
+ float stepSize=2.*PI/float(textureSize(reliefMap,0).x)*.35;
+ float t=stepSize;
+ for(int k=0;k<32;k++){
+  if(t>=end)break;
+  if(reliefField(p+direction*t)<0.)return false;
+  t+=max(stepSize,t*.22);
+ }
+ // A ray directed into the guaranteed solid interior cannot escape.
+ float inner=1.+reliefMin;
+ return b>=0.||dot(p,p)-b*b>=inner*inner;
+}
+struct Hit{int id;float t;vec3 n;float radial;};
 Hit intersectScene(int anchor,vec3 offset,vec3 d){
- Hit hit=Hit(-1,1e30,vec3(0.));
+ Hit hit=Hit(-1,1e30,vec3(0.),1.);
  for(int i=0;i<15;i++){
   if(i==anchor)continue;
   float r=spheres[i].w;
   vec3 q=relativeCenter(i,anchor,offset)/r;
   float b=dot(q,d);
   if(b<0.)continue;
-  vec3 p=q-b*d;float h=1.-dot(p,p);
+  vec3 p=q-b*d;
+  if(i==reliefBody){
+   float t;vec3 surface;
+   if(displacedHit(d,p,b,t,surface)&&t*r<hit.t)hit=Hit(i,t*r,normalize(surface),length(surface));
+   continue;
+  }
+  float h=1.-dot(p,p);
   if(h<0.)continue;
   float root=sqrt(h),signRoot=-root,t=b-root;
   if(t<=1e-5){signRoot=root;t=b+root;}
   if(t<=1e-5||t*r>=hit.t)continue;
-  hit=Hit(i,t*r,normalize(d*signRoot-p));
+  hit=Hit(i,t*r,normalize(d*signRoot-p),1.);
  }
  return hit;
 }
@@ -109,21 +175,23 @@ vec3 transport(vec3 ray,out float coverage){
   int id=h.id;vec3 n=h.n;
   float footprint=bounce==0?viewport.y/1.1547005*spheres[id].w/max(h.t,1e-12)*max(0.,dot(n,-ray)):0.;
   vec3 base=bodyColor(id,n,footprint);
+  vec3 radial=n;
+  if(id==reliefBody)n=displacedNormal(radial,bounce==0?footprint:float(textureSize(reliefMap,0).x)/(2.*PI));
   float F=f0(id,base);F+= (1.-F)*pow(1.-max(0.,dot(n,-ray)),5.);
-  anchor=id;offset=n*spheres[id].w*1.00002;
+  anchor=id;offset=(radial*h.radial+n*.00002)*spheres[id].w;
   // Next-event estimation: uniformly sample the visible solid angle of the Sun.
   vec3 toSun=relativeCenter(0,anchor,offset);
   float omega=solidAngle(spheres[0].w,toSun);
   if(omega>0.){
    vec3 light=coneSample(toSun,omega);float nl=max(0.,dot(n,light));
-   if(nl>0.&&intersectScene(anchor,offset,light).id==0)
+   if(nl>0.&&terrainClear(id,offset,light)&&intersectScene(anchor,offset,light).id==0)
     radiance+=throughput*base*(1.-F)*(nl*omega/PI)*SUN;
   }
   // Other catalogued stars are directional, irradiance weighted by known luminosity.
   for(int j=0;j<8;j++){
    if(starDirections[j].w<.5)continue;
    vec3 l=starDirections[j].xyz;float nl=max(0.,dot(n,l));
-   if(nl>0.&&intersectScene(anchor,offset,l).id<0)
+   if(nl>0.&&terrainClear(id,offset,l)&&intersectScene(anchor,offset,l).id<0)
     radiance+=throughput*base*(1.-F)*(nl/PI)*starFlux[j];
   }
   if(reflectedOn==0||bounce+1>=maxBounces)break;
@@ -156,7 +224,7 @@ vec3 transport(vec3 ray,out float coverage){
    throughput*=base*(cosine/(PI*max(pdf,1e-20)));
    previousDiffuse=true;
   }
-  if(dot(ray,n)<=0.)break;
+  if(dot(ray,n)<=0.||!terrainClear(id,offset,ray))break;
   // Russian roulette after two secondary vertices.
   if(bounce>=2){float survive=clamp(max(throughput.r,max(throughput.g,throughput.b)),.05,.95);
    if(rnd()>survive)break;throughput/=survive;}
@@ -191,7 +259,12 @@ void uniform(Shader s,const char* name,const void* p,int type,int count=1){int l
 void vec(Shader s,const char* name,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};uniform(s,name,a,SHADER_UNIFORM_VEC3);}
 bool sameCamera(const Camera& a,const Camera& b){return a.position.x==b.position.x&&a.position.y==b.position.y&&a.position.z==b.position.z&&a.yaw==b.yaw&&a.pitch==b.pitch;}
 }
-PathGpu::~PathGpu(){releaseTargets();if(atlas_.id)UnloadTexture(atlas_);if(trace_.id)UnloadShader(trace_);if(display_.id)UnloadShader(display_);}
+void PathGpu::prepareRelief(int id){
+ if(reliefBody_==id)return;
+ if(relief_.id)UnloadTexture(relief_);relief_={};reliefBody_=id;
+ relief_=loadOrbitalRelief(id,solarBodyRadius(id)*1000.,reliefMin_,reliefMax_);
+}
+PathGpu::~PathGpu(){releaseTargets();if(relief_.id)UnloadTexture(relief_);if(atlas_.id)UnloadTexture(atlas_);if(trace_.id)UnloadShader(trace_);if(display_.id)UnloadShader(display_);}
 void PathGpu::releaseTargets(){for(auto& t:targets_){if(t.texture.id)rlUnloadTexture(t.texture.id);if(t.id)rlUnloadFramebuffer(t.id);t={};}width_=height_=0;invalidate();}
 bool PathGpu::init(){
  if(failed_)return false;if(trace_.id&&display_.id&&atlas_.id)return true;
@@ -259,6 +332,19 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   }
  }
  if(!virtualTextures&&virtualColor_.texture().id)virtualColor_.reset();
+ // A single visible nearby DEM; don't trace the entire solar system's
+ // topography on every secondary ray. Geometry is independent of color VT.
+ int activeRelief=-1;
+ if(candidate==4||candidate==moonId){
+  Vec delta=solarBodyPosition(candidate,jd)-observer;
+  double r=solarBodyRadius(candidate)/auKm;
+  auto forward=worldToEcliptic(cam.forward()).unit(),right=worldToEcliptic(cam.right()).unit(),up=worldToEcliptic(cam.up()).unit();
+  if(delta.length()>r&&h/1.154700538*r/(delta.length()-r)>60.&&bodyBounds({delta.dot(right),delta.dot(up),delta.dot(forward)},r*1.02,w,h)){
+   prepareRelief(candidate);if(relief_.id)activeRelief=candidate;
+  }
+ }
+ if(activeRelief!=activeRelief_)samples_=0;
+ activeRelief_=activeRelief;
  // Do not average samples made with different albedo residency.
  if(activeBody!=colorBody_||(activeBody>=0&&colorRevision_!=virtualColor_.revision()))samples_=0;
  colorBody_=activeBody;colorRevision_=virtualColor_.revision();
@@ -275,10 +361,13 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   uniform(trace_,"orbitalOn",&orbitalOn,SHADER_UNIFORM_INT);uniform(trace_,"orbitalBody",&activeBody,SHADER_UNIFORM_INT);
   uniform(trace_,"orbitalDepth",&depth,SHADER_UNIFORM_INT);uniform(trace_,"orbitalColumns",&columns,SHADER_UNIFORM_INT);
   uniform(trace_,"orbitalBaseDepth",&baseDepth,SHADER_UNIFORM_FLOAT);
+  float low=float(reliefMin_),high=float(reliefMax_);
+  uniform(trace_,"reliefBody",&activeRelief_,SHADER_UNIFORM_INT);uniform(trace_,"reliefMin",&low,SHADER_UNIFORM_FLOAT);uniform(trace_,"reliefMax",&high,SHADER_UNIFORM_FLOAT);
   vec(trace_,"forwardDir",worldToEcliptic(cam.forward()).unit());vec(trace_,"rightDir",worldToEcliptic(cam.right()).unit());vec(trace_,"upDir",worldToEcliptic(cam.up()).unit());
   int next=1-front_;BeginTextureMode(targets_[next]);BeginShaderMode(trace_);
   rlDrawRenderBatchActive();rlDisableColorBlend();
   SetShaderValueTexture(trace_,GetShaderLocation(trace_,"bodyAtlas"),atlas_);
+  if(activeRelief_>=0)SetShaderValueTexture(trace_,GetShaderLocation(trace_,"reliefMap"),relief_);
   if(activeBody>=0){
    SetShaderValueTexture(trace_,GetShaderLocation(trace_,"orbitalAtlas"),pages);
    SetShaderValueTexture(trace_,GetShaderLocation(trace_,"orbitalTable"),table);

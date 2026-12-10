@@ -2,7 +2,7 @@
 #include "atlas/universe.hpp"
 #include "atlas/light_uniforms.hpp"
 #include "atlas/stellar_surface.hpp"
-#include "atlas/elevation.hpp"
+#include "atlas/orbital_relief.hpp"
 #include <limits>
 #include "rlgl.h"
 #include <algorithm>
@@ -533,26 +533,7 @@ void scalar(Shader s,const char* name,double x){float v=float(x);SetShaderValue(
 void BodyGpu::prepareRelief(int id,double radiusM){
  if(reliefBody_==id)return;
  if(relief_.id)UnloadTexture(relief_);relief_={};reliefBody_=id;reliefMin_=reliefMax_=0.;
- if(id!=4&&id!=moonId)return;
- auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"elevation";
- auto dem=id==4?ElevationGrid::loadMola(path/"mars-mola.img"):ElevationGrid::loadLola(path/"moon-lola.img");
- if(!dem)return;
- // One resident DEM, same datum/longitude as the terrain renderer.
- // Float samples are normalized by the real radius; no vertical exaggeration.
- std::vector<float> data(dem->width()*dem->height());
- double lo=0.,hi=0.;
- for(std::size_t y=0;y<dem->height();++y)for(std::size_t x=0;x<dem->width();++x){
-  double value=dem->metres(x,y)/radiusM;lo=std::min(lo,value);hi=std::max(hi,value);
-  data[y*dem->width()+x]=float(value);
- }
- Image image{data.data(),int(dem->width()),int(dem->height()),1,PIXELFORMAT_UNCOMPRESSED_R32};
- relief_=LoadTextureFromImage(image);
- if(relief_.id){
-  SetTextureWrap(relief_,TEXTURE_WRAP_REPEAT);GenTextureMipmaps(&relief_);
-  SetTextureFilter(relief_,relief_.mipmaps>1?TEXTURE_FILTER_TRILINEAR:TEXTURE_FILTER_BILINEAR);
-  reliefMin_=lo-1e-6;reliefMax_=hi+1e-6;
-  TraceLog(LOG_INFO,"Orbital DEM %s: %dx%d, %.0f to %.0f m",names[id],relief_.width,relief_.height,lo*radiusM,hi*radiusM);
- }
+ relief_=loadOrbitalRelief(id,radiusM,reliefMin_,reliefMax_);
 }
 BodyGpu::~BodyGpu(){if(relief_.id)UnloadTexture(relief_);if(night_.id)UnloadTexture(night_);if(cloudMap_.id)UnloadTexture(cloudMap_);for(auto t:maps_)if(t.id)UnloadTexture(t);for(auto t:ultra_)if(t.id)UnloadTexture(t);if(shader_.id)UnloadShader(shader_);}
 bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int h,double jd,bool world){

@@ -6,7 +6,10 @@
 namespace ua {
 class PathGpu {
  Shader trace_{},display_{};
- Texture2D atlas_{};
+ Texture2D atlas_{},relief_{};
+ int reliefBody_=-1,activeRelief_=-1;
+ double reliefMin_=0.,reliefMax_=0.;
+ void prepareRelief(int id);
  ColorGpu virtualColor_;
  std::uint64_t colorRevision_=0;
  int colorBody_=-1;
