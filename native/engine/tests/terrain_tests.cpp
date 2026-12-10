@@ -33,5 +33,7 @@ int main(){try{
  check(std::abs(mapped.altitude()-2)<1e-8&&std::abs(mapped.groundRadius()-100100)<1e-8,"DEM collision");
  auto mappedMesh=buildPatch(terrainTiles({0,0,30},6)[0],100000,42,12,false,dem.get());
  check(!mappedMesh.positions.empty(),"DEM mesh");
+ ElevationGrid half(4,2,{100,200,300,400,100,200,300,400},.5);
+ check(std::abs(half.sample({1,0,0})-125)<1e-9,"LOLA half-metre scale");
  std::cout<<"Terrain tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

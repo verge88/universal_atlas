@@ -11,25 +11,28 @@ namespace ua {
 class ElevationGrid {
  std::size_t w_,h_;
  std::vector<std::int16_t> values_;
+ double scale_;
  public:
- ElevationGrid(std::size_t w,std::size_t h,std::vector<std::int16_t> v):w_(w),h_(h),values_(std::move(v)){
-  if(w<2||h<2||w>11520||w!=2*h||values_.size()!=w*h)throw std::runtime_error("Invalid DEM grid");
+ ElevationGrid(std::size_t w,std::size_t h,std::vector<std::int16_t> v,double scale=1):w_(w),h_(h),values_(std::move(v)),scale_(scale){
+  if(!std::isfinite(scale)||scale<=0||w<2||h<2||w>11520||w!=2*h||values_.size()!=w*h)throw std::runtime_error("Invalid DEM grid");
  }
- static std::shared_ptr<const ElevationGrid> loadMola(const std::filesystem::path& path){
+ static std::shared_ptr<const ElevationGrid> loadMola(const std::filesystem::path& path){return load16(path,false,1.,-12000,25000,10000);}
+ static std::shared_ptr<const ElevationGrid> loadLola(const std::filesystem::path& path){return load16(path,true,.5,-20000,24000,18000);}
+ static std::shared_ptr<const ElevationGrid> load16(const std::filesystem::path& path,bool little,double scale,int minRaw,int maxRaw,int requiredHigh){
   constexpr std::size_t w=5760,h=2880;
   std::ifstream f(path,std::ios::binary|std::ios::ate);if(!f||f.tellg()!=std::streamoff(w*h*2))return {};
   f.seekg(0);std::vector<std::int16_t> v(w*h);std::vector<unsigned char> row(w*2);
   int low=32767,high=-32768;
-  for(std::size_t y=0;y<h;++y){if(!f.read(reinterpret_cast<char*>(row.data()),std::streamsize(row.size())))return {};for(std::size_t x=0;x<w;++x){int n=int(row[2*x])*256+row[2*x+1];if(n>=32768)n-=65536;if(n< -12000||n>25000)return {};low=std::min(low,n);high=std::max(high,n);v[y*w+x]=std::int16_t(n);}}
-  if(low>=-1000||high<=10000)return {};
-  return std::make_shared<const ElevationGrid>(w,h,std::move(v));
+  for(std::size_t y=0;y<h;++y){if(!f.read(reinterpret_cast<char*>(row.data()),std::streamsize(row.size())))return {};for(std::size_t x=0;x<w;++x){int n=little?int(row[2*x+1])*256+row[2*x]:int(row[2*x])*256+row[2*x+1];if(n>=32768)n-=65536;if(n<minRaw||n>maxRaw)return {};low=std::min(low,n);high=std::max(high,n);v[y*w+x]=std::int16_t(n);}}
+  if(low>=-1000||high<=requiredHigh)return {};
+  return std::make_shared<const ElevationGrid>(w,h,std::move(v),scale);
  }
  double sample(Vec d)const{
   d=d.unit();double lon=std::atan2(-d.z,d.x)/(2*pi);
   double x=(lon-std::floor(lon))*w_-.5,y=std::clamp((.5-std::asin(std::clamp(d.y,-1.,1.))/pi)*h_-.5,0.,double(h_-1));
   int ix=int(std::floor(x)),iy=int(std::floor(y));double fx=x-ix,fy=y-iy;
   auto get=[&](int a,int b){int w=int(w_);return double(values_[std::size_t(std::clamp(b,0,int(h_-1)))*w_+std::size_t((a%w+w)%w)]);};
-  return (get(ix,iy)*(1-fx)+get(ix+1,iy)*fx)*(1-fy)+(get(ix,iy+1)*(1-fx)+get(ix+1,iy+1)*fx)*fy;
+  return scale_*((get(ix,iy)*(1-fx)+get(ix+1,iy)*fx)*(1-fy)+(get(ix,iy+1)*(1-fx)+get(ix+1,iy+1)*fx)*fy);
  }
 };
 }

@@ -7,6 +7,7 @@ on:
       - 'scripts/export_native.py'
       - 'scripts/fetch_planet_textures.py'
       - 'scripts/fetch_mola.py'
+      - 'scripts/fetch_lola.py'
       - 'scripts/catalog.py'
       - 'scripts/galaxies.py'
       - 'scripts/gaia.py'
@@ -17,6 +18,7 @@ on:
       - 'scripts/export_native.py'
       - 'scripts/fetch_planet_textures.py'
       - 'scripts/fetch_mola.py'
+      - 'scripts/fetch_lola.py'
       - '.github/workflows/native.yml'
   workflow_dispatch:
 permissions:
@@ -98,11 +100,16 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: build/native-data/elevation
-          key: native-mola-meg016-v1
+          key: native-mola-lola-meg016-v2
+          restore-keys: native-mola-meg016-v1
       - name: Fetch Mars MOLA elevation
         timeout-minutes: 5
         continue-on-error: true
         run: python scripts/fetch_mola.py
+      - name: Fetch lunar LOLA elevation
+        timeout-minutes: 5
+        continue-on-error: true
+        run: python scripts/fetch_lola.py
       - uses: actions/upload-artifact@v4
         with:
           name: native-catalog-${{ github.run_id }}
@@ -149,6 +156,8 @@ jobs:
           grep -q 'Earth layer loaded: earth_clouds.jpg' native-smoke.log
           grep -q 'Planet map loaded: mars' native-smoke.log
           grep -q 'Terrain map loaded: mars' native-smoke.log
+          grep -q 'Terrain map loaded: moon' native-smoke.log
+          if [ -f data/elevation/moon-lola.img ]; then grep -q 'LOLA lunar elevation loaded' native-smoke.log; fi
           if [ -f data/elevation/mars-mola.img ]; then grep -q 'MOLA Mars elevation loaded' native-smoke.log; fi
           for body in venus_atmosphere jupiter neptune moon saturn; do grep -q "Planet map loaded: $body" native-smoke.log; done
           test -f native-smoke-0.png
@@ -157,7 +166,7 @@ jobs:
           test -f native-smoke-3.png
           test -f native-smoke-4.png
           test -f native-smoke-5.png
-          for i in 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26; do test -f native-smoke-$i.png; done
+          for i in 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28; do test -f native-smoke-$i.png; done
       - name: Real keyboard regression test
         if: runner.os == 'Linux'
         working-directory: dist
