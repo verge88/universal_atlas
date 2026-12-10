@@ -18,7 +18,7 @@ void ColorGpu::prepare(const std::filesystem::path& source,int mib,const Surface
  if(source!=source_||mib!=budget_){
   reset();source_=source;budget_=mib;if(source.empty())return;
   std::ifstream index(source/"index.txt");std::string magic;int width=0,height=0;
-  if(!(index>>magic>>depth_>>width>>height)||magic!="UA-COLOR-1"||depth_<0||depth_>6||width<256||height<128){depth_=-1;return;}
+  if(!(index>>magic>>depth_>>width>>height)||magic!="UA-COLOR-1"||depth_<0||depth_>7||width<256||height<128){depth_=-1;return;}
   columns_=colorAtlasColumns(mib);int side=columns_*colorSide;
   atlas_={rlLoadTexture(nullptr,side,side,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,1),side,side,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
   if(!atlas_.id){columns_=0;depth_=-1;TraceLog(LOG_WARNING,"Surface color atlas unavailable; global map retained");return;}
