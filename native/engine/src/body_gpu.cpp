@@ -7,7 +7,9 @@
 namespace ua {
 namespace {
 constexpr const char* fs=R"GLSL(#version 330 core
-uniform sampler2D texture0,nightMap,cloudMap;
+uniform sampler2D texture0,nightMap,cloudMap,orbitalAtlas,orbitalTable;
+uniform int orbitalOn,orbitalDepth,orbitalColumns;
+uniform float orbitalBaseDepth;
 uniform vec2 viewport;
 uniform vec3 center,axisRight,axisUp,axisForward,sun;
 uniform float spin,emissive,airHeight,airScale,airDensity,nightOn,cloudOn,ringOn;
@@ -69,6 +71,33 @@ vec3 mapPoint(vec3 p){
   p=vec3(dot(p,x),dot(p,ringNormal),dot(p,z));
  }
  return gasBody()?jetFlow(p):p;
+}
+// Same face order and orientation as the CPU virtual color pages.
+vec3 cubeUV(vec3 p){
+ vec3 a=abs(p);vec2 uv;float face;
+ if(a.x>=a.y&&a.x>=a.z){face=p.x>=0.?0.:1.;uv=vec2(p.x>=0.?-p.z:p.z,p.y)/max(a.x,1e-8);}
+ else if(a.y>=a.z){face=p.y>=0.?2.:3.;uv=vec2(p.x,p.y>=0.?-p.z:p.z)/max(a.y,1e-8);}
+ else{face=p.z>=0.?4.:5.;uv=vec2(p.z>=0.?p.x:-p.x,p.y)/max(a.z,1e-8);}
+ return vec3(clamp(uv*.5+.5,vec2(0.),vec2(.99999994)),face);
+}
+vec3 orbitalLevel(vec3 cube,int level,vec3 base){
+ int n=1<<level,maxSide=1<<orbitalDepth;
+ ivec2 ij=ivec2(floor(cube.xy*float(n)));
+ int row=int(cube.z)*(2*maxSide-1)+n-1+ij.y;
+ ivec4 entry=ivec4(floor(texelFetch(orbitalTable,ivec2(ij.x,row),0)*255.+.5));
+ if(entry.a==0||float(entry.b)<=orbitalBaseDepth)return base;
+ vec2 local=fract(cube.xy*float(1<<entry.b));
+ vec2 uv=(vec2(entry.xy)*130.+1.+local*128.)/(float(orbitalColumns)*130.);
+ return textureLod(orbitalAtlas,uv,0.).rgb;
+}
+vec3 orbitalMaterial(vec3 p,vec3 base,float resolution){
+ if(orbitalOn==0)return base;
+ vec3 cube=cubeUV(p);
+ // One cube-face spans roughly two normal-coordinate units. Continuous
+ // adjacent-level blending reduces visible transitions during zoom.
+ float lod=clamp(log2(max(1.,2.*resolution/128.)),0.,float(orbitalDepth));
+ int lo=int(floor(lod)),hi=min(orbitalDepth,lo+1);
+ return mix(orbitalLevel(cube,lo,base),orbitalLevel(cube,hi,base),fract(lod));
 }
 vec2 uvDelta(vec2 a,vec2 b){vec2 d=a-b;d.x-=floor(d.x+.5);return d;}
 vec3 normalDelta(vec3 ray,vec3 n,vec3 dray,float t){
@@ -290,6 +319,7 @@ void main(){
   vec2 du=uvDelta(uvMap(mapPoint(normalize(p+localVector(dx)))),tex);
   vec2 dv=uvDelta(uvMap(mapPoint(normalize(p+localVector(dy)))),tex);
   vec3 base=textureGrad(texture0,tex,du,dv).rgb;
+  base=orbitalMaterial(spinPoint(texPoint),base,resolution);
   float day=max(0.,dot(p,sun)),shadow=1.;
   if(ringOn>.5){float k=dot(sun,ringNormal);if(abs(k)>1e-5){float rs=-dot(p,ringNormal)/k;if(rs>0.)shadow=1.-ringOpacity(length(p+sun*rs),1./max(resolution,1.))*.85;}}
   if(cloudOn>.5)shadow*=cloudShadow(p,resolution);
@@ -417,11 +447,11 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
   if(std::filesystem::exists(path)){maps_[id]=LoadTexture(path.string().c_str());if(maps_[id].id){GenTextureMipmaps(&maps_[id]);SetTextureFilter(maps_[id],TEXTURE_FILTER_TRILINEAR);SetTextureWrap(maps_[id],TEXTURE_WRAP_REPEAT);TraceLog(LOG_INFO,"Planet map loaded: %s (%dx%d)",names[id],maps_[id].width,maps_[id].height);}}
   if(!maps_[id].id)TraceLog(LOG_WARNING,"Planet map missing: %s",names[id]);
  }
- auto t=maps_[id];if(!t.id)return false;
+ auto t=maps_[id];
  // Prefer high-resolution maps for nearby planets only. Keep at most two
  // resident to bound memory, and preserve the ordinary map as fallback.
  double projected=h/(2*std::tan(pi/6))*radius/std::max(radius,c.length()-radius);
- if(planetUltraMap(projected,quality_)){
+ if(!t.id||planetUltraMap(projected,quality_)){
   if(!ultra_[id].id&&!ultraAttempted_[id]){
    ultraAttempted_[id]=true;
    auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/"ultra"/(std::string(names[id])+".jpg");
@@ -435,6 +465,7 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
   }
   if(ultra_[id].id){t=ultra_[id];ultraUsed_[id]=++mapTick_;}
  }
+ if(!t.id)return false;
  if(id==3&&!earthExtrasAttempted_){earthExtrasAttempted_=true;auto load=[](const char* name){auto p=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/name;Texture2D t{};if(std::filesystem::exists(p)){t=LoadTexture(p.string().c_str());if(t.id){GenTextureMipmaps(&t);SetTextureFilter(t,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(t,TEXTURE_WRAP_REPEAT);TraceLog(LOG_INFO,"Earth layer loaded: %s",name);}}return t;};night_=load("earth_nightmap.jpg");cloudMap_=load("earth_clouds.jpg");}
  if(!shader_.id){shader_=LoadShaderFromMemory(nullptr,fs);if(!shader_.id||shader_.id==rlGetShaderIdDefault()){shader_={};shaderFailed_=true;TraceLog(LOG_WARNING,"Globe shader unavailable; using body markers");return false;}}
  auto axis=[&](Vec p){return world?worldToEcliptic(p).unit():p.unit();};
@@ -458,7 +489,26 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  scalar(shader_,"ringOn",id==6?1:0);
  scalar(shader_,"nightOn",id==3&&night_.id?1:0);
  scalar(shader_,"cloudOn",id==3&&clouds_&&cloudMap_.id?1:0);
+ Texture2D table{},atlas{};
+ if(virtualColor_&&virtualBody_==id&&quality_>0&&id>0&&projected>100.){
+  auto source=std::filesystem::path(GetApplicationDirectory())/"data"/"surface-pages"/names[id];
+  Vec observer=spinVector(axis(delta*-1)*(delta.length()/radius),bodySpin(id,jd));
+  double focal=h/(2*std::tan(pi/6));
+  auto wanted=orbitalColorTiles(observer,focal,quality_==2?96:42,7);
+  orbitalColor_.prepareObserver(source,colorBudget_,observer,wanted);
+  // A low-resolution package need not allocate an indirection table if its
+  // highest level is already covered by the resident equirectangular map.
+  double baseDepth=std::log2(std::max(1.,double(t.width)/512.));
+  if(orbitalColor_.depth()>baseDepth){table=orbitalColor_.pageTable();atlas=orbitalColor_.texture();}
+  scalar(shader_,"orbitalBaseDepth",baseDepth);
+ }
+ integer("orbitalOn",table.id&&atlas.id?1:0);
+ if(table.id){integer("orbitalDepth",orbitalColor_.depth());integer("orbitalColumns",orbitalColor_.columns());}
  BeginShaderMode(shader_);
+ if(table.id&&atlas.id){
+  SetShaderValueTexture(shader_,GetShaderLocation(shader_,"orbitalAtlas"),atlas);
+  SetShaderValueTexture(shader_,GetShaderLocation(shader_,"orbitalTable"),table);
+ }
  if(id==3&&night_.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"nightMap"),night_);
  if(id==3&&cloudMap_.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"cloudMap"),cloudMap_);
  DrawTexturePro(t,{0,0,float(t.width),float(t.height)},{float(bounds->x0),float(bounds->y0),float(bounds->x1-bounds->x0),float(bounds->y1-bounds->y0)},{0,0},0,WHITE);

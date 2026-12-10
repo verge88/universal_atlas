@@ -1,5 +1,6 @@
 #pragma once
 #include "atlas/body_visual.hpp"
+#include "atlas/color_gpu.hpp"
 #include "atlas/lighting.hpp"
 #include "raylib.h"
 #include <array>
@@ -12,6 +13,9 @@ class BodyGpu {
  std::array<unsigned long long,15> ultraUsed_{};
  unsigned long long mapTick_=0;
  int quality_=2;
+ ColorGpu orbitalColor_;
+ bool virtualColor_=true;
+ int colorBudget_=16,virtualBody_=-1;
  bool shaderFailed_{};
  bool atmosphere_=true,clouds_=true,earthExtrasAttempted_=false;
  Texture2D night_{},cloudMap_{};
@@ -23,6 +27,9 @@ class BodyGpu {
  void atmosphere(bool on){atmosphere_=on;}
  void clouds(bool on){clouds_=on;}
  void quality(int value){quality_=value<0?0:value>2?2:value;}
+ void virtualColor(bool on,int mib){virtualColor_=on;colorBudget_=mib;}
+ void virtualBody(int id){virtualBody_=id;}
+ std::size_t orbitalPages()const{return orbitalColor_.cached();}
  void spaceWeather(double time,bool enabled,double activity){plasmaTime_=time;aurora_=enabled;plasmaActivity_=activity;}
  void lighting(bool reflected,bool adapt,double ev,const std::vector<StellarEmitter>& stars){reflected_=reflected;adapt_=adapt;exposure_=ev;emitters_=&stars;}
  void nightInspection(bool on){nightInspection_=on;}

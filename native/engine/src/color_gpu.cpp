@@ -6,15 +6,19 @@ namespace ua {
 void ColorGpu::reset(){
  if(pending_.valid()){try{(void)pending_.get();}catch(...){}}
  if(atlas_.id)UnloadTexture(atlas_);
+ if(table_.id)UnloadTexture(table_);table_={};tableDirty_=true;
  atlas_={};source_.clear();cache_.clear();failed_.clear();free_.clear();columns_=budget_=0;depth_=-1;frame_=0;
 }
 bool ColorGpu::upload(const Page& p){
  if(p.bytes.size()!=colorPageBytes||free_.empty())return false;
  int slot=free_.back();free_.pop_back();
  UpdateTextureRec(atlas_,{float(slot%columns_*colorSide),float(slot/columns_*colorSide),float(colorSide),float(colorSide)},p.bytes.data());
- cache_[p.tile.id]={slot,frame_};return true;
+ cache_[p.tile.id]={slot,frame_,p.tile};tableDirty_=true;return true;
 }
 void ColorGpu::prepare(const std::filesystem::path& source,int mib,const SurfaceCamera& camera,const std::vector<Tile>& active){
+ prepareObserver(source,mib,camera.position/camera.radiusM,active);
+}
+void ColorGpu::prepareObserver(const std::filesystem::path& source,int mib,Vec observer,const std::vector<Tile>& active){
  if(source!=source_||mib!=budget_){
   reset();source_=source;budget_=mib;if(source.empty())return;
   std::ifstream index(source/"index.txt");std::string magic;int width=0,height=0;
@@ -31,7 +35,6 @@ void ColorGpu::prepare(const std::filesystem::path& source,int mib,const Surface
  std::unordered_map<std::uint64_t,Tile> unique;
  for(auto t:active){t=colorAncestor(t,depth_);for(;;){unique.emplace(t.id,t);if(!t.depth)break;t=parentTile(t);}}
  std::vector<Tile> wanted;for(auto& [id,t]:unique)wanted.push_back(t);
- Vec observer=camera.position/camera.radiusM;
  std::sort(wanted.begin(),wanted.end(),[&](Tile a,Tile b){
   if(a.depth!=b.depth)return a.depth<b.depth;
   auto distance=[&](Tile t){return (cubeDirection(t.face,t.u+t.size*.5,t.v+t.size*.5)-observer).length();};
@@ -42,7 +45,7 @@ void ColorGpu::prepare(const std::filesystem::path& source,int mib,const Surface
  auto room=[&]{
   if(!free_.empty())return true;auto old=cache_.end();
   for(auto it=cache_.begin();it!=cache_.end();++it)if(!needed.contains(it->first)&&(old==cache_.end()||it->second.used<old->second.used))old=it;
-  if(old==cache_.end())return false;free_.push_back(old->second.slot);cache_.erase(old);return true;
+  if(old==cache_.end())return false;free_.push_back(old->second.slot);cache_.erase(old);tableDirty_=true;return true;
  };
  if(pending_.valid()&&pending_.wait_for(std::chrono::seconds(0))==std::future_status::ready){
   try{for(auto& p:pending_.get()){if(p.bytes.size()!=colorPageBytes){failed_.insert(p.tile.id);continue;}if(needed.contains(p.tile.id)&&!cache_.contains(p.tile.id)&&room())upload(p);}}
@@ -59,6 +62,33 @@ void ColorGpu::prepare(const std::filesystem::path& source,int mib,const Surface
    }return result;
   });
  }
+}
+// Compact RGBA8 indirection pyramid: R/G = physical slot coordinates,
+ // B = resident depth, A = validity. Each requested level inherits its
+ // nearest resident ancestor. Rebuild only when residency changes.
+Texture2D ColorGpu::pageTable(){
+ if(!atlas_.id||depth_<0)return {};
+ if(table_.id&&!tableDirty_)return table_;
+ int side=1<<depth_,height=6*(2*side-1);
+ std::vector<unsigned char> data(std::size_t(side)*height*4,0);
+ auto cell=[&](int face,int level,int x,int y){return data.data()+4*(std::size_t(colorPageTableRow(face,level,y,depth_))*side+x);};
+ for(int level=0;level<=depth_;++level){
+  int n=1<<level;
+  if(level>0)for(int face=0;face<6;++face)for(int y=0;y<n;++y)for(int x=0;x<n;++x)
+   std::copy_n(cell(face,level-1,x/2,y/2),4,cell(face,level,x,y));
+  for(const auto& [id,r]:cache_){
+   const auto& t=r.tile;if(t.depth!=level)continue;
+   int x=std::clamp(int(std::lround((t.u+1.)*.5*n)),0,n-1),y=std::clamp(int(std::lround((t.v+1.)*.5*n)),0,n-1);
+   auto p=cell(t.face,level,x,y);
+   p[0]=static_cast<unsigned char>(r.slot%columns_);p[1]=static_cast<unsigned char>(r.slot/columns_);p[2]=static_cast<unsigned char>(level);p[3]=255;
+  }
+ }
+ if(!table_.id){
+  Image image{data.data(),side,height,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+  table_=LoadTextureFromImage(image);
+  if(table_.id){SetTextureFilter(table_,TEXTURE_FILTER_POINT);SetTextureWrap(table_,TEXTURE_WRAP_CLAMP);}
+ }else UpdateTexture(table_,data.data());
+ tableDirty_=!table_.id;return table_;
 }
 std::optional<std::array<float,4>> ColorGpu::lookup(Tile geometry)const{
  if(!atlas_.id)return {};

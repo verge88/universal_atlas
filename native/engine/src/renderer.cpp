@@ -107,6 +107,10 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
    bodies.push_back({-1,{},o.position,0,0,radius,z,WHITE,o.name.c_str(),false,id});
   }
  }
+ // Keep a single bounded orbital color cache for the largest visible rocky body.
+ int virtualBody=-1;double largest=100.;
+ for(const auto& b:bodies)if(!b.minorId&&(b.i==1||b.i==2||b.i==3||b.i==4||b.i>=moonId)&&b.actual>largest&&bodyBounds({(b.position-cam.position).dot(cam.right()),(b.position-cam.position).dot(cam.up()),b.depth},b.worldRadius,w,h)){largest=b.actual;virtualBody=b.i;}
+ globes_.virtualBody(virtualBody);
  std::stable_sort(bodies.begin(),bodies.end(),[](const auto& a,const auto& b){return a.depth>b.depth;});
  for(auto b:bodies){
   if(b.minorId){
