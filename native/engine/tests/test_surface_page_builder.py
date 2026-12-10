@@ -41,6 +41,18 @@ class SurfacePages(unittest.TestCase):
         image=BytesIO()
         Image.new("RGB",(2048,1024)).save(image,format="JPEG")
         self.assertEqual(validated(image.getvalue()),(2048,1024))
+    def test_scientific_region(self):
+        from scripts.import_scientific_planet import regional_tiles
+        full=list(regional_tiles(5))
+        regional=list(regional_tiles(5,(0.,0.,5.)))
+        self.assertEqual(len(regional[4][1]),len(full[4][1]))
+        self.assertGreater(len(regional[5][1]),0)
+        self.assertLess(len(regional[5][1]),len(full[5][1])//8)
+        ids={tile[-1] for tile in regional[5][1]}
+        self.assertTrue(all(tile[0]==0 for tile in regional[5][1]))
+        self.assertEqual(len(ids),len(regional[5][1]))
+        with self.assertRaises(ValueError):
+            list(regional_tiles(1,(0.,100.,1.)))
     def test_cube_seam_direction(self):
         # +X left edge and +Z right edge share the same direction.
         src=np.zeros((256,512,3),dtype=np.uint8)
