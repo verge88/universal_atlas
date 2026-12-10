@@ -260,6 +260,18 @@ int main(int argc,char** argv){
     }
     TraceLog(LOG_INFO,"Corona toggle: safe=%d limb changed=%zu disk changed=%zu",int(safe),limbChanged,diskChanged);
     ok=ok&&limbChanged>15&&diskChanged==0;
+    if(!safe){
+     camera.position=star.position+Vec{0,0,1.4*radius};
+     camera.lookAt(camera.position+Vec{0,0,radius});
+     auto insideOn=coronaFrame(true),insideOff=coronaFrame(false);
+     std::size_t outwardChanged=0;
+     for(std::size_t i=0;i<insideOn.size();++i){
+      auto a=insideOn[i],b=insideOff[i];
+      if(std::abs(int(a.r)-int(b.r))+std::abs(int(a.g)-int(b.g))+std::abs(int(a.b)-int(b.b))>2)++outwardChanged;
+     }
+     TraceLog(LOG_INFO,"Inside corona facing outward: changed=%zu",outwardChanged);
+     ok=ok&&outwardChanged>15;
+    }
     UnloadRenderTexture(target);
    }
    CloseWindow();if(!ok)throw std::runtime_error("Stellar animation pixel regression");
@@ -492,6 +504,21 @@ int main(int argc,char** argv){
      }
     }
     jd=std::clamp(jd+rate*dt,minJD,maxJD);if(!terrain&&!deep&&!black)flight.advance(cam,dt);
+    // Allow flight through the corona, but stop manual motion before the opaque
+    // surface of the Sun or the selected resolved star, including fast crossings.
+    if(!smoke&&!terrain&&!deep&&!black&&!flight.active){
+     Vec center{};double radius=solarRadiusKm/(auKm*pcAu);
+     if(selected>=0&&selected<offset){
+      const auto& target=objects[std::size_t(selected)];
+      if(target.kind==Kind::star){center=target.position;radius=estimatedRadiusPc(target);}
+     }
+     double guard=radius*1.001;
+     Vec from=previousPosition-center,to=cam.position-center;
+     if(guard>0.&&from.length()>guard){
+      if(auto fraction=approachFraction(from,to,guard))
+       cam.position=previousPosition+(cam.position-previousPosition)*std::max(0.,*fraction-1e-8);
+     }
+    }
     if(!smoke&&!beganTerrain&&!terrain&&!deep&&!black&&!searching&&!flight.active&&solarDetail(cam.position)){
      int nearest=0;double best=2.;
      for(int id=1;id<=lastSolarBody;++id){if(!isLandable(id))continue;
@@ -541,7 +568,8 @@ int main(int argc,char** argv){
      renderer.additional(objects,extraIds,cam,selected,filter,w,h,!solar);
      // Near the Sun preserve its animated photosphere, even when orbital path
      // tracing is requested. The tracing preference is unchanged.
-     const bool inspectingSun=solar&&resolvedStellarVisible(cam,{},solarRadiusKm/(auKm*pcAu),w,h);
+     const double sunRadiusPc=solarRadiusKm/(auKm*pcAu);
+      const bool inspectingSun=solar&&(resolvedStellarVisible(cam,{},sunRadiusPc,w,h)||(prefs.starCorona&&prefs.bloom&&cam.position.length()>sunRadiusPc&&cam.position.length()<2.4*sunRadiusPc));
      if(solar&&prefs.pathTracing&&!safeLaunch&&!inspectingSun){
       try{traced=pathRenderer.draw(cam,jd,prefs.pathBounces,prefs.pathScale,prefs.reflectedLight,prefs.autoExposure,prefs.exposure,selected>=offset?selected-offset:-1,emitters);}catch(const std::exception& e){TraceLog(LOG_WARNING,"Path tracing exception: %s",e.what());}
       if(!traced){prefs.pathTracing=false;notice="Path tracing unavailable; raster fallback";}

@@ -83,7 +83,8 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
  auto add=[&](int i,Vec bodyPos,double radius,Color col,const char* name){
   Vec pworld=pos(bodyPos),delta=pworld-cam.position;double wr=radius/auKm/(world?pcAu:1);
   double depth=delta.dot(cam.forward()),distance=delta.length();
-  if(distance<=wr||depth+wr<=0)return;
+  bool insideSunWind=i==0&&world&&spaceWeather_&&starHalos_&&distance>wr&&distance<2.4*wr;
+  if(distance<=wr||(!insideSunWind&&depth+wr<=0))return;
   auto p=cam.project(pworld,w,h);
   double actual=wr*h/(2*std::tan(pi/6)*std::max(wr,depth));
   if(actual<2&&(!p||!onscreen(*p,w,h)))return;
