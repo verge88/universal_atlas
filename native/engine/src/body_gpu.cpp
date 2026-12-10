@@ -2,12 +2,16 @@
 #include "atlas/universe.hpp"
 #include "atlas/light_uniforms.hpp"
 #include "atlas/stellar_surface.hpp"
+#include "atlas/elevation.hpp"
+#include <limits>
 #include "rlgl.h"
 #include <algorithm>
 namespace ua {
 namespace {
 constexpr const char* fs=R"GLSL(#version 330 core
-uniform sampler2D texture0,nightMap,cloudMap,orbitalAtlas,orbitalTable;
+uniform sampler2D texture0,nightMap,cloudMap,orbitalAtlas,orbitalTable,reliefMap;
+uniform int reliefOn;
+uniform float reliefMin,reliefMax,rockRoughness;
 uniform int orbitalOn,orbitalDepth,orbitalColumns;
 uniform float orbitalBaseDepth;
 uniform vec2 viewport;
@@ -103,6 +107,76 @@ vec2 uvDelta(vec2 a,vec2 b){vec2 d=a-b;d.x-=floor(d.x+.5);return d;}
 vec3 normalDelta(vec3 ray,vec3 n,vec3 dray,float t){
  return t*(dray-ray*dot(n,dray)/min(-1e-5,dot(n,ray)));
 }
+// DEM convention: north-up, east longitude 0..360 (same as ElevationGrid).
+float heightAt(vec3 p,float lod){
+ vec3 n=spinPoint(normalize(p));
+ vec2 uv=vec2(atan(-n.z,n.x)/(2.*PI),.5-asin(clamp(n.y,-1.,1.))/PI);
+ float halfY=.5/float(textureSize(reliefMap,0).y);
+ uv.y=clamp(uv.y,halfY,1.-halfY);
+ return textureLod(reliefMap,uv,lod).r;
+}
+float reliefField(vec3 q){
+ return length(q)-1.-heightAt(localVector(q),0.);
+}
+// Intersect a bounded radial heightfield. Near and far are in radius units;
+// use the closest-point form to avoid subtracting two distant coordinates.
+bool reliefIntersection(vec3 ray,vec3 closest,float b,float impact2,out float hit){
+ float outer=1.+reliefMax,inner=1.+reliefMin;
+ float h=outer*outer-impact2;if(h<0.)return false;
+ float a=max(-b,-sqrt(h)),z=sqrt(h);
+ if(z<=a)return false;
+ float innerH=inner*inner-impact2;
+ if(innerH>=0.&&-sqrt(innerH)>a)z=min(z,-sqrt(innerH));
+ float prev=a,prevF=reliefField(closest+ray*a);
+ if(prevF<=0.){hit=b+a;return hit>0.;}
+ int count=planetQuality==2?32:16;
+ for(int k=1;k<=32;k++){
+  if(k>count)break;
+  float next=mix(a,z,float(k)/float(count));
+  float value=reliefField(closest+ray*next);
+  if(value<=0.){
+   float lo=prev,hi=next;
+   for(int j=0;j<8;j++){
+    float mid=.5*(lo+hi);
+    if(reliefField(closest+ray*mid)>0.)lo=mid;else hi=mid;
+   }
+   hit=b+.5*(lo+hi);return hit>0.;
+  }
+  prev=next;prevF=value;
+ }
+ return false;
+}
+vec3 reliefNormal(vec3 p,float resolution){
+ vec3 east=normalize(cross(abs(p.y)>.95?vec3(1,0,0):vec3(0,1,0),p)),north=cross(p,east);
+ float e=max(2.*PI/float(textureSize(reliefMap,0).x),1./max(1.,resolution));
+ float lod=max(0.,log2(e*float(textureSize(reliefMap,0).x)/(2.*PI)));
+ float gx=(heightAt(normalize(p+east*e),lod)-heightAt(normalize(p-east*e),lod))/(2.*e);
+ float gy=(heightAt(normalize(p+north*e),lod)-heightAt(normalize(p-north*e),lod))/(2.*e);
+ return normalize(p-east*gx-north*gy);
+}
+// Sample terrain along the actual light direction; a finite solar disk
+// softens the transition at a ridge. Limited to local terrain, not full GI.
+float reliefSun(vec3 p,float surfaceHeight,float resolution){
+ float incidence=dot(p,sun);
+ if(incidence<-.15)return 0.;
+ if(incidence>.65)return 1.;
+ float stepSize=max(2.*PI/float(textureSize(reliefMap,0).x),.75/max(1.,resolution));
+ vec3 origin=p*(1.+surfaceHeight+stepSize*.12);
+ float distance=stepSize,visibility=1.;
+ int count=planetQuality==2?18:10;
+ for(int i=0;i<18;i++){
+  if(i>=count||distance>.24)break;
+  vec3 q=origin+sun*distance;
+  float altitude=length(q)-1.;
+  float terrain=heightAt(q,0.);
+  float clearance=altitude-terrain;
+  float penumbra=max(stepSize*.12,distance*sunAngularRadius);
+  visibility=min(visibility,smoothstep(-penumbra,penumbra,clearance));
+  if(visibility<.002)break;
+  distance*=1.38;
+ }
+ return visibility;
+}
 float detailWeight(float res,float f){return smoothstep(1.6,4.,res/f);}
 float surfaceDetail(vec3 p,float resolution){
  float sum=0.,freq=48.;
@@ -173,7 +247,7 @@ float verticalTau(){return airDensity*sqrt(max(airScale,1e-6));}
 vec3 surfaceLighting(vec3 p,vec3 n,vec3 viewDir,float shadow){
  float geometric=dot(p,sun);
  float direct=solarIncidence(geometric);
- float mu0=min(solarIncidence(dot(n,sun)),direct*2.);
+ float mu0=reliefOn==1?solarIncidence(dot(n,sun)):min(solarIncidence(dot(n,sun)),direct*2.);
  float mu=max(0.,dot(n,viewDir));
  vec3 transmission=airDensity>0.?exp(-extinctionColor()*verticalTau()*airMass(geometric)):vec3(1.);
  vec3 result=vec3(solarFlux*shadow*lunarLambert(mu0,mu,surfaceScatteringWeight()))*transmission;
@@ -183,6 +257,20 @@ vec3 surfaceLighting(vec3 p,vec3 n,vec3 viewDir,float shadow){
  result+=solarFlux*airTint*min(.12,verticalTau()*.8)*twilight*(.45+.55*shadow);
  for(int i=0;i<4;i++)result+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
  return result;
+}
+// Low dielectric Fresnel for rough rock. Independent of display-only fill.
+vec3 rockSpecular(vec3 n,vec3 viewDir,float shadow){
+ float nl=max(0.,dot(n,sun)),nv=max(0.,dot(n,viewDir));
+ if(nl<=0.||nv<=0.)return vec3(0.);
+ vec3 halfVector=normalize(sun+viewDir+vec3(1e-7));
+ float nh=max(0.,dot(n,halfVector)),vh=max(0.,dot(viewDir,halfVector));
+ float a=rockRoughness*rockRoughness,a2=a*a;
+ float den=nh*nh*(a2-1.)+1.;
+ float D=a2/(PI*den*den);
+ float k=(rockRoughness+1.)*(rockRoughness+1.)/8.;
+ float G=nl/(nl*(1.-k)+k)*nv/(nv*(1.-k)+k);
+ float F=.04+.96*pow(1.-vh,5.);
+ return vec3(solarFlux*shadow*D*G*F/(4.*max(nv,.02)));
 }
 vec3 display(vec3 linear){
  vec3 c=clamp(1.-exp(-max(linear,vec3(0.))*1.6),0.,1.);
@@ -242,6 +330,13 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
   float airExt=dens*airDensity;
   vec3 warm=exp(-extinctionColor()*verticalTau()*exp(-alt/scale)*sunPath);
   vec3 airSource=airExt>0.? (airTint*rayleigh+vec3(.8,.71,.58)*mie*.075*aerosol/max(dens,1e-7))*warm*solarFlux*lit:vec3(0.);
+  // Bounded second-order scattering approximation, proportional to
+  // local optical depth and lit sky fraction; no constant night emission.
+  if(airExt>0.&&planetQuality>0){
+   float tau=verticalTau()*exp(-alt/scale);
+   float sky=smoothstep(horizon-.12,horizon+.04,lightCos);
+   airSource+=airTint*solarFlux*sky*(1.-exp(-tau*2.))*.22;
+  }
   float cloudExt=0.;vec3 cloudSource=vec3(0.);
   if(cloudBand&&cloudOn>.5){
    float mask=cloudCoverage(n,resolution);
@@ -301,6 +396,7 @@ void main(){
  float hc=CLOUD_TOP*CLOUD_TOP-impact2;
  bool solid=h>=0.&&b-sqrt(max(0.,h))>0.;
  float t=solid?b-sqrt(max(0.,h)):1e8;
+ if(reliefOn==1){solid=reliefIntersection(ray,closest,b,impact2,t);if(!solid)t=1e8;}
  bool airHit=airDensity>0.&&ha>=0.&&b+sqrt(max(0.,ha))>0.;
  bool cloudHit=cloudOn>.5&&hc>=0.&&b+sqrt(max(0.,hc))>0.;
  bool auroraHit=auroraStrength>0.&&hm>=0.&&b+sqrt(max(0.,hm))>0.;
@@ -309,7 +405,7 @@ void main(){
  float resolution=focal/max(.001,length(center)-1.);
  vec3 color=vec3(0.);float alpha=0.;
  if(solid){
-  vec3 n=normalize(ray*t-center),p=axisRight*n.x+axisUp*n.y+axisForward*n.z;
+  vec3 n=normalize(closest+ray*(t-b)),p=localVector(n);
   vec3 texPoint=mapPoint(p);
   vec2 tex=uvMap(texPoint);
   float inv=ray.z/focal;
@@ -331,6 +427,11 @@ void main(){
   float strength=gasBody()?.65:1.;
   material*=1.+fine*strength*(1.-water*.9);
   vec3 normal=p;
+  if(reliefOn==1){
+   float terrainHeight=heightAt(p,0.);
+   normal=reliefNormal(p,resolution);
+   shadow*=reliefSun(p,terrainHeight,resolution);
+  }
   if(!gasBody()&&bodyId!=0&&planetQuality>0){
    // Analytic local bump detail, no change to physical body radius or terrain.
    vec3 tangent=normalize(cross(abs(p.y)>.95?vec3(1,0,0):vec3(0,1,0),p));
@@ -338,9 +439,10 @@ void main(){
    float e=max(.0005,1.5/max(resolution,1.));
    float gx=surfaceDetail(spinPoint(normalize(mapPoint(p+tangent*e))),resolution)-fine;
    float gy=surfaceDetail(spinPoint(normalize(mapPoint(p+bitangent*e))),resolution)-fine;
-   normal=normalize(p-.65*(gx*tangent+gy*bitangent)*(1.-water));
+   normal=normalize(normal-.32*(gx*tangent+gy*bitangent)*(1.-water));
   }
   color=material*surfaceLighting(p,normal,-localVector(ray),shadow);
+  if(!gasBody()&&bodyId!=0&&planetQuality>0)color+=rockSpecular(normal,-localVector(ray),shadow)*(1.-water)*smoothstep(0.,.015,day);
   // Inspection fill is a display aid, not incident radiation or thermal emission.
   // Controlled independently of distance-adapted exposure.
   float night=1.-smoothstep(-.16,.08,dot(p,sun));
@@ -428,7 +530,31 @@ constexpr const char* names[]={"sun","mercury","venus_atmosphere","earth_daymap"
 void vec(Shader s,const char* name,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};SetShaderValue(s,GetShaderLocation(s,name),a,SHADER_UNIFORM_VEC3);}
 void scalar(Shader s,const char* name,double x){float v=float(x);SetShaderValue(s,GetShaderLocation(s,name),&v,SHADER_UNIFORM_FLOAT);}
 }
-BodyGpu::~BodyGpu(){if(night_.id)UnloadTexture(night_);if(cloudMap_.id)UnloadTexture(cloudMap_);for(auto t:maps_)if(t.id)UnloadTexture(t);for(auto t:ultra_)if(t.id)UnloadTexture(t);if(shader_.id)UnloadShader(shader_);}
+void BodyGpu::prepareRelief(int id,double radiusM){
+ if(reliefBody_==id)return;
+ if(relief_.id)UnloadTexture(relief_);relief_={};reliefBody_=id;reliefMin_=reliefMax_=0.;
+ if(id!=4&&id!=moonId)return;
+ auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"elevation";
+ auto dem=id==4?ElevationGrid::loadMola(path/"mars-mola.img"):ElevationGrid::loadLola(path/"moon-lola.img");
+ if(!dem)return;
+ // One resident DEM, same datum/longitude as the terrain renderer.
+ // Float samples are normalized by the real radius; no vertical exaggeration.
+ std::vector<float> data(dem->width()*dem->height());
+ double lo=0.,hi=0.;
+ for(std::size_t y=0;y<dem->height();++y)for(std::size_t x=0;x<dem->width();++x){
+  double value=dem->metres(x,y)/radiusM;lo=std::min(lo,value);hi=std::max(hi,value);
+  data[y*dem->width()+x]=float(value);
+ }
+ Image image{data.data(),int(dem->width()),int(dem->height()),1,PIXELFORMAT_UNCOMPRESSED_R32};
+ relief_=LoadTextureFromImage(image);
+ if(relief_.id){
+  SetTextureWrap(relief_,TEXTURE_WRAP_REPEAT);GenTextureMipmaps(&relief_);
+  SetTextureFilter(relief_,relief_.mipmaps>1?TEXTURE_FILTER_TRILINEAR:TEXTURE_FILTER_BILINEAR);
+  reliefMin_=lo-1e-6;reliefMax_=hi+1e-6;
+  TraceLog(LOG_INFO,"Orbital DEM %s: %dx%d, %.0f to %.0f m",names[id],relief_.width,relief_.height,lo*radiusM,hi*radiusM);
+ }
+}
+BodyGpu::~BodyGpu(){if(relief_.id)UnloadTexture(relief_);if(night_.id)UnloadTexture(night_);if(cloudMap_.id)UnloadTexture(cloudMap_);for(auto t:maps_)if(t.id)UnloadTexture(t);for(auto t:ultra_)if(t.id)UnloadTexture(t);if(shader_.id)UnloadShader(shader_);}
 bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int h,double jd,bool world){
  if(id<0||id>=int(maps_.size())||shaderFailed_||radius<=0)return false;
  Vec delta=position-cam.position,f=cam.forward(),r=cam.right(),u=cam.up();
@@ -440,7 +566,10 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  double wind=solarWindActivity(distanceAu,plasmaTime_,plasmaActivity_);
  double auroraStrength=atmosphere_&&aurora_?magnetic.strength*wind:0.;
  double auroraHeight=auroraStrength>0.?std::max(air.thickness,.025):0.;
- auto bounds=bodyBounds(c,radius*(id==6?2.42:1+std::max({air.thickness,auroraHeight,id==3&&clouds_?earthCloudTop:0.})),w,h);if(!bounds)return false;
+ bool useRelief=quality_>0&&(id==4||id==moonId)&&h/(2*std::tan(pi/6))*radius/std::max(radius,c.length()-radius)>100.;
+ if(useRelief)prepareRelief(id,solarBodyRadius(id)*1000.);
+ useRelief=useRelief&&relief_.id&&reliefBody_==id;
+ auto bounds=bodyBounds(c,radius*(id==6?2.42:1+std::max({air.thickness,auroraHeight,id==3&&clouds_?earthCloudTop:0.,useRelief?reliefMax_:0.})),w,h);if(!bounds)return false;
  if(!attempted_[id]){
   attempted_[id]=true;
   auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/(std::string(names[id])+".jpg");
@@ -502,9 +631,11 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
   if(orbitalColor_.depth()>baseDepth){table=orbitalColor_.pageTable();atlas=orbitalColor_.texture();}
   scalar(shader_,"orbitalBaseDepth",baseDepth);
  }
+ integer("reliefOn",useRelief?1:0);scalar(shader_,"reliefMin",reliefMin_);scalar(shader_,"reliefMax",reliefMax_);scalar(shader_,"rockRoughness",planetReliefRoughness(id));
  integer("orbitalOn",table.id&&atlas.id?1:0);
  if(table.id&&atlas.id){integer("orbitalDepth",orbitalColor_.depth());integer("orbitalColumns",orbitalColor_.columns());activeOrbitalPages_=orbitalColor_.cached();}
  BeginShaderMode(shader_);
+ if(useRelief)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"reliefMap"),relief_);
  if(table.id&&atlas.id){
   SetShaderValueTexture(shader_,GetShaderLocation(shader_,"orbitalAtlas"),atlas);
   SetShaderValueTexture(shader_,GetShaderLocation(shader_,"orbitalTable"),table);

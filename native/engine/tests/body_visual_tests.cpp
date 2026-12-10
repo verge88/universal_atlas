@@ -1,5 +1,6 @@
 #include "atlas/body_visual.hpp"
 #include "atlas/solar.hpp"
+#include "atlas/elevation.hpp"
 #include <iostream>
 #include <stdexcept>
 using namespace ua;
@@ -7,6 +8,13 @@ int main(){try{
  if(planetDetailWeight(100.,128.)!=0.||planetDetailWeight(800.,128.)!=1.)throw std::runtime_error("planet detail footprint");
  if(planetAtmosphereSamples(0)!=8||planetAtmosphereSamples(2)!=24||planetCloudSamples(2)!=8)throw std::runtime_error("planet quality budgets");
  if(planetUltraMap(200.,1)||planetUltraMap(179.,2)||!planetUltraMap(180.,2))throw std::runtime_error("planet texture LOD");
+ auto relief=planetReliefInterval(3.,0.,-.003,.007);
+ if(!relief||std::abs(relief->begin-1.993)>1e-12||std::abs(relief->end-2.003)>1e-12)throw std::runtime_error("DEM intersection bracket");
+ auto grazing=planetReliefInterval(3.,1.005,-.003,.007);
+ if(!grazing||grazing->end<=3.||planetReliefInterval(3.,1.1,-.003,.007))throw std::runtime_error("DEM silhouette bracket");
+ ElevationGrid dem(4,2,{100,200,-300,400,100,200,-300,400},.5);
+ if(dem.width()!=4||dem.height()!=2||dem.metres(2,1)!=-150.)throw std::runtime_error("DEM upload scale");
+ if(planetReliefRoughness(4)<=0.||planetReliefRoughness(9)>=1.)throw std::runtime_error("rock roughness range");
  constexpr double solarRadius=.003;
  if(planetSolarIncidence(-.1,solarRadius)!=0.||planetSolarIncidence(.5,solarRadius)!=.5||planetSolarIncidence(0.,solarRadius)<=0.)throw std::runtime_error("finite solar disk horizon");
  double prev=0.;for(int i=0;i<=200;++i){

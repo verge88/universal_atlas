@@ -19,7 +19,9 @@ class BodyGpu {
  std::size_t activeOrbitalPages_=0;
  bool shaderFailed_{};
  bool atmosphere_=true,clouds_=true,earthExtrasAttempted_=false;
- Texture2D night_{},cloudMap_{};
+ Texture2D night_{},cloudMap_{},relief_{};
+ int reliefBody_=-1;double reliefMin_=0.,reliefMax_=0.;
+ void prepareRelief(int id,double radiusM);
  bool reflected_=true,adapt_=true,nightInspection_=true;double exposure_=0;
  bool aurora_=true;double plasmaTime_=0,plasmaActivity_=1;
  const std::vector<StellarEmitter>* emitters_=nullptr;

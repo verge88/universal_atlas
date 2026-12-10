@@ -27,6 +27,9 @@ class ElevationGrid {
   if(low>=-1000||high<=requiredHigh)return {};
   return std::make_shared<const ElevationGrid>(w,h,std::move(v),scale);
  }
+ std::size_t width()const{return w_;}
+ std::size_t height()const{return h_;}
+ double metres(std::size_t x,std::size_t y)const{return scale_*values_.at(y*w_+x);}
  double sample(Vec d)const{
   d=d.unit();double lon=std::atan2(-d.z,d.x)/(2*pi);
   double x=(lon-std::floor(lon))*w_-.5,y=std::clamp((.5-std::asin(std::clamp(d.y,-1.,1.))/pi)*h_-.5,0.,double(h_-1));

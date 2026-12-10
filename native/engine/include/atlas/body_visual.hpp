@@ -23,6 +23,18 @@ inline std::optional<PlanetRayInterval> planetRayInterval(double b,double impact
  if(hi<=lo)return {};
  return PlanetRayInterval{lo,hi};
 }
+// Conservative forward interval containing the first displaced surface
+// intersection. If the inner sphere is missed, retain the entire outer chord.
+inline std::optional<PlanetRayInterval> planetReliefInterval(double b,double impact2,double minHeight,double maxHeight){
+ double outer=1.+maxHeight,inner=1.+minHeight;
+ if(inner<=0.||outer<inner)return {};
+ auto range=planetRayInterval(b,impact2,outer,1e30);
+ if(!range)return {};
+ double h=inner*inner-impact2;
+ if(h>=0.&&b-std::sqrt(h)>range->begin)range->end=std::min(range->end,b-std::sqrt(h));
+ return range;
+}
+inline double planetReliefRoughness(int id){return id==4?.84:id==9?.92:.78;}
 // Reference orbital photometry equations; GLSL mirrors these functions.
 inline double planetSolarIncidence(double mu,double angularRadius){
  double a=std::max(angularRadius,1e-5),x=std::clamp((mu+a)/(2.*a),0.,1.);
