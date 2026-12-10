@@ -9,6 +9,7 @@ class StarGpu {
  unsigned vao_{},quad_{},instances_{},shader_{};
  std::array<int,13> uniforms_{};
  int plasmaQuality_=2;
+ Texture2D observedDetail_{},plasmaVolume_{},particleAtlas_{};
  std::vector<std::size_t> resident_;
  std::array<float,4> surface_{0,1,1,1};
  bool ready_{},residentModel_{},fallback_{};

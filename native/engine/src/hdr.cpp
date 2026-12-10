@@ -1,4 +1,5 @@
 #include "atlas/hdr.hpp"
+#include "atlas/graphics_assets.hpp"
 #include "rlgl.h"
 #include <algorithm>
 #include <stdexcept>
@@ -12,6 +13,8 @@ uniform float exposure;
 uniform int bloomOn;
 uniform float bloomThreshold;
 uniform sampler2D bloomHalf,bloomQuarter,bloomEighth;
+uniform sampler2D colorLut;
+uniform int colorLutOn;
 out vec4 finalColor;
 vec3 highlight(vec2 uv){
  vec3 c=max(texture(texture0,uv).rgb,vec3(0.));
@@ -19,6 +22,14 @@ vec3 highlight(vec2 uv){
 }
 vec3 filmic(vec3 c){return clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);}
 vec3 srgb(vec3 x){return mix(12.92*x,1.055*pow(x,vec3(1./2.4))-.055,step(vec3(.0031308),x));}
+vec3 ocioDisplay(vec3 c){
+ // 33^3 display LUT, log2(1+x) shaper spanning scene-linear 0..16.
+ vec3 p=clamp(log2(1.+max(c,vec3(0.)))/log2(17.),0.,1.)*32.;
+ float z=floor(p.b),z1=min(32.,z+1.);
+ vec2 a=(vec2(z*33.+p.r,p.g)+.5)/vec2(1089.,33.);
+ vec2 b=(vec2(z1*33.+p.r,p.g)+.5)/vec2(1089.,33.);
+ return clamp(mix(texture(colorLut,a).rgb,texture(colorLut,b).rgb,fract(p.b)),0.,1.);
+}
 void main(){
  vec3 c=max(texture(texture0,fragTexCoord).rgb,vec3(0.));
  if(bloomOn==1){
@@ -29,9 +40,14 @@ void main(){
  }else if(bloomOn==2){
   // All levels hold linear HDR radiance, not already tone-mapped colors.
   vec3 glow=.48*texture(bloomHalf,fragTexCoord).rgb+.32*texture(bloomQuarter,fragTexCoord).rgb+.20*texture(bloomEighth,fragTexCoord).rgb;
-  c+=glow*.30;
+  // Wide-angle veiling glare and faint wavelength-dependent optical spread.
+  vec3 wide=texture(bloomEighth,fragTexCoord).rgb;
+  vec2 shift=(fragTexCoord-.5)*pixelSize*2.;
+  vec3 dispersed=vec3(texture(bloomEighth,fragTexCoord+shift).r,wide.g,texture(bloomEighth,fragTexCoord-shift).b);
+  c+=glow*.30+dispersed*.045;
  }
- finalColor=vec4(srgb(filmic(c*exp2(exposure))),1.);
+ vec3 exposed=c*exp2(exposure);
+ finalColor=vec4(colorLutOn==1?ocioDisplay(exposed):srgb(filmic(exposed)),1.);
 }
 )GLSL";
 constexpr const char* downsample=R"GLSL(#version 330 core
@@ -102,11 +118,11 @@ bool PlanetHdr::prepareBloom(){
  }
  return true;
 }
-PlanetHdr::~PlanetHdr(){releaseBloom();if(target_.id)UnloadRenderTexture(target_);if(post_.id)UnloadShader(post_);if(downsample_.id)UnloadShader(downsample_);}
+PlanetHdr::~PlanetHdr(){releaseBloom();if(colorLut_.id)UnloadTexture(colorLut_);if(target_.id)UnloadRenderTexture(target_);if(post_.id)UnloadShader(post_);if(downsample_.id)UnloadShader(downsample_);}
 bool PlanetHdr::begin(int w,int h){
  if(!supported_)return false;
  w=std::max(1,w);h=std::max(1,h);
- if(!post_.id){post_=LoadShaderFromMemory(nullptr,post);if(!post_.id||post_.id==rlGetShaderIdDefault()){post_={};supported_=false;TraceLog(LOG_WARNING,"HDR display shader failed; using direct rendering");return false;}}
+ if(!post_.id){post_=LoadShaderFromMemory(nullptr,post);if(!post_.id||post_.id==rlGetShaderIdDefault()){post_={};supported_=false;TraceLog(LOG_WARNING,"HDR display shader failed; using direct rendering");return false;}colorLut_=loadFloatAsset("display-lut.uaf",1089,33);}
  if(!target_.id||width_!=w||height_!=h){
   releaseBloom();
   if(target_.id)UnloadRenderTexture(target_);
@@ -154,6 +170,8 @@ void PlanetHdr::end(double ev,bool bloom,double threshold){
  SetShaderValue(post_,GetShaderLocation(post_,"bloomOn"),&b,SHADER_UNIFORM_INT);
  SetShaderValue(post_,GetShaderLocation(post_,"bloomThreshold"),&cutoff,SHADER_UNIFORM_FLOAT);
  BeginShaderMode(post_);
+ int lutOn=colorLut_.id?1:0;SetShaderValue(post_,GetShaderLocation(post_,"colorLutOn"),&lutOn,SHADER_UNIFORM_INT);
+ if(lutOn)SetShaderValueTexture(post_,GetShaderLocation(post_,"colorLut"),colorLut_);
  if(b==2){
   SetShaderValueTexture(post_,GetShaderLocation(post_,"bloomHalf"),bloomLevels_[0].texture);
   SetShaderValueTexture(post_,GetShaderLocation(post_,"bloomQuarter"),bloomLevels_[1].texture);

@@ -6,6 +6,7 @@
 namespace ua {
 class DeepGpu {
  Shader volume_{},evolution_{};
+ Texture2D nebulaVolume_{};
  bool evolutionFailed_=false;
  StarGpu stars_;
  std::vector<Object> points_;

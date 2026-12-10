@@ -1,4 +1,5 @@
 #include "atlas/deep_gpu.hpp"
+#include "atlas/graphics_assets.hpp"
 #include "rlgl.h"
 #include <numeric>
 #include <stdexcept>
@@ -9,12 +10,21 @@ uniform vec3 observer,viewForward,viewRight,viewUp;
 uniform vec2 viewport;
 uniform float seed;
 uniform int morphology,steps,dustOn;
+uniform sampler2D nebulaVolume;
+uniform int nebulaVolumeOn;
 out vec4 finalColor;
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float n(vec3 p){
  vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
  mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
+}
+float nebulaDensity(vec3 p){
+ vec3 q=clamp(p,0.,1.)*63.;
+ float z=floor(q.z),z1=min(63.,z+1.);
+ vec2 a=(vec2(mod(z,8.),floor(z/8.))*64.+q.xy+.5)/512.;
+ vec2 b=(vec2(mod(z1,8.),floor(z1/8.))*64.+q.xy+.5)/512.;
+ return mix(texture(nebulaVolume,a).r,texture(nebulaVolume,b).r,fract(q.z));
 }
 float fbm(vec3 p){return .58*n(p)+.27*n(p*2.03)+.15*n(p*4.11);}
 void medium(vec3 p,out vec3 emission,out float extinction){
@@ -39,6 +49,7 @@ void medium(vec3 p,out vec3 emission,out float extinction){
   glow=2.2*pow(1.+s*s*24.,-2.5);dust=0.;tint=vec3(1.,.85,.64);
  }else{
   float filaments=smoothstep(.35,.76,fog);
+  if(nebulaVolumeOn==1)filaments=mix(filaments,nebulaDensity(p/2.7+.5),.85);
   glow=filaments*pow(max(0.,1.-s/1.35),1.2)*3.;
   dust=glow*(.5+1.6*n(q*1.7));tint=mix(vec3(.14,.46,1.),vec3(1.,.12,.32),smoothstep(.2,.8,n(q*.7)));
  }
@@ -140,7 +151,7 @@ void main(){
 void vec(Shader s,const char* name,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};SetShaderValue(s,GetShaderLocation(s,name),a,SHADER_UNIFORM_VEC3);}
 void integer(Shader s,const char* name,int x){SetShaderValue(s,GetShaderLocation(s,name),&x,SHADER_UNIFORM_INT);}
 }
-DeepGpu::~DeepGpu(){if(volume_.id)UnloadShader(volume_);if(evolution_.id)UnloadShader(evolution_);}
+DeepGpu::~DeepGpu(){if(nebulaVolume_.id)UnloadTexture(nebulaVolume_);if(volume_.id)UnloadShader(volume_);if(evolution_.id)UnloadShader(evolution_);}
 bool DeepGpu::drawEvolution(double mass,double age,double time,int quality,double zoom,bool magneticMap){
  if(evolutionFailed_)return false;
  if(!evolution_.id){evolution_=LoadShaderFromMemory(nullptr,evolutionFragment);if(!evolution_.id||evolution_.id==rlGetShaderIdDefault()){evolution_={};evolutionFailed_=true;return false;}}
@@ -153,13 +164,13 @@ bool DeepGpu::drawEvolution(double mass,double age,double time,int quality,doubl
  BeginShaderMode(evolution_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();return true;
 }
 void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool showStars){
- if(!volume_.id){volume_=LoadShaderFromMemory(nullptr,fragment);if(!volume_.id||volume_.id==rlGetShaderIdDefault()){volume_={};throw std::runtime_error("Deep space shader compilation failed");}}
+ if(!volume_.id){volume_=LoadShaderFromMemory(nullptr,fragment);if(!volume_.id||volume_.id==rlGetShaderIdDefault()){volume_={};throw std::runtime_error("Deep space shader compilation failed");}nebulaVolume_=loadFloatAsset("nebula.uaf",512,512);}
  vec(volume_,"observer",cam.position);vec(volume_,"viewForward",cam.forward());vec(volume_,"viewRight",cam.right());vec(volume_,"viewUp",cam.up());
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())},s=float(seed%8192u)*.031f;
  SetShaderValue(volume_,GetShaderLocation(volume_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
  SetShaderValue(volume_,GetShaderLocation(volume_,"seed"),&s,SHADER_UNIFORM_FLOAT);
  integer(volume_,"morphology",int(kind));integer(volume_,"steps",steps);integer(volume_,"dustOn",dust?1:0);
- BeginShaderMode(volume_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();
+ BeginShaderMode(volume_);integer(volume_,"nebulaVolumeOn",nebulaVolume_.id?1:0);if(nebulaVolume_.id)SetShaderValueTexture(volume_,GetShaderLocation(volume_,"nebulaVolume"),nebulaVolume_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();
  if(!showStars)return;
  if(kind!=kind_||seed!=seed_||count!=count_){
   auto positions=generateDeepPoints(kind,seed,count);

@@ -1,4 +1,5 @@
 #include "atlas/star_gpu.hpp"
+#include "atlas/graphics_assets.hpp"
 #include "atlas/precision.hpp"
 #include "atlas/stellar.hpp"
 #include "atlas/stellar_surface.hpp"
@@ -104,6 +105,8 @@ flat in float type,discRadius,surfaceBrightness,centerDepth,stellarSeed,insidePl
 uniform vec3 forwardDir,rightDir,upDir;
 uniform vec4 surfaceOptions; // time, enhanced detail, corona, activity
 uniform int plasmaQuality;
+uniform sampler2D observedDetail,plasmaVolume,particleAtlas;
+uniform int observedOn,volumeOn,particlesOn;
 uniform vec2 viewport;
 uniform float focal,haloOn,linearOutput,exposure;
 uniform int renderPass;
@@ -243,6 +246,19 @@ vec2 cellularGranules(vec3 p,float time){
  }
  return vec2(sqrt(a),max(0.,sqrt(b)-sqrt(a)));
 }
+float observedGranules(vec3 p){
+ vec3 w=pow(abs(normalize(p)),vec3(4.));w/=max(.001,w.x+w.y+w.z);
+ vec3 q=p*4.;
+ return w.x*texture(observedDetail,fract(q.yz)).r+w.y*texture(observedDetail,fract(q.xz)).r+w.z*texture(observedDetail,fract(q.xy)).r;
+}
+// 64^3 density texture flattened to 8x8 tiles; sample between slices.
+float assetDensity(vec3 p){
+ vec3 q=clamp(p,vec3(0.),vec3(1.))*63.;
+ float z=floor(q.z),z1=min(63.,z+1.);
+ vec2 a=(vec2(mod(z,8.),floor(z/8.))*64.+q.xy+.5)/512.;
+ vec2 b=(vec2(mod(z1,8.),floor(z1/8.))*64.+q.xy+.5)/512.;
+ return mix(texture(plasmaVolume,a).r,texture(plasmaVolume,b).r,fract(q.z));
+}
 float surfacePattern(vec3 n,float mu){
  float t=surfaceOptions.x;
  vec3 p=rotateStellar(n,t)+stellarOffset();
@@ -273,6 +289,10 @@ float surfacePattern(vec3 n,float mu){
  float facularLimb=.55+1.15*(1.-mu);
  float heat=clamp(.73+.34*lane+.18*core+(-.36*spots+.12*faculae*facularLimb)*surfaceOptions.w*profile.z+pulse+sub,.17,1.55);
  // A small disc should not sparkle with unresolved high-frequency granulation.
+ if(observedOn==1&&surfaceOptions.y>.5){
+  float observed=observedGranules(rotateStellar(n,t)+vec3(t*.003));
+  heat=mix(heat,heat*(.80+.40*observed),smoothstep(85.,230.,resolvedPixels)*.8);
+ }
  return mix(.94,mix(.92+.08*lane,heat,surfaceOptions.y),smoothstep(24.,65.,resolvedPixels));
 }
 float flareEnvelope(float phase){
@@ -302,6 +322,10 @@ float volumeCorona(vec3 ray,vec3 p,float b,float time,float stopAt){
   float fieldL=r/max(.12,1.-n.y*n.y);
   float band=abs(fract(fieldL*3.)-.5);
   float field=(1.-smoothstep(.015,.085,band))*smoothstep(.02,.12,alt)*(1.-smoothstep(.32,.65,alt));
+  if(volumeOn==1){
+   float baked=max(0.,assetDensity(rotateStellar(stellarWorld(v),time)/4.8+.5));
+   density=mix(density,baked,.7);
+  }
   sum+=density*(.018+.25*stream+.12*threads+.035*field*profile.z*min(surfaceOptions.w,2.))*stepSize;
  }
  return sum;
@@ -357,7 +381,16 @@ float volumeWind(vec3 ray,vec3 p,float b,float time,float stopAt){
    float lat=(hash(vec3(eventId,8,23))-.5)*1.5+(hash(vec3(id,11,7))-.5)*(.08+.45*age);
    float lon=6.2831853*hash(vec3(eventId,12,4))+(time-age*.34/.055)*.035*profile.x+
       stellarSeed*.013+(hash(vec3(id,17,2))-.5)*(.12+.55*age);
-   vec3 worldPos=radius*vec3(cos(lat)*cos(lon),sin(lat),cos(lat)*sin(lon));
+   vec3 radial=vec3(cos(lat)*cos(lon),sin(lat),cos(lat)*sin(lon));
+   vec3 worldPos=radius*radial;
+   if(particlesOn==1){
+    // Vulkan-baked 256-frame particle cache in local CME coordinates.
+    float frame=age*255.,lo=floor(frame),hi=min(255.,lo+1.);
+    vec4 a=texelFetch(particleAtlas,ivec2(j,int(lo)),0),baked=texelFetch(particleAtlas,ivec2(j,int(hi)),0);
+    vec3 local=mix(a.xyz,baked.xyz,fract(frame));
+    vec3 tangent=normalize(cross(vec3(0,1,0),radial)),side=cross(radial,tangent);
+    worldPos=radial*local.y+tangent*local.x+side*local.z;
+   }
    vec3 pos=vec3(dot(worldPos,rightDir),dot(worldPos,upDir),dot(worldPos,forwardDir));
    float along=dot(pos-p,ray);
    if(along+b<=0.||along>stopAt)continue;
@@ -513,6 +546,9 @@ void StarGpu::init(){
  auto attr=[](int index,int count,int offset){rlSetVertexAttribute(index,count,RL_FLOAT,false,sizeof(Instance),offset);rlEnableVertexAttribute(index);rlSetVertexAttributeDivisor(index,1);};
  attr(1,3,offsetof(Instance,hi));attr(2,3,offsetof(Instance,lo));attr(3,3,offsetof(Instance,color));attr(4,4,offsetof(Instance,properties));attr(5,1,offsetof(Instance,seed));attr(6,3,offsetof(Instance,profile));
  rlDisableVertexArray();rlDisableVertexBuffer();ready_=true;
+ observedDetail_=loadFloatAsset("photosphere.uaf");
+ plasmaVolume_=loadFloatAsset("plasma.uaf",512,512);
+ particleAtlas_=loadFloatAsset("particles.uaf",24,256);
  TraceLog(LOG_INFO,"Stellar photographic GLSL ready");
  }catch(const std::exception& e){
   rlDisableVertexArray();rlDisableVertexBuffer();release();fallback_=true;
@@ -525,6 +561,7 @@ void StarGpu::release() noexcept{
  if(quad_)rlUnloadVertexBuffer(quad_);
  if(instances_)rlUnloadVertexBuffer(instances_);
  if(shader_&&shader_!=rlGetShaderIdDefault())rlUnloadShaderProgram(shader_);
+ for(auto* texture:{&observedDetail_,&plasmaVolume_,&particleAtlas_}){if(texture->id)UnloadTexture(*texture);*texture={};}
  for(auto& cache:fallbackSurfaces_){if(cache.texture.id)UnloadTexture(cache.texture);cache={};}
  vao_=quad_=instances_=shader_=0;ready_=false;resident_.clear();
 }
@@ -577,7 +614,18 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
   rlSetUniform(uniforms_[7],&halo,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[8],&lin,RL_SHADER_UNIFORM_FLOAT,1);rlSetUniform(uniforms_[9],&ev,RL_SHADER_UNIFORM_FLOAT,1);
   rlSetUniform(uniforms_[10],&mode,RL_SHADER_UNIFORM_INT,1);rlSetUniform(uniforms_[11],surface_.data(),RL_SHADER_UNIFORM_VEC4,1);
   rlSetUniform(uniforms_[12],&plasmaQuality_,RL_SHADER_UNIFORM_INT,1);
+  const Texture2D assets[]={observedDetail_,plasmaVolume_,particleAtlas_};
+  const char* samplers[]={"observedDetail","plasmaVolume","particleAtlas"};
+  const char* flags[]={"observedOn","volumeOn","particlesOn"};
+  for(int i=0;i<3;++i){
+   int slot=i+1,on=assets[i].id?1:0;
+   rlSetUniform(rlGetLocationUniform(shader_,flags[i]),&on,RL_SHADER_UNIFORM_INT,1);
+   rlSetUniform(rlGetLocationUniform(shader_,samplers[i]),&slot,RL_SHADER_UNIFORM_INT,1);
+   rlActiveTextureSlot(slot);rlEnableTexture(assets[i].id);
+  }
+  rlActiveTextureSlot(0);
   rlEnableVertexArray(vao_);rlDrawVertexArrayInstanced(0,6,int(ids.size()));rlDisableVertexArray();rlDisableShader();
+  for(int i=1;i<=3;++i){rlActiveTextureSlot(i);rlDisableTexture();}rlActiveTextureSlot(0);
  };
  if(hasDisc)pass(0);pass(1);
  rlEnableColorBlend();rlSetBlendMode(BLEND_ALPHA);rlEnableDepthMask();rlDisableDepthTest();
