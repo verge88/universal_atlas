@@ -3,6 +3,7 @@
 #include "raylib.h"
 #include "rlgl.h"
 #include <array>
+#include <cstdint>
 namespace ua {
 // Auxiliary buffers are optional and bounded to 80 MiB total at 1 Mpixel.
 // They never alter the path integrator's progressive accumulator.
@@ -66,9 +67,9 @@ void main(){
   if(w_==w&&h_==h)return ready_;
   reset();w_=w;h_=h;
   if(failed_||w<=0||h<=0||std::int64_t(w)*h>1048576)return false;
-  if(!temporal_.id){temporal_=LoadShaderFromMemory(nullptr,temporalFS);if(temporal_.id==rlGetShaderIdDefault()){temporal_={};failed_=true;return false;}}
+  if(!temporal_.id){temporal_=LoadShaderFromMemory(nullptr,temporalFS);if(!temporal_.id||temporal_.id==rlGetShaderIdDefault()){temporal_={};failed_=true;return false;}}
   for(auto& t:normals_)t=target(w,h);
-  for(auto& t:history_)t=target(w,h);
+  for(auto& t:history_){t=target(w,h);if(t.texture.id)SetTextureFilter(t.texture,TEXTURE_FILTER_BILINEAR);}
   albedo_=target(w,h);
   ready_=albedo_.id&&normals_[0].id&&normals_[1].id&&history_[0].id&&history_[1].id;
   if(!ready_){reset();w_=w;h_=h;TraceLog(LOG_WARNING,"Path guides unavailable; plain accumulation fallback");}

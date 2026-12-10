@@ -48,5 +48,8 @@ int main(){try{
   check(std::abs(wave-oceanWaveHeight(p+Vec{64,0,0},.7,1.))<1e-10,"wave phase period");
   check(oceanWaveHeight(p,.7,20.)==0.,"unresolved wave geometry filtered");
  }
+ check(potentialEclipse({0,0,10},{0,0,1},100,1,.2,.004),"eclipse candidate on solar axis");
+ check(!potentialEclipse({10,0,10},{0,0,1},100,1,.2,.004),"reject lateral eclipse candidate");
+ check(!potentialEclipse({0,0,110},{0,0,1},100,1,.2,.004),"reject beyond Sun");
  std::cout<<"Path transport math passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

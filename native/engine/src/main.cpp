@@ -670,7 +670,7 @@ int main(int argc,char** argv){
      }
      renderEffects.exposure=prefs.exposure;renderEffects.bloom=prefs.bloom;renderEffects.materialDetail=prefs.materialDetail;
      renderEffects.compatibility=prefs.compatibility;renderEffects.gpuTerrain=prefs.gpuTerrain&&!safeLaunch;renderEffects.virtualTextures=prefs.virtualTextures&&!safeLaunch;renderEffects.textureCacheMiB=prefs.textureCacheMiB;
-     renderEffects.pathTracing=prefs.pathTracing&&!safeLaunch;renderEffects.pathBounces=prefs.pathBounces;renderEffects.pathScale=prefs.pathScale;renderEffects.pathReflected=prefs.reflectedLight;
+     renderEffects.pathTracing=prefs.pathTracing&&!safeLaunch;renderEffects.pathBounces=prefs.pathBounces;renderEffects.pathScale=std::min(prefs.pathScale,quality==0?.50:quality==1?.75:1.);renderEffects.pathReflected=prefs.reflectedLight;
      const bool hdr=!renderEffects.pathTracing&&!prefs.compatibility&&prefs.hdr&&planetHdr.begin(std::min(GetScreenWidth(),quality==2?3000:quality==1?1920:1280),std::min(GetScreenHeight(),quality==2?2000:quality==1?1080:800));
      renderEffects.hdr=hdr;
      try{renderer.terrain(surface,prefs.compatibility&&!renderEffects.pathTracing&&!renderEffects.gpuTerrain?std::min<std::size_t>(patchBudget,48):patchBudget,renderEffects);}

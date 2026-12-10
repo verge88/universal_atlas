@@ -55,5 +55,11 @@ inline double oceanWaveHeight(Vec p,double time,double spacing){
  auto keep=[&](double lo,double hi){double x=std::clamp((spacing-lo)/(hi-lo),0.,1.);return 1.-x*x*(3.-2.*x);};
  return .36*std::sin(p.dot({2,0,1})*pi/32-time*1.1)*keep(6,14)+.21*std::sin(p.dot({-1,1,3})*pi/32-time*1.7)*keep(4,9)+.09*std::sin(p.dot({5,2,-3})*pi/32-time*2.5)*keep(2,5);
 }
+// Same conservative angular bound used for eclipse candidate masks.
+inline bool potentialEclipse(Vec delta,Vec sun,double solarDistance,double bodyRadius,double blockerRadius,double solarAngle){
+ double along=delta.dot(sun);
+ if(along<=-bodyRadius*3||along>=solarDistance+bodyRadius*3)return false;
+ return (delta-sun*along).length()<=bodyRadius*3+blockerRadius+std::max(0.,along)*std::tan(solarAngle);
+}
 inline Vec averageSample(Vec previous,Vec sample,unsigned count){return previous+(sample-previous)/double(count+1);}
 }

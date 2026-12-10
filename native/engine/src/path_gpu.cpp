@@ -24,6 +24,7 @@ uniform float spins[15];
 uniform vec4 airProfile[15]; // H, outer altitude, density, reserved
 uniform vec3 airTint[15];
 uniform int airQuality,cloudsOn;
+uniform int eclipseMask[15],ringMask;
 uniform float cloudPhase;
 uniform vec3 forwardDir,rightDir,upDir;
 uniform vec2 viewport;
@@ -171,6 +172,7 @@ float ringTransmission(vec3 p,vec3 direction){
  return exp(-tau/max(.025,abs(k)));
 }
 float saturnShadow(int id,vec3 p,vec3 light){
+ if((ringMask&(1<<id))==0)return 1.;
  vec3 q=(spheres[id].xyz-spheres[6].xyz+p*spheres[id].w)/spheres[6].w;
  return ringTransmission(q,light);
 }
@@ -180,7 +182,7 @@ float solarClear(int id,vec3 p,vec3 direction){
  vec3 origin=p*spheres[id].w;
  float sunDistance=length(relativeCenter(0,id,origin));
  for(int j=1;j<15;j++){
-  if(j==id)continue;
+  if((eclipseMask[id]&(1<<j))==0)continue;
   vec3 q=relativeCenter(j,id,origin)/spheres[j].w;
   float b=dot(q,direction);
   if(b<=0.||b*spheres[j].w>=sunDistance)continue;
@@ -242,6 +244,14 @@ vec3 lightTransmission(int id,vec3 p,vec3 direction){
  if(a.z<=0.)return vec3(1.);
  float r=length(p),outer=1.+a.y;
  if(r>=outer)return vec3(1.);
+ // At low quality use the analytic exponential column for near-vertical rays.
+ float mu=dot(p,direction)/max(r,1e-6);
+ if(airQuality==0&&mu>.65){
+  float H=max(a.x,1e-6),alt=max(0.,r-1.),tau=a.z*sqrt(H);
+  float column=max(0.,exp(-alt/H)-exp(-a.y/H))/mu;
+  float aerosol=max(0.,exp(-alt/(.45*H))-exp(-a.y/(.45*H)))/mu;
+  return exp(-tau*(airExtinction(id)*.85*column+vec3(.15*aerosol))-vec3(cloudOptical(id,p,direction)));
+ }
  float b=dot(p,direction);
  float h=b*b+outer*outer-r*r;
  float len=max(0.,-b+sqrt(max(0.,h)));
@@ -335,12 +345,17 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
   cuts[1]=clamp(-sqrt(ch),begin,end);cuts[4]=clamp(sqrt(ch),begin,end);
   cuts[2]=clamp(-sqrt(max(0.,ci)),cuts[1],cuts[4]);cuts[3]=clamp(sqrt(max(0.,ci)),cuts[2],cuts[4]);
  }else for(int j=1;j<5;j++)cuts[j]=end;
- int multiSegment=int(rnd()*5.),multiStep=int(rnd()*float(steps));
+ float multiPosition=mix(begin,end,rnd());
  for(int j=0;j<5;j++){
  float lo=cuts[j],hi=cuts[j+1];if(hi<=lo)continue;
- float ds=(hi-lo)/float(steps);
+ float midRadius=length(ray*(.5*(lo+hi))-perp);
+ bool cloudBand=id==3&&cloudsOn!=0&&midRadius>=CLOUD_BASE&&midRadius<=CLOUD_TOP;
+ int count=clamp(int(ceil(float(steps)*(hi-lo)/max(end-begin,1e-8))),3,steps);
+ if(cloudBand)count=clamp(count,airQuality>=2?8:4,airQuality>=2?16:8);
+ float ds=(hi-lo)/float(count);
+ int chosen=multiPosition>=lo&&multiPosition<hi?clamp(int((multiPosition-lo)/ds),0,count-1):-1;
  for(int k=0;k<24;k++){
-  if(k>=steps)break;
+  if(k>=count)break;
   vec3 p=ray*(lo+(float(k)+.5)*ds)-perp;
   float altitude=length(p)-1.;
   if(altitude<0.)continue;
@@ -363,7 +378,7 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
    vec3 tint=clamp(airTint[id],vec3(0.),vec3(1.));
    source=SUN*omega*visible*lightTransmission(id,p,light)*(mol*phaseR*tint+aer*phaseM*.8+vec3(cloud*.94*(.65*phaseM+.35/(4.*PI))));
   }
-  if(airQuality>0&&j==multiSegment&&k==multiStep)source+=multipleAir(id,p,ray,sunCenter,sunRadius)*float(5*steps);
+  if(airQuality>0&&k==chosen)source+=multipleAir(id,p,ray,sunCenter,sunRadius)*(end-begin)/ds;
   vec3 segment=exp(-sigma*ds);
   scatter+=trans*source*(1.-segment)/max(sigma,vec3(1e-8));
   trans*=segment;
@@ -647,6 +662,7 @@ bool PathGpu::resize(int w,int h){
 }
 bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars,bool virtualTextures,int cacheMiB,bool atmosphere,int quality,bool clouds){
  if(!init())return false;
+ scale=std::min(scale,quality==0?.50:quality==1?.75:1.);
  int w=std::max(1,int(GetScreenWidth()*std::clamp(scale,.25,1.))),h=std::max(1,int(GetScreenHeight()*std::clamp(scale,.25,1.)));
  if(!resize(w,h))return false;
  bool guidesOn=guides_.resize(w,h);
@@ -706,6 +722,22 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
    dirs[4*i]=float(d.x);dirs[4*i+1]=float(d.y);dirs[4*i+2]=float(d.z);dirs[4*i+3]=1;flux[3*i]=float(f.x);flux[3*i+1]=float(f.y);flux[3*i+2]=float(f.z);}
   float viewport[]={float(w),float(h)};int reflect=reflected?1:0;
   float air[N*4]{},tints[N*3]{};
+  int masks[N]{},ringMask=0;
+  // Broad phase in double precision; masks are conservative across the
+  // atmosphere and ring extent. Most bodies have no possible eclipse.
+  for(int id=1;id<N;++id){
+   Vec here=solarBodyPosition(id,jd),sun=(here*-1).unit();double distance=here.length(),bodyR=solarBodyRadius(id)/auKm;
+   double angular=std::asin(std::min(1.,solarBodyRadius(0)/auKm/std::max(distance,1e-9)));
+   for(int j=1;j<N;++j)if(j!=id){
+    Vec delta=solarBodyPosition(j,jd)-here;double along=delta.dot(sun),r=solarBodyRadius(j)/auKm;
+    if(along<=-bodyR*3||along>=distance+bodyR*3)continue;
+    double reach=bodyR*3+r+std::max(0.,along)*std::tan(angular);
+    if((delta-sun*along).length()<=reach)masks[id]|=1<<j;
+   }
+   Vec saturn=solarBodyPosition(6,jd)-here;double along=saturn.dot(sun),ringR=solarBodyRadius(6)/auKm*2.42;
+   if(id==6||(along>-bodyR*3&&along<distance+bodyR*3&&(saturn-sun*along).length()<=bodyR*3+ringR+std::max(0.,along)*std::tan(angular)))ringMask|=1<<id;
+  }
+  uniform(trace_,"eclipseMask[0]",masks,SHADER_UNIFORM_INT,N);uniform(trace_,"ringMask",&ringMask,SHADER_UNIFORM_INT);
   for(int id=0;id<N;++id){
    const auto& a=airProfiles[id];air[id*4]=float(a.scaleHeight);air[id*4+1]=float(a.thickness);air[id*4+2]=atmosphere?float(a.density):0.f;
    tints[id*3]=float(a.tint.x);tints[id*3+1]=float(a.tint.y);tints[id*3+2]=float(a.tint.z);
