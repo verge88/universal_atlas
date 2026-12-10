@@ -22,7 +22,8 @@ import hashlib
 import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
-CATALOG = ROOT / "native/engine/assets/scientific-planet-sources.json"
+CATALOG = Path(__file__).with_name("scientific-planet-sources.json")
+if not CATALOG.is_file(): CATALOG = ROOT / "native/engine/assets/scientific-planet-sources.json"
 
 def run(*args):
     subprocess.run([str(x) for x in args], check=True)
@@ -99,7 +100,7 @@ def download_original(body,directory):
     target.with_suffix(".download.json").write_text(json.dumps({"url":url,"sha256":digest.hexdigest(),"bytes":total,"credit":product["credit"]},indent=2),encoding="utf-8")
     return target
 
-def import_map(source,body,out,width,layout_confirmed,region=None):
+def import_map(source,body,out,width,layout_confirmed,region=None,resume=False):
     if not layout_confirmed:
         raise ValueError("confirm verified -180..180 east-positive, north-up global layout")
     w,h,bands=source_info(source)
@@ -119,7 +120,11 @@ def import_map(source,body,out,width,layout_confirmed,region=None):
     for level,layer in regional_tiles(depth,region):
         if not layer:continue
         size=4*RES*(2**level)
-        with tempfile.TemporaryDirectory(prefix="atlas-science-") as tmp:
+        if resume and all((dest/f"{tile[-1]}.rgba").is_file() and (dest/f"{tile[-1]}.rgba").stat().st_size==SIDE*SIDE*4 for tile in layer) and (size!=8192 or preview.is_file()):
+            count+=len(layer)
+            print(f"{body}: level {level}/{depth}, {count} pages already prepared",flush=True)
+            continue
+        with tempfile.TemporaryDirectory(prefix="atlas-science-",dir=out) as tmp:
             raw=Path(tmp)/"mip.bin"
             run("gdal_translate","-q","--config","GDAL_CACHEMAX","256",
                 "-of","ENVI","-co","INTERLEAVE=BIP","-ot","Byte",
@@ -135,6 +140,9 @@ def import_map(source,body,out,width,layout_confirmed,region=None):
                 del image
             for tile in layer:
                 path=dest/f"{tile[-1]}.rgba"
+                if resume and path.is_file() and path.stat().st_size==SIDE*SIDE*4:
+                    count+=1
+                    continue
                 page=sample_page(pixels,tile)
                 temp=path.with_suffix(".tmp")
                 temp.write_bytes(page.tobytes())
