@@ -21,5 +21,11 @@ int main(){try{
  if((earth+(moon-earth)/82.30056-bary).length()>1e-12)throw std::runtime_error("Earth-Moon barycentre");
  Vec face=spinVector((earth-moon).unit(),bodySpin(moonId,jd));if(face.x<.99)throw std::runtime_error("Approximate tidal locking");
  }
+ const double a[]={421800,671100,1070400,1882700,238400};
+ for(int id=firstOuterMoon;id<=lastSolarBody;++id){
+ Vec rel=satelliteRelative(id,2460000.),p=solarBodyPosition(id,2460000.)-solarBodyPosition(satelliteParent(id),2460000.);
+ if((p-rel).length()>1e-12||std::abs(rel.length()*auKm-a[id-firstOuterMoon])>a[id-firstOuterMoon]*.02)throw std::runtime_error("Satellite parent-relative orbit");
+ if(!isLandable(id)||solarBodyRadius(id)<=0)throw std::runtime_error("Satellite metadata");
+ }
  std::cout<<"Body visual tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

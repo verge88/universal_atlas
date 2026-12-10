@@ -61,3 +61,5 @@ Native solar bodies automatically render observation-derived globe maps when res
 Rocky planet approach now links the atlas camera to a local rotating terrain frame and samples mapped surface colors; geometry is still procedural.
 
 Atmospheric orbital shells and optional measured Mars MOLA elevations integrated in native terrain.
+
+Native solar system includes five additional moons and optional measured lunar LOLA topography.
