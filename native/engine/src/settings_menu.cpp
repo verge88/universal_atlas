@@ -73,11 +73,11 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
  case 6:r.toggle("Gravitational lensing",p.lensing);r.toggle("Accretion disk",p.disk);r.toggle("Relativistic brightness",p.shift);r.toggle("Disk texture animation",p.diskMotion);break;
  case 8:r.toggle("Compatibility mode",p.compatibility);r.toggle("HDR planet framebuffer",p.hdr,!p.compatibility);r.slider("Exposure (EV)",p.exposure,-3,3,.1);r.toggle("Bloom (HDR only)",p.bloom,!p.compatibility);r.toggle("Terrain microdetail",p.materialDetail,!p.compatibility);text(p.compatibility?"Safe planet rendering; advanced effects disabled.":"Experimental PBR/HDR; compatibility mode if unstable.",x,r.y+3,12,muted);break;
  case 9:{
-  r.toggle("Orbital path tracing",p.pathTracing);
+  r.toggle("Global path tracing",p.pathTracing);
   double b=p.pathBounces;r.slider("Path vertices",b,2,6,1);p.pathBounces=int(b);
   r.slider("Ray tracing render scale",p.pathScale,.25,1,.05);
   r.toggle("Reflected planetary light",p.reflectedLight);r.toggle("Adapt exposure to distance",p.autoExposure);
-  text("Orbit: traced solid bodies only; terrain uses raster.",x,r.y+3,12,muted);break;
+  text("Globes + terrain; atmospheric volumes remain raster.",x,r.y+3,12,muted);break;
  }
  case 7:r.toggle("HUD / navigation menu",draft_.hud);r.toggle("FPS counter",p.showFps);r.toggle("Catalog provenance",p.showProvenance);r.slider("Interface scale",p.uiScale,.75,2.5,.05);r.slider("Font scale",p.fontScale,.75,1.25,.05);text("F10 opens settings even when HUD is hidden.",x,r.y+3,12,muted);break;
  }

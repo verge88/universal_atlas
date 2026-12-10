@@ -20,5 +20,8 @@ struct PlanetEffects {
  bool bloom=true,materialDetail=true,hdr=true,compatibility=true;
  Vec actualSun{};
  Lighting lighting;
+ bool pathTracing=false,pathReflected=true;
+ int pathBounces=4;
+ double pathScale=.5;
 };
 }

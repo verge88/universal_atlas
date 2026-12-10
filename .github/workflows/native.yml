@@ -167,13 +167,15 @@ jobs:
           grep -q 'Path tracing initialized:' native-smoke.log
           grep -q 'Path tracing accumulated 4 samples' native-smoke.log
           grep -q 'Path tracing day-side pixel validated' native-smoke.log
+          grep -q 'Terrain path BVH:' native-smoke.log
+          grep -q 'Terrain path day-side pixel validated' native-smoke.log
           test -f native-smoke-0.png
           test -f native-smoke-1.png
           test -f native-smoke-2.png
           test -f native-smoke-3.png
           test -f native-smoke-4.png
           test -f native-smoke-5.png
-          for i in 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38; do test -f native-smoke-$i.png; done
+          for i in 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40; do test -f native-smoke-$i.png; done
       - name: Real keyboard regression test
         if: runner.os == 'Linux'
         working-directory: dist

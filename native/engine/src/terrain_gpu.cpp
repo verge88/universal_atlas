@@ -7,7 +7,7 @@
 #include <type_traits>
 namespace ua {
 TerrainGpu::~TerrainGpu(){try{worker_.drain();}catch(...){}reset();}
-void TerrainGpu::reset(){worker_.drain();activeTiles_.clear();for(auto& [id,p]:cache_)UnloadMesh(p.mesh);cache_.clear();if(ready_){material_.maps[MATERIAL_MAP_ALBEDO].texture.id=rlGetTextureIdDefault();material_.shader.id=rlGetShaderIdDefault();material_.shader.locs=rlGetShaderLocsDefault();UnloadMaterial(material_);}ready_=false;active_=0;}
+void TerrainGpu::reset(){++revision_;path_.invalidate();pathActive_=false;worker_.drain();activeTiles_.clear();for(auto& [id,p]:cache_)UnloadMesh(p.mesh);cache_.clear();if(ready_){material_.maps[MATERIAL_MAP_ALBEDO].texture.id=rlGetTextureIdDefault();material_.shader.id=rlGetShaderIdDefault();material_.shader.locs=rlGetShaderLocsDefault();UnloadMaterial(material_);}ready_=false;active_=0;}
 void TerrainGpu::upload(std::uint64_t id,const SurfaceMesh& data){
  Mesh mesh{};mesh.vertexCount=int(data.positions.size()/3);mesh.triangleCount=int(data.indices.size()/3);
  auto copy=[](const auto& a){using T=typename std::decay_t<decltype(a)>::value_type;auto* p=static_cast<T*>(MemAlloc(a.size()*sizeof(T)));std::memcpy(p,a.data(),a.size()*sizeof(T));return p;};
@@ -20,12 +20,12 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  auto tiles=terrainTiles(cam.position/cam.radiusM,budget,.28,19,cam.seed,cam.ocean,cam.dem.get(),cam.radiusM);
  // The six roots are generated once synchronously, providing a complete fallback.
  if(activeTiles_.empty()){
-  activeTiles_=terrainTiles({0,0,30},6);
+  activeTiles_=terrainTiles({0,0,30},6);++revision_;
   for(auto t:activeTiles_)upload(t.id,buildPatch(t,radius_,seed_,12,ocean_,dem_.get()));
  }
  if(auto batch=worker_.poll())for(auto& p:*batch)if(!cache_.contains(p.id))upload(p.id,p.mesh);
  std::vector<Tile> missing;for(auto t:tiles)if(!cache_.contains(t.id))missing.push_back(t);
- if(missing.empty())activeTiles_=tiles;
+ if(missing.empty()){if(activeTiles_.size()!=tiles.size()||!std::equal(activeTiles_.begin(),activeTiles_.end(),tiles.begin(),[](auto a,auto b){return a.id==b.id;}))++revision_;activeTiles_=tiles;}
  else if(!worker_.busy()){if(missing.size()>8)missing.resize(8);worker_.start(std::move(missing),radius_,seed_,ocean_,dem_);}
  // Protect both the visible frontier and currently requested frontier from eviction.
  for(auto t:activeTiles_)cache_.at(t.id).used=frame_;
@@ -43,6 +43,23 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  auto map=shaders_.surfaceMap();if(map.id&&material_.shader.id!=rlGetShaderIdDefault())material_.maps[MATERIAL_MAP_ALBEDO].texture=map;
  else material_.maps[MATERIAL_MAP_ALBEDO].texture={rlGetTextureIdDefault(),1,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
  shaders_.sky();
+ pathActive_=false;
+ if(effects.pathTracing){
+  try{
+   if(path_.needsGeometry(cam,revision_)){
+    std::vector<TraceTriangle> tris;tris.reserve(activeTiles_.size()*384);
+    for(const auto& t:activeTiles_){const auto& patch=cache_.at(t.id);const auto& mesh=patch.mesh;Vec origin=patch.origin-cam.position;
+     auto pos=[&](int i){return origin+Vec{mesh.vertices[3*i],mesh.vertices[3*i+1],mesh.vertices[3*i+2]};};
+     auto normal=[&](int i){return Vec{mesh.normals[3*i],mesh.normals[3*i+1],mesh.normals[3*i+2]};};
+     auto col=[&](int i){return Vec{mesh.colors[4*i]/255.,mesh.colors[4*i+1]/255.,mesh.colors[4*i+2]/255.};};
+     for(int j=0;j<mesh.triangleCount;++j){int a=mesh.indices[3*j],b=mesh.indices[3*j+1],c=mesh.indices[3*j+2];tris.push_back({pos(a),pos(b),pos(c),normal(a),normal(b),normal(c),(col(a)+col(b)+col(c))/3.,mesh.colors[4*a+3]<128&&mesh.colors[4*b+3]<128&&mesh.colors[4*c+3]<128});}
+    }
+    path_.geometry(std::move(tris),cam.position,revision_);
+   }
+   pathActive_=path_.draw(cam,effects,map);
+   if(pathActive_)return;
+  }catch(const std::exception& e){TraceLog(LOG_WARNING,"Terrain path fallback: %s",e.what());}
+ }else path_.invalidate();
  rlSetClipPlanes(nearPlane,farPlane);
  BeginMode3D(c);
  for(const auto& t:activeTiles_){const auto& p=cache_.at(t.id);Vec d=(p.origin-cam.position)*scale;

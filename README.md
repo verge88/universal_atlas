@@ -65,3 +65,5 @@ Atmospheric orbital shells and optional measured Mars MOLA elevations integrated
 Native solar system includes five additional moons and optional measured lunar LOLA topography.
 
 Native photometric lighting: inverse-square stellar flux, single-bounce planetary light, approximate eclipses, luminosity-aware catalog points; high-DPI interface with independent font and UI scale.
+
+Experimental native global path tracing for orbital spheres and local terrain triangles: finite solar disk, shadow rays, multi-bounce diffuse/specular transport, progressive HDR accumulation and terrain BVH. F10 > Lighting. See native README for scope and limitations.
