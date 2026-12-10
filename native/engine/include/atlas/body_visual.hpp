@@ -23,6 +23,19 @@ inline std::optional<PlanetRayInterval> planetRayInterval(double b,double impact
  if(hi<=lo)return {};
  return PlanetRayInterval{lo,hi};
 }
+// Reference orbital photometry equations; GLSL mirrors these functions.
+inline double planetSolarIncidence(double mu,double angularRadius){
+ double a=std::max(angularRadius,1e-5),x=std::clamp((mu+a)/(2.*a),0.,1.);
+ return mu>=a?mu:mu<=-a?0.:a*x*x;
+}
+inline double planetLunarLambert(double mu0,double mu,double weight){
+ mu0=std::max(0.,mu0);
+ return (1.-weight)*mu0+weight*2.*mu0/std::max(.015,mu0+std::max(0.,mu));
+}
+inline double planetAirMass(double mu,double H){
+ double c=std::max(mu,0.);
+ return 2./std::max(.001,c+std::sqrt(c*c+2.*std::max(H,1e-6)));
+}
 inline constexpr double earthCloudBase=.00035,earthCloudTop=.0028;
 inline double earthCloudVertical(double altitude){
  auto smooth=[](double x){x=std::clamp(x,0.,1.);return x*x*(3.-2.*x);};
