@@ -156,20 +156,57 @@ vec3 orbitalMaterial(vec3 p,vec3 base,float resolution){
  return mix(orbitalLevel(cube,lo,base),orbitalLevel(cube,hi,base),fract(lod));
 }
 const vec3 RING_NORMAL=vec3(.4498,.89313,0.);
-float ringTau(float r){
+const float RING_INNER=74658./58232.,RING_OUTER=140220./58232.;
+// A finite optical slab (roughly 116 m full thickness at Saturn).
+const float RING_HALF_HEIGHT=.000001;
+float ringTau(float r,float footprint){
  float km=r*58232.;
  if(km<74658.||km>140220.)return 0.;
  float op=km<92000.?.27:km<117580.?.89:km<122170.?.055:km<136775.?.66:km>139900.?.30:.02;
- return -log(max(.02,1.-op*(.85+.10*sin(km*.032)+.05*sin(km*.091))));
+ float bands=.85+.10*sin(km*.032)*(1.-smoothstep(.5,3.,footprint*58232.*.032))+.05*sin(km*.091)*(1.-smoothstep(.5,3.,footprint*58232.*.091));
+ return -log(max(.02,1.-op*bands));
 }
-// Finite thickness slab optical depth with radial extent and plane angle.
+// Clip a ray against a cylinder in the ring plane.
+bool cylinderInterval(vec3 p,vec3 d,float radius,out float lo,out float hi){
+ float dd=dot(d,d);
+ if(dd<1e-12){lo=-1e30;hi=1e30;return dot(p,p)<=radius*radius;}
+ float b=-dot(p,d)/dd;vec3 closest=p+d*b;
+ float h=(radius*radius-dot(closest,closest))/dd;
+ if(h<0.)return false;
+ lo=b-sqrt(h);hi=b+sqrt(h);return true;
+}
+// Two radial intervals after removing the inner hole. This also handles a
+// ray inside the slab and almost parallel to the ring plane.
+vec4 ringIntervals(vec3 p,vec3 direction,float limit){
+ float z=dot(p,RING_NORMAL),k=dot(direction,RING_NORMAL);
+ float lo=0.,hi=limit;
+ if(abs(k)<1e-9){if(abs(z)>RING_HALF_HEIGHT)return vec4(0.);}
+ else{
+  float a=(-RING_HALF_HEIGHT-z)/k,b=(RING_HALF_HEIGHT-z)/k;
+  lo=max(lo,min(a,b));hi=min(hi,max(a,b));
+ }
+ if(hi<=lo)return vec4(0.);
+ vec3 rp=p-RING_NORMAL*z,rd=direction-RING_NORMAL*k;
+ float a,b;
+ if(!cylinderInterval(rp,rd,RING_OUTER,a,b))return vec4(0.);
+ lo=max(lo,a);hi=min(hi,b);
+ if(hi<=lo)return vec4(0.);
+ if(cylinderInterval(rp,rd,RING_INNER,a,b)){
+  float cut0=clamp(a,lo,hi),cut1=clamp(b,cut0,hi);
+  if(cut1>cut0)return vec4(lo,cut0,cut1,hi);
+ }
+ return vec4(lo,hi,0.,0.);
+}
 float ringTransmission(vec3 p,vec3 direction){
- float k=dot(direction,RING_NORMAL);
- if(abs(k)<1e-6)return 1.;
- float t=-dot(p,RING_NORMAL)/k;
- if(t<=0.)return 1.;
- float tau=ringTau(length(p+direction*t));
- return exp(-tau/max(.025,abs(k)));
+ vec4 cuts=ringIntervals(p,direction,1e8);
+ float optical=0.;
+ for(int j=0;j<2;j++){
+  float lo=cuts[j*2],hi=cuts[j*2+1];if(hi<=lo)continue;
+  float ds=(hi-lo)/6.;
+  for(int i=0;i<6;i++)optical+=ringTau(length(p+direction*(lo+(float(i)+.5)*ds)),ds)*ds/(2.*RING_HALF_HEIGHT);
+  if(optical>18.)return 0.;
+ }
+ return exp(-optical);
 }
 float saturnShadow(int id,vec3 p,vec3 light){
  if((ringMask&(1<<id))==0)return 1.;
@@ -178,7 +215,7 @@ float saturnShadow(int id,vec3 p,vec3 light){
 }
 // A sampled finite solar disk also produces moving eclipse umbra/penumbra
 // in the participating medium, not just on the opaque surface.
-float solarClear(int id,vec3 p,vec3 direction){
+float solidSolarClear(int id,vec3 p,vec3 direction){
  vec3 origin=p*spheres[id].w;
  float sunDistance=length(relativeCenter(0,id,origin));
  for(int j=1;j<15;j++){
@@ -189,8 +226,9 @@ float solarClear(int id,vec3 p,vec3 direction){
   vec3 v=q-b*direction;
   if(dot(v,v)<1.)return 0.;
  }
- return saturnShadow(id,p,direction);
+ return 1.;
 }
+float solarClear(int id,vec3 p,vec3 direction){return solidSolarClear(id,p,direction)*saturnShadow(id,p,direction);}
 const float CLOUD_BASE=1.00035,CLOUD_TOP=1.0028;
 float cloudDensity(int id,vec3 p){
  if(id!=3||cloudsOn==0)return 0.;
@@ -391,25 +429,39 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
  coverage=1.-(1.-coverage)*dot(trans,vec3(1./3.));
 }
 void primaryRings(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
- float r=spheres[6].w;
- vec3 q=spheres[6].xyz/r;
- float k=dot(ray,RING_NORMAL);
- if(abs(k)<1e-6)return;
- float t=dot(q,RING_NORMAL)/k;
- if(t<=0.||t*r>=solid.t)return;
- vec3 p=ray*t-q;
- float tau=ringTau(length(p));if(tau<=0.)return;
- float opacity=1.-exp(-tau/max(.025,abs(k)));
- vec3 sunCenter=(spheres[0].xyz-spheres[6].xyz)/r-p;
- float omega=solidAngle(spheres[0].w/r,sunCenter);
- vec3 light=coneSample(sunCenter,omega);
- float b=dot(p,light),visible=b<0.&&dot(p,p)-b*b<1.?0.:1.;
- // Optical depth accounts for self-shadowing through the ring layer.
- float mu=max(.025,abs(dot(light,RING_NORMAL)));
- float illumination=mu*(1.-exp(-tau/mu))/max(tau,.001);
- vec3 source=vec3(.73,.65,.52)*SUN*omega*visible*illumination/PI;
- radiance=source*opacity+radiance*(1.-opacity);
- coverage=opacity+coverage*(1.-opacity);
+ float r=spheres[6].w;vec3 origin=-spheres[6].xyz/r;
+ vec4 cuts=ringIntervals(origin,ray,solid.t/r);
+ if(cuts.y<=cuts.x&&cuts.w<=cuts.z)return;
+ vec3 sunCenter=(spheres[0].xyz-spheres[6].xyz)/r;
+ vec3 lightSum=vec3(0.);float trans=1.;
+ for(int j=0;j<2;j++){
+  float lo=cuts[j*2],hi=cuts[j*2+1];if(hi<=lo)continue;
+  int count=abs(dot(ray,RING_NORMAL))>.02?3:12;
+  float ds=(hi-lo)/float(count);
+  for(int i=0;i<12;i++){
+   if(i>=count||trans<.002)break;
+   float t=lo+(float(i)+.5)*ds;
+   vec3 p=origin+ray*t;
+   float footprint=t*1.154700538/max(1.,viewport.y*max(.025,abs(dot(ray,RING_NORMAL))));
+   float tau=ringTau(length(p),footprint);
+   if(tau<=0.)continue;
+   float opacity=1.-exp(-tau*ds/(2.*RING_HALF_HEIGHT));
+   vec3 toSun=sunCenter-p;
+   float omega=solidAngle(spheres[0].w/r,toSun);
+   vec3 light=coneSample(toSun,omega);
+   float b=dot(p,light),visible=b<0.&&dot(p,p)-b*b<1.?0.:1.;
+   if(visible>0.)visible*=solidSolarClear(6,p,light);
+   float mu=max(.025,abs(dot(light,RING_NORMAL)));
+   // Average direct illumination through the ring optical column.
+   float illumination=mu*(1.-exp(-tau/mu))/max(tau,.001);
+   float band=.5+.5*sin(length(p)*340.)*(1.-smoothstep(.003,.012,footprint));
+   vec3 color=mix(vec3(.60,.54,.45),vec3(.87,.78,.62),band);
+   vec3 source=color*SUN*omega*visible*illumination/PI;
+   lightSum+=trans*opacity*source;trans*=1.-opacity;
+  }
+ }
+ radiance=lightSum+radiance*trans;
+ coverage=1.-(1.-coverage)*trans;
 }
 vec3 bodyColor(int id,vec3 n,float resolution){
  float lon=atan(n.z,n.x);

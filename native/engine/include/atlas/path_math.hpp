@@ -1,6 +1,7 @@
 #pragma once
 #include "atlas/core.hpp"
 #include <algorithm>
+#include <array>
 namespace ua {
 // Numerically stable ray/sphere intersection in sphere-radius units.
 // Direction is normalized; all calculations on the CPU reference are double.
@@ -60,6 +61,30 @@ inline bool potentialEclipse(Vec delta,Vec sun,double solarDistance,double bodyR
  double along=delta.dot(sun);
  if(along<=-bodyRadius*3||along>=solarDistance+bodyRadius*3)return false;
  return (delta-sun*along).length()<=bodyRadius*3+blockerRadius+std::max(0.,along)*std::tan(solarAngle);
+}
+// A finite annular slab ray segment for ring geometry reference tests.
+inline std::array<double,4> ringRayIntervals(Vec p,Vec d,Vec axis,double inner,double outer,double halfHeight,double limit){
+ axis=axis.unit();d=d.unit();
+ double z=p.dot(axis),k=d.dot(axis),lo=0.,hi=limit;
+ if(std::abs(k)<1e-12){if(std::abs(z)>halfHeight)return {};}
+ else {double a=(-halfHeight-z)/k,b=(halfHeight-z)/k;lo=std::max(lo,std::min(a,b));hi=std::min(hi,std::max(a,b));}
+ if(hi<=lo)return {};
+ Vec rp=p-axis*z,rd=d-axis*k;
+ auto cylinder=[&](double radius)->std::optional<std::array<double,2>>{
+  double dd=rd.dot(rd);
+  if(dd<1e-20){if(rp.dot(rp)<=radius*radius)return std::array<double,2>{-1e30,1e30};return {};}
+  double b=-rp.dot(rd)/dd;Vec closest=rp+rd*b;
+  double h=(radius*radius-closest.dot(closest))/dd;
+  if(h<0.)return {};
+  return std::array<double,2>{b-std::sqrt(h),b+std::sqrt(h)};
+ };
+ auto outside=cylinder(outer);if(!outside)return {};
+ lo=std::max(lo,(*outside)[0]);hi=std::min(hi,(*outside)[1]);if(hi<=lo)return {};
+ if(auto hole=cylinder(inner)){
+  double a=std::clamp((*hole)[0],lo,hi),b=std::clamp((*hole)[1],a,hi);
+  if(b>a)return {lo,a,b,hi};
+ }
+ return {lo,hi,0.,0.};
 }
 inline Vec averageSample(Vec previous,Vec sample,unsigned count){return previous+(sample-previous)/double(count+1);}
 }

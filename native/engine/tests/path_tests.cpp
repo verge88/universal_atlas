@@ -51,5 +51,11 @@ int main(){try{
  check(potentialEclipse({0,0,10},{0,0,1},100,1,.2,.004),"eclipse candidate on solar axis");
  check(!potentialEclipse({10,0,10},{0,0,1},100,1,.2,.004),"reject lateral eclipse candidate");
  check(!potentialEclipse({0,0,110},{0,0,1},100,1,.2,.004),"reject beyond Sun");
+ auto vertical=ringRayIntervals({1.8,1,0},{0,-1,0},{0,1,0},1.3,2.4,.001,100.);
+ check(std::abs(vertical[1]-vertical[0]-.002)<1e-12,"ring vertical optical slab");
+ auto edgeOn=ringRayIntervals({-3,0,0},{1,0,0},{0,1,0},1.3,2.4,.001,100.);
+ check(std::abs(edgeOn[0]-.6)<1e-12&&std::abs(edgeOn[1]-1.7)<1e-12&&std::abs(edgeOn[2]-4.3)<1e-12&&std::abs(edgeOn[3]-5.4)<1e-12,"ring edge-on annulus segments");
+ auto hole=ringRayIntervals({0,1,0},{0,-1,0},{0,1,0},1.3,2.4,.001,100.);
+ check(hole[1]==hole[0]&&hole[3]==hole[2],"ring inner hole");
  std::cout<<"Path transport math passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
