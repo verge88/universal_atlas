@@ -1,6 +1,6 @@
 # Optional advanced graphics pack
 
-Use the GitHub Actions workflow **Advanced graphics assets** (manual dispatch with observations enabled) or build locally. Copy the resulting data/graphics directory beside UniversalAtlas.exe. Restart the simulator with modern stellar shaders and HDR enabled. The ordinary executable and the safe mode work without this pack.
+Use the GitHub Actions workflow **Advanced graphics assets** (runs on graphics-related PRs, or manual dispatch with observations enabled) or build locally. Copy the resulting data/graphics directory beside UniversalAtlas.exe. Restart the simulator with modern stellar shaders and HDR enabled. The ordinary executable and the safe mode work without this pack.
 
 ## Python tools
 

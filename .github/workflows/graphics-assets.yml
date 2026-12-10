@@ -33,7 +33,7 @@ jobs:
           build/graphics/atlas-particle-bake build/graphics/particles.spv graphics-pack/data/graphics/particles.uaf
           python tools/graphics/prepare.py ocio builtin --input-space "Linear Rec.709 (sRGB)" --out graphics-pack/data/graphics/display-lut.uaf
       - name: Fetch real observational detail
-        if: github.event_name == 'workflow_dispatch' && inputs.observations
+        if: github.event_name == 'pull_request' || inputs.observations
         run: python tools/graphics/prepare.py demo-observations --out graphics-pack/data/graphics
       - uses: actions/upload-artifact@v4
         with:
