@@ -128,7 +128,9 @@ float surfacePattern(vec3 n){
  float lane=mix(smoothstep(.02,.17,coarse.y),smoothstep(.025,.16,fine.y),blend);
  float core=mix(1.-smoothstep(.22,.80,coarse.x),1.-smoothstep(.18,.75,fine.x),blend);
  float activeRegion=uaStellarValueNoise(p*5.+vec3(t*.014,0,0));
- float spots=smoothstep(.74,.87,activeRegion)*(.5+.5*uaStellarValueNoise(p*21.));
+ float penumbra=smoothstep(.69,.80,activeRegion);
+ float umbra=smoothstep(.80,.91,activeRegion);
+ float spots=(.38*penumbra+.62*umbra)*(.58+.42*uaStellarValueNoise(p*21.));
  float faculae=smoothstep(.57,.74,activeRegion)*(1.-smoothstep(.76,.88,activeRegion))*(.5+.5*uaStellarValueNoise(p*32.));
  float pulse=.035*sin(t*1.6+6.2831853*uaStellarValueNoise(p*16.));
  float heat=clamp(.48+.62*lane+.22*core-.38*spots*surfaceOptions.w+.15*faculae*surfaceOptions.w+pulse,.17,1.55);
@@ -142,7 +144,7 @@ float prominence(vec3 ray,vec3 p,float b,float time){
  for(int j=0;j<6;j++){
   float id=float(j)+stellarSeed;
   float latitude=(hash(vec3(id,8,23))-.5)*1.5;
-  float longitude=6.2831853*hash(vec3(id,12,4))+time*.035*(1.-.24*sin(latitude)*sin(latitude))-stellarSeed*.013;
+  float longitude=6.2831853*hash(vec3(id,12,4))+time*.035*(1.-.24*sin(latitude)*sin(latitude))+stellarSeed*.013;
   vec3 radial=vec3(cos(latitude)*cos(longitude),sin(latitude),cos(latitude)*sin(longitude));
   vec3 tangent=normalize(cross(vec3(0,1,0),radial));
   vec3 plane=normalize(cross(radial,tangent));
@@ -330,12 +332,12 @@ bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int
  if(it==fallbackSurfaces_.end())it=std::min_element(fallbackSurfaces_.begin(),fallbackSurfaces_.end(),[](const auto& a,const auto& b){return a.used<b.used;});
  auto& cache=*it;cache.used=++fallbackFrame_;
  const std::array<double,18> view{right.x,right.y,right.z,up.x,up.y,up.z,forward.x,forward.y,forward.z,center.x,center.y,center.z,x0,y0,width,height,double(w),double(h)};
- if(!cache.texture.id||cache.seed!=seed||cache.parameters!=parameters||cache.gain!=gain||cache.linear!=linear||cache.texture.width!=size){
+ if(!cache.texture.id||cache.seed!=seed||cache.parameters!=parameters||cache.view!=view||cache.gain!=gain||cache.linear!=linear||cache.texture.width!=size){
   const bool detail=surface_[1]>.5f;
   double warm=smoothUnit((tint.x-tint.z+.05)/.32);
   std::size_t count=std::size_t(size)*size;
   if(cache.view!=view||cache.geometry.size()!=count||cache.parameters[23]!=focal){
-   cache.geometry.assign(count,{});
+   cache.geometry.assign(count,{});++fallbackGeometryBuilds_;
    double pixelWidth=std::max(width,height)/size/focal*center.length();
    for(int row=0;row<size;++row)for(int col=0;col<size;++col){
     double x=x0+(col+.5)*width/size,y=y0+(row+.5)*height/size;

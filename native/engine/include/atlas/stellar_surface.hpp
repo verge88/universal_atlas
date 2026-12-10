@@ -60,6 +60,9 @@ inline bool prominenceOffLimb(Vec observer,Vec point){
  Vec closest=observer+ray*along;
  return closest.dot(closest)>1.00001;
 }
+inline double stellarSpotMask(double region){
+ return .38*smoothUnit((region-.69)/.11)+.62*smoothUnit((region-.80)/.11);
+}
 struct PhotosphereSample {double lane,heat,spots,faculae;};
 inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,double time,double fine,double activity){
  double angle=.035*time*(1.-.24*normal.y*normal.y),c=std::cos(angle),ss=std::sin(angle);
@@ -70,7 +73,7 @@ inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,
  double fineCell=surfaceNoise(warped*38.+Vec{0.,0.,time*.93},seed^0x2479u);
  double lane=std::lerp(smoothUnit(std::abs(cell-.5)*8.),smoothUnit(std::abs(fineCell-.5)*9.),std::clamp(fine,0.,1.)*.65);
  double region=surfaceNoise(q*5.+Vec{time*.026,0.,0.},seed^0x37a2u);
- double spots=smoothUnit((region-.70)*7.)*(.55+.45*surfaceNoise(q*23.,seed^0x5219u));
+ double spots=stellarSpotMask(region)*(.58+.42*surfaceNoise(q*23.,seed^0x5219u));
  double facula=smoothUnit((region-.56)*8.)*(1.-smoothUnit((region-.76)*9.));
  double heat=std::clamp(.46+.68*lane+.22*cell-.36*spots*std::clamp(activity,0.,2.)+.12*facula*std::clamp(activity,0.,2.),.17,1.55);
  return {lane,heat,spots,facula};

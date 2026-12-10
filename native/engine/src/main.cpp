@@ -233,12 +233,14 @@ int main(int argc,char** argv){
      UnloadImage(im);return data;
     };
     auto first=frame(0,true,safe?"native-smoke-star-compatible.png":"native-smoke-star-glsl.png");
+    auto geometryBuilds=probe.fallbackGeometryBuilds();
     auto repeat=frame(0,true);
     auto next=frame(2.4,true,safe?"native-smoke-star-compatible-later.png":"native-smoke-star-glsl-later.png");
     auto normal=frame(0,false);
-    auto noCorona=frame(0,true,nullptr,false);
-    std::size_t changed=0,modeChanged=0,lit=0,coronaChanged=0;for(std::size_t i=0;i<first.size();++i){if(std::abs(int(first[i])-int(next[i]))>4)++changed;if(std::abs(int(first[i])-int(normal[i]))>4)++modeChanged;if(first[i]>40)++lit;if(std::abs(int(first[i])-int(noCorona[i]))>3)++coronaChanged;}
+    std::size_t changed=0,modeChanged=0,lit=0;for(std::size_t i=0;i<first.size();++i){if(std::abs(int(first[i])-int(next[i]))>4)++changed;if(std::abs(int(first[i])-int(normal[i]))>4)++modeChanged;if(first[i]>40)++lit;}
     ok=ok&&(probe.usingFallback()==safe)&&first==repeat&&changed>first.size()/20&&modeChanged>first.size()/20&&lit>first.size()/2;
+    if(safe)ok=ok&&geometryBuilds==1&&probe.fallbackGeometryBuilds()==geometryBuilds;
+    TraceLog(LOG_INFO,"Photosphere geometry builds: %zu",probe.fallbackGeometryBuilds());
     TraceLog(LOG_INFO,"Stellar animation: safe=%d frozen=%d changed=%zu mode=%zu lit=%zu",int(safe),int(first==repeat),changed,modeChanged,lit);
     auto coronaFrame=[&](bool enabled){
      BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);

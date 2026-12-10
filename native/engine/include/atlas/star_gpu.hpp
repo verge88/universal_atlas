@@ -26,6 +26,7 @@ class StarGpu {
  };
  std::array<FallbackSurface,3> fallbackSurfaces_{};
  std::uint64_t fallbackFrame_{};
+ std::size_t fallbackGeometryBuilds_{};
  void drawFallbackCorona(const Object& star,const Camera& cam,int w,int h,bool linear,double exposure);
  bool drawFallbackSurface(const Object& star,const Camera& cam,int w,int h,bool linear,double exposure);
  void release() noexcept;
@@ -42,6 +43,7 @@ class StarGpu {
  bool usingFallback()const{return forceCompatibility_||fallback_;}
  void draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model=false,bool linear=false,bool halos=true,double exposure=0);
  void invalidate(){resident_.clear();}
+ std::size_t fallbackGeometryBuilds()const{return fallbackGeometryBuilds_;}
  std::size_t uploads()const{return uploads_;}
 };
 }

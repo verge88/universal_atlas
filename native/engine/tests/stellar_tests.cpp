@@ -46,6 +46,7 @@ int main(){try{
  check(!compatibilitySphereHit({0,0,3},{1,0,0},.02),"empty background");
  auto inside=compatibilitySphereHit({0,0,3},Vec{.15,0,1}.unit(),.02);
  check(inside&&inside->coverage==1&&inside->mu<1,"perspective limb");
+ check(stellarSpotMask(.60)==0&&stellarSpotMask(.95)==1&&stellarSpotMask(.75)>0&&stellarSpotMask(.75)<stellarSpotMask(.85),"umbra/penumbra mask");
  std::size_t visibleArcs=0;
  for(int k=0;k<8;++k){
   auto loop=stellarProminence(seed,k,0.),again=stellarProminence(seed,k,0.),later=stellarProminence(seed,k,4.);
