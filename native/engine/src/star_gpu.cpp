@@ -9,6 +9,40 @@
 namespace ua {
 namespace {
 constexpr int capacity=131072;
+constexpr int fallbackSurfaceSize=128;
+std::uint32_t stellarSeed(const Object& star){
+ std::uint32_t seed=2166136261u;
+ for(unsigned char ch:star.id){seed^=ch;seed*=16777619u;}
+ return seed;
+}
+double smoothUnit(double x){
+ x=std::clamp(x,0.,1.);
+ return x*x*(3.-2.*x);
+}
+double surfaceNoise(Vec p,std::uint32_t seed){
+ const int x=int(std::floor(p.x)),y=int(std::floor(p.y)),z=int(std::floor(p.z));
+ const double u=smoothUnit(p.x-x),v=smoothUnit(p.y-y),w=smoothUnit(p.z-z);
+ auto sample=[&](int i,int j,int k){
+  std::uint32_t h=seed^(std::uint32_t(x+i)*73856093u)^(std::uint32_t(y+j)*19349663u)^(std::uint32_t(z+k)*83492791u);
+  h=(h^(h>>16))*0x7feb352du;
+  h=(h^(h>>15))*0x846ca68bu;
+  return double(h>>16)/65535.;
+ };
+ auto slice=[&](int k){
+  return std::lerp(std::lerp(sample(0,0,k),sample(1,0,k),u),
+                   std::lerp(sample(0,1,k),sample(1,1,k),u),v);
+ };
+ return std::lerp(slice(0),slice(1),w);
+}
+unsigned char displayByte(double light,double gain,bool linear){
+ double c=std::max(0.,light*gain);
+ if(!linear){
+  c=std::clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);
+  c=c<=.0031308?12.92*c:1.055*std::pow(c,1./2.4)-.055;
+ }
+ return static_cast<unsigned char>(std::clamp(c,0.,1.)*255.+.5);
+}
+
 struct Instance{float hi[3],lo[3],color[3],properties[4],seed;};
 constexpr const char* vs=R"GLSL(#version 330 core
 layout(location=0) in vec2 corner;
@@ -166,7 +200,10 @@ void main(){
    float limb=.18+.82*pow(mu,.55);
    // Enhanced display mode reveals granules without changing incident irradiance.
    float level=mix(surfaceBrightness*1.7,min(surfaceBrightness,.95),surfaceOptions.y);
-   vec3 tint=mix(rgb,mix(rgb*.72,vec3(1.,.98,.93),smoothstep(.75,1.18,detail)),surfaceOptions.y*.38);
+   // False color brings out darker lanes while retaining the star's temperature tint.
+   vec3 dye=mix(vec3(1.,.52,.23),vec3(1.,.95,.80),smoothstep(.62,1.22,detail));
+   float warm=smoothstep(-.05,.27,rgb.r-rgb.b);
+   vec3 tint=rgb*mix(vec3(1.),dye,surfaceOptions.y*warm);
    light=tint*level*detail*limb;
   }else{
    if(renderPass==0||haloOn<.5||b<=0.)discard;
@@ -229,6 +266,8 @@ void StarGpu::release() noexcept{
  if(quad_)rlUnloadVertexBuffer(quad_);
  if(instances_)rlUnloadVertexBuffer(instances_);
  if(shader_&&shader_!=rlGetShaderIdDefault())rlUnloadShaderProgram(shader_);
+ if(fallbackSurface_.texture.id)UnloadTexture(fallbackSurface_.texture);
+ fallbackSurface_.texture={};
  vao_=quad_=instances_=shader_=0;ready_=false;resident_.clear();
 }
 void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure){
@@ -251,7 +290,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
    a.color[0]=float(col.x);a.color[1]=float(col.y);a.color[2]=float(col.z);
    a.properties[0]=float(mag);a.properties[1]=float(radius);
    a.properties[2]=float(std::clamp(1.0*std::pow(std::max(2500.,temp)/solarTemperature,1.15),.55,2.4));
-   a.properties[3]=float(type);unsigned hash=2166136261u;for(unsigned char ch:o.id){hash^=ch;hash*=16777619u;}a.seed=float(hash%4093u);data.push_back(a);
+   a.properties[3]=float(type);a.seed=float(stellarSeed(o)%4093u);data.push_back(a);
   }
   if(!data.empty())rlUpdateVertexBuffer(instances_,data.data(),int(data.size()*sizeof(Instance)),0);
   resident_=ids;residentModel_=model;++uploads_;
@@ -281,6 +320,68 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
  };
  if(hasDisc)pass(0);pass(1);
  rlEnableColorBlend();rlSetBlendMode(BLEND_ALPHA);rlEnableDepthMask();rlDisableDepthTest();
+}
+bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,float x,float y,float radius,bool linear,double exposure){
+ const auto seed=stellarSeed(star);
+ const auto tint=stellarTint(star),right=cam.right(),up=cam.up(),forward=cam.forward();
+ // Limit texture uploads while the camera is stationary. Pausing keeps the same phase.
+ const double time=std::floor(surface_[0]*24.)/24.;
+ const double gain=linear?1.:std::exp2(exposure);
+ const double fine=std::clamp((double(radius)-42.)/52.,0.,1.);
+ const std::array<double,16> parameters{right.x,right.y,right.z,up.x,up.y,up.z,
+  forward.x,forward.y,forward.z,tint.x,tint.y,tint.z,time,surface_[1],surface_[3],fine};
+ auto& cache=fallbackSurface_;
+ if(!cache.texture.id||cache.seed!=seed||cache.parameters!=parameters||cache.gain!=gain||cache.linear!=linear){
+  constexpr int size=fallbackSurfaceSize;
+  std::array<Color,size*size> pixels{};
+  const double angle=.035*time,c=std::cos(angle),s=std::sin(angle);
+  const bool detail=surface_[1]>.5f;
+  const double warm=smoothUnit((tint.x-tint.z+.05)/.32);
+  for(int row=0;row<size;++row)for(int col=0;col<size;++col){
+   const double sx=2.*(col+.5)/size-1.,sy=1.-2.*(row+.5)/size;
+   const double distance=std::hypot(sx,sy);
+   const double alpha=std::clamp((1.-distance)*size*.5+.5,0.,1.);
+   if(alpha==0.)continue;
+   const double mu=std::sqrt(std::max(0.,1.-distance*distance));
+   const Vec n=(right*sx+up*sy)/std::max(1.,distance)-forward*mu;
+   const Vec p{c*n.x+s*n.z,n.y,-s*n.x+c*n.z};
+   const double flow=surfaceNoise(p*6.+Vec{time*.4,0.,0.},seed)-.5;
+   const Vec q=p+Vec{flow*.037,flow*-.025,flow*.018};
+   const double cell=surfaceNoise(q*14.+Vec{0.,time*.9,0.},seed);
+   const double fineCell=surfaceNoise(q*30.+Vec{0.,0.,time*1.35},seed^0x2479u);
+   // Bright interiors separated by thin, darker ridges of the evolving field.
+   const double coarseLane=smoothUnit(std::abs(cell-.5)*8.);
+   const double fineLane=smoothUnit(std::abs(fineCell-.5)*8.);
+   const double lane=std::lerp(coarseLane,fineLane,fine*.58);
+   const double spots=smoothUnit((surfaceNoise(p*5.+Vec{time*.04,0.,0.},seed^0x37a2u)-.7)*7.);
+   const double heat=.52+.66*lane+.18*cell-.24*spots*surface_[3];
+   const double limb=.20+.80*std::sqrt(mu);
+   const double energy=limb*(detail?heat*.76:(.92+.08*lane)*1.25);
+   const double hot=detail?warm*smoothUnit((heat-.55)/.68):0.;
+   const double dye=detail?warm:0.;
+   pixels[row*size+col]={
+    displayByte(tint.x*energy,gain,linear),
+    displayByte(tint.y*energy*(1.-dye*.47+hot*.40),gain,linear),
+    displayByte(tint.z*energy*(1.-dye*.76+hot*.56),gain,linear),
+    static_cast<unsigned char>(alpha*255.+.5)
+   };
+  }
+  rlDrawRenderBatchActive();
+  if(cache.texture.id)UpdateTexture(cache.texture,pixels.data());
+  else{
+   Image image{pixels.data(),size,size,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+   cache.texture=LoadTextureFromImage(image);
+   if(!cache.texture.id)return false;
+   SetTextureFilter(cache.texture,TEXTURE_FILTER_BILINEAR);
+  }
+  cache.parameters=parameters;
+  cache.seed=seed;
+  cache.gain=gain;
+  cache.linear=linear;
+ }
+ const float size=float(fallbackSurfaceSize);
+ DrawTexturePro(cache.texture,{0,0,size,size},{x-radius,y-radius,2*radius,2*radius},{0,0},0,WHITE);
+ return true;
 }
 void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure){
  // No custom GLSL, VAO, or float-buffer requirement. Keep bright cores and
@@ -312,11 +413,19 @@ void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<
   float halo=float(std::clamp(2.+std::log2(1.+flux),2.,12.)*scale);
   if(p->x < -radius-halo||p->x > w+radius+halo||p->y < -radius-halo||p->y > h+radius+halo)continue;
   Vector2 center{float(p->x),float(p->y)};
+  if(halos&&opaque&&surface_[2]>.5f){
+   const Color edge{0,0,0,0};
+   DrawCircleGradient(int(p->x),int(p->y),radius*1.12f,color(tint,.38),edge);
+   DrawCircleGradient(int(p->x),int(p->y),radius*1.34f,color(tint,.17),edge);
+  }
   if(halos&&flux>.5){Color edge=color(tint,0);edge.a=0;Color core=color(tint,std::min(.55,flux*.06));DrawCircleGradient(int(p->x),int(p->y),radius+halo,core,edge);}
   if(opaque){
    // Opaque disc must replace far sources, even in safe mode.
    EndBlendMode();
-   double brightness=std::clamp(gain,.2,1.);DrawCircleGradient(int(p->x),int(p->y),radius,color(tint,.88*brightness),color(tint,.23*brightness));
+   if(!drawFallbackSurface(o,cam,center.x,center.y,radius,linear,exposure)){
+    double brightness=std::clamp(gain,.2,1.);
+    DrawCircleGradient(int(p->x),int(p->y),radius,color(tint,.88*brightness),color(tint,.23*brightness));
+   }
    BeginBlendMode(BLEND_ADDITIVE);
   }else DrawCircleV(center,radius,color(tint,std::clamp(flux*.35,.035,1.)));
  }
