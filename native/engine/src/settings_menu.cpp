@@ -52,7 +52,7 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
  text("Settings",x,55,26);
  text("Changes are applied only with Apply or OK.",x,88,14,muted);
  const char* tabs[]={"Graphics","Display","Controls","Simulation","Planet effects","Deep space","Black holes","Interface","Photographic","Lighting"};
- for(int i=0;i<10;++i)if(btn({float(left),float(62+34*i),float(side),34},tabs[i],tab_==i))tab_=i;
+ for(int i=0;i<10;++i)if(btn({float(left),float(62+32*i),float(side),30},tabs[i],tab_==i))tab_=i;
  DrawLine(left+side+10,56,left+side+10,h-64,line);
  Rows r{x,116,bodyWidth};auto& p=draft_.prefs;
  const char* quality[]={"Low","Medium","High"};

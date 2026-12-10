@@ -63,3 +63,5 @@ Rocky planet approach now links the atlas camera to a local rotating terrain fra
 Atmospheric orbital shells and optional measured Mars MOLA elevations integrated in native terrain.
 
 Native solar system includes five additional moons and optional measured lunar LOLA topography.
+
+Native photometric lighting: inverse-square stellar flux, single-bounce planetary light, approximate eclipses, luminosity-aware catalog points; high-DPI interface with independent font and UI scale.

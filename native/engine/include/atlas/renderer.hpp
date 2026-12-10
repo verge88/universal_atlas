@@ -18,10 +18,12 @@ class Renderer {
  int pickWidth_{},pickHeight_{};
  TerrainGpu terrain_;
  std::size_t candidates_{},tiles_{};
+ double labelScale_=1;
  public:
  ~Renderer();
  void atmosphere(bool on){globes_.atmosphere(on);}
  void clouds(bool on){globes_.clouds(on);}
+ void labelScale(double scale){labelScale_=scale;}
  void lighting(bool reflected,bool adapt,double ev,const std::vector<StellarEmitter>& stars){globes_.lighting(reflected,adapt,ev,stars);}
  Renderer()=default;
  Renderer(const Renderer&)=delete;

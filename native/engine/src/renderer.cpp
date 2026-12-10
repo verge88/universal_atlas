@@ -20,7 +20,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  pickObjects_=&objects;pickIds_=std::move(selection.indices);pickCamera_=cam;pickWidth_=w;pickHeight_=h;
  if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)){
   const auto& o=objects[std::size_t(selected)];auto p=cam.project(o.position,w,h);
-  if(p&&onscreen(*p,w,h)){DrawCircleLines(int(p->x),int(p->y),12,SKYBLUE);DrawText(o.name.c_str(),int(p->x)+14,int(p->y)-7,14,RAYWHITE);}
+  if(p&&onscreen(*p,w,h)){DrawCircleLines(int(p->x),int(p->y),12,SKYBLUE);DrawText(o.name.c_str(),int(p->x+14*labelScale_),int(p->y-7*labelScale_),int(14*labelScale_),RAYWHITE);}
  }
 
 }
@@ -57,7 +57,7 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
   if(!b.projected)continue;
   if(!detailed&&onscreen(b.p,w,h))DrawCircleV(point(b.p),float(std::min(b.radius,3000.)),b.col);
   if(onscreen(b.p,w,h)){
-   if(b.radius<250)DrawText(b.name,int(b.p.x+b.radius+4),int(b.p.y),12,LIGHTGRAY);
+   if(b.radius<250)DrawText(b.name,int(b.p.x+b.radius+4*labelScale_),int(b.p.y),int(12*labelScale_),LIGHTGRAY);
    if(b.i==selected&&b.radius<250)DrawCircleLines(int(b.p.x),int(b.p.y),float(b.radius+5),SKYBLUE);
    hits_.push_back({idOffset+std::size_t(b.i),b.p.x,b.p.y,std::max(12.,b.radius)});
   }
