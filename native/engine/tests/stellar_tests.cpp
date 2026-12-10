@@ -90,7 +90,13 @@ int main(){try{
  check(stellarFaculaBoost(0.)>stellarFaculaBoost(1.),"limb facula contrast");
  // Third-party isotropic noise and display radiance stay finite and deterministic.
  check(stellarSurfaceResolution(180.,2)==256&&stellarSurfaceResolution(690.,2)==768,"native-sized CPU photosphere");
- check(stellarSurfaceResolution(4000.,0)==384&&stellarSurfaceResolution(4000.,1)==768&&stellarSurfaceResolution(4000.,2)==1024,"bounded quality budgets");
+ check(stellarSurfaceResolution(4000.,0)==384&&stellarSurfaceResolution(4000.,1)==1024&&stellarSurfaceResolution(4000.,2)==2048,"bounded quality budgets");
+ double farResolution=stellarLocalRadius({0,0,1},{0,0,-1},2.,800.);
+ double closeResolution=stellarLocalRadius({0,0,1},{0,0,-1},.02,800.);
+ check(std::abs(farResolution-400.)<1e-8&&closeResolution>farResolution*90.,"near-surface resolution grows with approach");
+ check(stellarLocalRadius({0,0,1},{0,0,-1},.02,800.,2.,2.)<closeResolution*.51,"CPU texture footprint");
+ check(stellarLocalRadius({0,0,1},{.8,0,-.6},.02,800.)<closeResolution,"oblique surface footprint");
+ check(stellarMaxDetailFrequency>=10.*672.&&stellarFootprintWeight(400.,8192.)==0.&&stellarFootprintWeight(40000.,8192.)==1.,"tenfold high-frequency budget");
  check(stellarFrequencyWeight(100.,168.,1.)==0.&&stellarFrequencyWeight(800.,168.,1.)==1.,"frequency resolved by pixels");
  check(stellarFrequencyWeight(600.,168.,.2)<stellarFrequencyWeight(600.,168.,1.),"limb antialiasing");
  check(stellarGranulationContrast(16000.)<stellarGranulationContrast(5772.),"hot star lower surface contrast");

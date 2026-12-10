@@ -24,7 +24,7 @@ inline double stellarDetailWeight(double radiusPixels,double mu,double start,dou
 // Match a resolved CPU texture to the projected disk, within a quality-specific
 // memory/work budget. Quantizing sizes avoids reallocating for each pixel of zoom.
 inline int stellarSurfaceResolution(double diameter,int quality){
- constexpr int caps[]={384,768,1024};
+ constexpr int caps[]={384,1024,2048};
  int cap=caps[std::clamp(quality,0,2)];
  double requested=std::clamp(diameter,128.,double(cap));
  int size=128;
@@ -35,6 +35,23 @@ inline double stellarFrequencyWeight(double radiusPixels,double frequency,double
  // A feature should span multiple pixels; fade before Nyquist, especially at the limb.
  return smoothUnit((radiusPixels*std::clamp(mu,.05,1.)/frequency-1.6)/2.4);
 }
+// A ray differential gives the actual surface footprint even when the
+// photosphere fills the viewport. The intersection distance is in star radii.
+inline Vec stellarNormalDifferential(Vec ray,Vec normal,Vec rayStep,double hitDistance){
+ double denom=std::min(-1e-5,normal.dot(ray));
+ return (rayStep-ray*(normal.dot(rayStep)/denom))*std::max(0.,hitDistance);
+}
+inline double stellarLocalRadius(Vec ray,Vec normal,double hitDistance,double focal,double pixelStepX=1.,double pixelStepY=1.){
+ double inv=ray.z/std::max(1.,focal);
+ Vec dx=(Vec{1,0,0}-ray*ray.x)*(inv*pixelStepX);
+ Vec dy=(Vec{0,1,0}-ray*ray.y)*(inv*pixelStepY);
+ double footprint=std::max(stellarNormalDifferential(ray,normal,dx,hitDistance).length(),stellarNormalDifferential(ray,normal,dy,hitDistance).length());
+ return 1./std::max(1e-7,footprint);
+}
+inline double stellarFootprintWeight(double localRadius,double frequency){
+ return smoothUnit((localRadius/frequency-1.6)/2.4);
+}
+inline constexpr double stellarMaxDetailFrequency=8192.;
 inline double stellarLimbDarkening(double mu,double warm){
  double x=1.-std::clamp(mu,0.,1.);warm=std::clamp(warm,0.,1.);
  return 1.-std::lerp(.48,.62,warm)*x-std::lerp(.12,.16,warm)*x*x;
@@ -224,10 +241,15 @@ inline PhotosphereSample compatibilityPhotosphere(Vec normal,std::uint32_t seed,
  // fine-scale structure; large giants must not lose all high frequencies.
  double fineScale=std::max(.75,cellScale);
  if(resolvedPixels>0.){
-  for(int k=0;k<3;++k){
-   double frequency=(k==0?84.:k==1?168.:336.)*fineScale;
-   double weight=stellarFrequencyWeight(resolvedPixels,frequency,mu);
-   if(weight>0.)sub+=(surfaceNoise(warped*frequency+Vec{time*.11,double(k)*7.3,time*.15},seed^std::uint32_t(0x3719u+97u*k))-.5)*weight*(k==0?.30:k==1?.23:.16);
+  // resolvedPixels is already derived from the ray footprint (including limb).
+  constexpr double frequencies[]={84.,168.,336.,672.,1344.,2688.,5376.,8192.};
+  constexpr double amplitudes[]={.34,.27,.23,.20,.18,.16,.14,.12};
+  for(int k=0;k<8;++k){
+   double frequency=frequencies[k]*fineScale;
+   double weight=stellarFootprintWeight(resolvedPixels,frequency);
+   if(weight<=0.)break;
+   // Avoid multiplying a large seed offset by a high octave frequency.
+   sub+=(surfaceNoise(warped*frequency+Vec{time*.11,double(k)*7.3,time*.15},seed^std::uint32_t(0x3719u+97u*k))-.5)*weight*amplitudes[k];
   }
  }
  double heat=std::clamp(.73+.34*lane+.18*cell-.36*spots*act+.12*facula*stellarFaculaBoost(mu)*act+sub,.17,1.55);
