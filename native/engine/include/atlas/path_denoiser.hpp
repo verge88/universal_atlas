@@ -29,7 +29,7 @@ class PathDenoiser {
 #endif
  }
  void reset(){samples_=0;}
- Texture2D display(Texture2D raw,int samples,bool& external){
+ Texture2D display(Texture2D raw,int samples,bool& external,Texture2D normal={},Texture2D albedo={}){
   external=false;
 #ifdef UA_WITH_OIDN
   if(samples<samples_||raw.width!=filtered_.width||raw.height!=filtered_.height)samples_=0;
@@ -49,10 +49,28 @@ class PathDenoiser {
       float a=std::clamp(data[4*i+3],0.f,1.f);
       for(int c=0;c<3;++c){float v=a>.001f?data[4*i+c]/a:0.f;input[3*i+c]=std::isfinite(v)?std::max(0.f,v):0.f;}
      }
+     std::vector<float> normals,albedos;
+     if(normal.id&&albedo.id&&normal.width==raw.width&&normal.height==raw.height&&albedo.width==raw.width&&albedo.height==raw.height){
+      auto* n=static_cast<float*>(rlReadTexturePixels(normal.id,raw.width,raw.height,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32));
+      auto* a=static_cast<float*>(rlReadTexturePixels(albedo.id,raw.width,raw.height,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32));
+      if(n&&a){
+       normals.resize(count*3);albedos.resize(count*3);
+       for(std::size_t i=0;i<count;++i)for(int c=0;c<3;++c){
+        normals[3*i+c]=n[4*i+3]>0.f&&std::isfinite(n[4*i+c])?std::clamp(n[4*i+c],-1.f,1.f):0.f;
+        albedos[3*i+c]=a[4*i+3]>0.f&&std::isfinite(a[4*i+c])?std::clamp(a[4*i+c],0.f,1.f):0.f;
+       }
+      }
+      if(n)MemFree(n);if(a)MemFree(a);
+     }
      OIDNFilter filter=oidnNewFilter(device_,"RT");
      if(filter){
       oidnSetSharedFilterImage(filter,"color",input.data(),OIDN_FORMAT_FLOAT3,raw.width,raw.height,0,0,0);
       oidnSetSharedFilterImage(filter,"output",output.data(),OIDN_FORMAT_FLOAT3,raw.width,raw.height,0,0,0);
+      if(!normals.empty()&&!albedos.empty()){
+       oidnSetSharedFilterImage(filter,"normal",normals.data(),OIDN_FORMAT_FLOAT3,raw.width,raw.height,0,0,0);
+       oidnSetSharedFilterImage(filter,"albedo",albedos.data(),OIDN_FORMAT_FLOAT3,raw.width,raw.height,0,0,0);
+       oidnSetFilterBool(filter,"cleanAux",true);
+      }
       oidnSetFilterBool(filter,"hdr",true);oidnCommitFilter(filter);oidnExecuteFilter(filter);
       const char* error=nullptr;
       if(oidnGetDeviceError(device_,&error)==OIDN_ERROR_NONE){

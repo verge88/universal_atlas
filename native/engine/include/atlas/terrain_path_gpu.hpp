@@ -4,11 +4,13 @@
 #include "atlas/atmosphere.hpp"
 #include "raylib.h"
 #include "atlas/path_denoiser.hpp"
+#include "atlas/path_guides.hpp"
 #include <array>
 namespace ua {
 class TerrainPathGpu {
  Shader trace_{},display_{};
  PathDenoiser denoiser_;
+ PathGuides guides_;
  Texture2D triangles_{},nodes_{};
  std::array<RenderTexture2D,2> targets_{};
  Vec anchor_{},previousPosition_{},previousSun_{};
@@ -16,6 +18,7 @@ class TerrainPathGpu {
  int width_{},height_{},samples_{},front_{},previousBounces_{};
  double previousYaw_{},previousPitch_{},waveClock_{};
  Lighting previousLighting_{};
+ unsigned previousMap_{};
  bool previousAir_{},previousReflected_{},failed_{},valid_{},state_{};
  bool init();
  bool resize(int w,int h);

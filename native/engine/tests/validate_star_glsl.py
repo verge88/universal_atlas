@@ -42,6 +42,13 @@ with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / ("terrain_" + name + ".frag")
         path.write_text(match.group(1), encoding="utf-8")
         subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
+    temporal = (Path(__file__).resolve().parents[1] / "include/atlas/path_guides.hpp").read_text(encoding="utf-8")
+    match = re.search(r'constexpr const char\* temporalFS=R"GLSL\((.*?)\)GLSL";', temporal, re.S)
+    if not match:
+        raise RuntimeError("Missing temporal shader")
+    path = Path(tmp) / "path_temporal.frag"
+    path.write_text(match.group(1), encoding="utf-8")
+    subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
     deep = (Path(__file__).resolve().parents[1] / "src/deep_gpu.cpp").read_text(encoding="utf-8")
     match = re.search(r'constexpr const char\* evolutionFragment=R"GLSL\((.*?)\)GLSL";', deep, re.S)
     if not match:

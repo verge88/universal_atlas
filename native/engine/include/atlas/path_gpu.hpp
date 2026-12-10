@@ -3,11 +3,13 @@
 #include "atlas/color_gpu.hpp"
 #include "raylib.h"
 #include "atlas/path_denoiser.hpp"
+#include "atlas/path_guides.hpp"
 #include <array>
 namespace ua {
 class PathGpu {
  Shader trace_{},display_{};
  PathDenoiser denoiser_;
+ PathGuides guides_;
  Texture2D atlas_{},relief_{};
  int reliefBody_=-1,activeRelief_=-1;
  double reliefMin_=0.,reliefMax_=0.;

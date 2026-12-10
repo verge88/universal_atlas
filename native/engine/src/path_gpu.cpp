@@ -27,7 +27,7 @@ uniform int airQuality,cloudsOn;
 uniform float cloudPhase;
 uniform vec3 forwardDir,rightDir,upDir;
 uniform vec2 viewport;
-uniform int sampleCount,maxBounces,reflectedOn;
+uniform int sampleCount,maxBounces,reflectedOn,guideMode;
 out vec4 finalColor;
 const float PI=3.141592653589793;
 const vec3 SUN=vec3(1.,.96,.90)*14722.;
@@ -451,6 +451,17 @@ float specularPDF(vec3 n,vec3 v,vec3 l,float rough){
  float nh=max(0.,dot(n,h));
  return ggxD(nh,rough)*nh/max(1e-6,4.*abs(dot(v,h)));
 }
+vec4 guideSample(vec3 d){
+ Hit h=intersectScene(-1,vec3(0.),d);
+ if(h.id<=0)return vec4(0.);
+ float resolution=viewport.y/1.1547005*spheres[h.id].w/max(h.t,1e-12)*max(0.,dot(h.n,-d));
+ vec3 base=bodyColor(h.id,h.n,resolution);
+ float water=waterMask(h.id,base);
+ base=mix(base,vec3(.003,.018,.028),water*.75);
+ vec3 n=h.id==reliefBody?displacedNormal(h.n,resolution):h.n;
+ if(dot(n,-d)<=0.)n=h.n;
+ return guideMode==1?vec4(n,max(.001,log2(max(h.t,1e-20))+80.)):vec4(base,float(h.id+1));
+}
 vec3 transport(vec3 ray,out float coverage){
  vec3 radiance=vec3(0.),throughput=vec3(1.);int anchor=-1;
  vec3 offset=vec3(0.);coverage=0.;
@@ -530,8 +541,10 @@ vec3 transport(vec3 ray,out float coverage){
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy);
  state=uint(pixel.x)+uint(pixel.y)*uint(viewport.x)+uint(sampleCount)*1664525u+1013904223u;
- vec2 uv=(gl_FragCoord.xy+vec2(rnd()-.5,rnd()-.5)-.5*viewport)/viewport.y;
+ vec2 jitter=guideMode==0?vec2(rnd()-.5,rnd()-.5):vec2(0.);
+ vec2 uv=(gl_FragCoord.xy+jitter-.5*viewport)/viewport.y;
  vec3 d=normalize(forwardDir+1.154700538*(rightDir*uv.x+upDir*uv.y));
+ if(guideMode!=0){finalColor=guideSample(d);return;}
  float coverage;vec3 c=transport(d,coverage);
  vec4 value=vec4(c,coverage);
  if(sampleCount>0){vec4 old=texelFetch(texture0,pixel,0);value=old+(value-old)/float(sampleCount+1);}
@@ -542,7 +555,8 @@ constexpr const char* displayFS=R"GLSL(#version 330 core
 in vec2 fragTexCoord;
 uniform sampler2D texture0;
 uniform float gain;
-uniform int displaySamples,externalDenoise;
+uniform int displaySamples,externalDenoise,guidesOn;
+uniform sampler2D guideNormal,guideAlbedo;
 out vec4 finalColor;
 float luma(vec3 x){return dot(x,vec3(.2126,.7152,.0722));}
 void main(){
@@ -555,6 +569,8 @@ void main(){
   float strength=1.-smoothstep(8.,128.,float(displaySamples));
   vec3 sum=c;float weights=1.;
   float reference=log(1.+luma(c)*gain);
+  vec4 centerN=vec4(0.),centerA=vec4(0.);
+  if(guidesOn!=0){centerN=texture(guideNormal,fragTexCoord);centerA=texture(guideAlbedo,fragTexCoord);}
   for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
    if(x==0&&y==0)continue;
    vec4 q=texture(texture0,fragTexCoord+vec2(x,y)*texel);
@@ -562,6 +578,12 @@ void main(){
    vec3 color=max(q.rgb/max(q.a,1e-6),vec3(0.));
    float delta=abs(log(1.+luma(color)*gain)-reference);
    float w=exp(-float(x*x+y*y)*.55-delta*delta/(.025+.20*strength));
+   if(guidesOn!=0){
+    vec2 uv=fragTexCoord+vec2(x,y)*texel;
+    vec4 gn=texture(guideNormal,uv),ga=texture(guideAlbedo,uv);
+    if(centerN.w<=0.||gn.w<=0.||abs(centerA.w-ga.w)>.1)continue;
+    w*=pow(max(0.,dot(centerN.xyz,gn.xyz)),32.)*exp(-abs(centerN.w-gn.w)*45.-length(centerA.rgb-ga.rgb)*10.);
+   }
    sum+=color*w;weights+=w;
   }
   c=mix(c,sum/weights,.85*strength);
@@ -582,7 +604,7 @@ void PathGpu::prepareRelief(int id){
  relief_=loadOrbitalRelief(id,solarBodyRadius(id)*1000.,reliefMin_,reliefMax_);
 }
 PathGpu::~PathGpu(){releaseTargets();if(relief_.id)UnloadTexture(relief_);if(atlas_.id)UnloadTexture(atlas_);if(trace_.id)UnloadShader(trace_);if(display_.id)UnloadShader(display_);}
-void PathGpu::releaseTargets(){for(auto& t:targets_){if(t.texture.id)rlUnloadTexture(t.texture.id);if(t.id)rlUnloadFramebuffer(t.id);t={};}width_=height_=0;invalidate();}
+void PathGpu::releaseTargets(){for(auto& t:targets_){if(t.texture.id)rlUnloadTexture(t.texture.id);if(t.id)rlUnloadFramebuffer(t.id);t={};}width_=height_=0;guides_.reset();invalidate();}
 bool PathGpu::init(){
  if(failed_)return false;if(trace_.id&&display_.id&&atlas_.id)return true;
  auto load=[](const char* fs){Shader s=LoadShaderFromMemory(nullptr,fs);if(s.id==rlGetShaderIdDefault())return Shader{};return s;};
@@ -627,7 +649,9 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
  if(!init())return false;
  int w=std::max(1,int(GetScreenWidth()*std::clamp(scale,.25,1.))),h=std::max(1,int(GetScreenHeight()*std::clamp(scale,.25,1.)));
  if(!resize(w,h))return false;
+ bool guidesOn=guides_.resize(w,h);
  bounces=std::clamp(bounces,1,6);quality=std::clamp(quality,0,2);
+ bool historySafe=hasState_&&previous_.position.x==cam.position.x&&previous_.position.y==cam.position.y&&previous_.position.z==cam.position.z&&jd==jd_&&bounces==bounces_&&reflected==reflected_&&atmosphere==atmosphere_&&clouds==clouds_&&quality==atmosphericQuality_;
  if(!hasState_||!sameCamera(cam,previous_)||jd!=jd_||bounces!=bounces_||reflected!=reflected_||atmosphere!=atmosphere_||quality!=atmosphericQuality_||clouds!=clouds_){samples_=0;previous_=cam;jd_=jd;bounces_=bounces;reflected_=reflected;atmosphere_=atmosphere;clouds_=clouds;atmosphericQuality_=quality;hasState_=true;}
  Vec observer=worldToEcliptic(cam.position);
  float spheres[N*4]{},spins[N]{};int nearest=0;double distance=1e30;
@@ -670,10 +694,10 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
    prepareRelief(candidate);if(relief_.id)activeRelief=candidate;
   }
  }
- if(activeRelief!=activeRelief_)samples_=0;
+ if(activeRelief!=activeRelief_){samples_=0;historySafe=false;}
  activeRelief_=activeRelief;
  // Do not average samples made with different albedo residency.
- if(activeBody!=colorBody_||(activeBody>=0&&colorRevision_!=virtualColor_.revision()))samples_=0;
+ if(activeBody!=colorBody_||(activeBody>=0&&colorRevision_!=virtualColor_.revision())){samples_=0;historySafe=false;}
  colorBody_=activeBody;colorRevision_=virtualColor_.revision();
  if(samples_==0)denoiser_.reset();
  if(samples_<256){
@@ -702,25 +726,32 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   float low=float(reliefMin_),high=float(reliefMax_);
   uniform(trace_,"reliefBody",&activeRelief_,SHADER_UNIFORM_INT);uniform(trace_,"reliefMin",&low,SHADER_UNIFORM_FLOAT);uniform(trace_,"reliefMax",&high,SHADER_UNIFORM_FLOAT);
   vec(trace_,"forwardDir",worldToEcliptic(cam.forward()).unit());vec(trace_,"rightDir",worldToEcliptic(cam.right()).unit());vec(trace_,"upDir",worldToEcliptic(cam.up()).unit());
-  int next=1-front_;BeginTextureMode(targets_[next]);BeginShaderMode(trace_);
-  rlDrawRenderBatchActive();rlDisableColorBlend();
+  auto renderPass=[&](RenderTexture2D target,int mode){
+   BeginTextureMode(target);BeginShaderMode(trace_);rlDrawRenderBatchActive();rlDisableColorBlend();
+   uniform(trace_,"guideMode",&mode,SHADER_UNIFORM_INT);
   SetShaderValueTexture(trace_,GetShaderLocation(trace_,"bodyAtlas"),atlas_);
   if(activeRelief_>=0)SetShaderValueTexture(trace_,GetShaderLocation(trace_,"reliefMap"),relief_);
   if(activeBody>=0){
    SetShaderValueTexture(trace_,GetShaderLocation(trace_,"orbitalAtlas"),pages);
    SetShaderValueTexture(trace_,GetShaderLocation(trace_,"orbitalTable"),table);
   }
-  DrawTexturePro(targets_[front_].texture,{0,0,float(w),-float(h)},{0,0,float(w),float(h)},{0,0},0,WHITE);
-  rlDrawRenderBatchActive();rlEnableColorBlend();EndShaderMode();EndTextureMode();front_=next;++samples_;
+   DrawTexturePro(targets_[front_].texture,{0,0,float(w),-float(h)},{0,0,float(w),float(h)},{0,0},0,WHITE);
+   rlDrawRenderBatchActive();rlEnableColorBlend();EndShaderMode();EndTextureMode();
+  };
+  if(samples_==0&&guidesOn){guides_.nextGuides();renderPass(guides_.normalTarget(),1);renderPass(guides_.albedoTarget(),2);}
+  int next=1-front_;renderPass(targets_[next],0);front_=next;++samples_;
   if(samples_==4||samples_==256)TraceLog(LOG_INFO,"Path tracing accumulated %d samples",samples_);
  }
  int reference=selected>0&&selected<N?selected:nearest;
  double adaptGain=adapt&&reference>0?std::pow(solarBodyPosition(reference,jd).length(),2):1.;
  float gain=float(std::clamp(adaptGain,1e-4,1e4)*std::exp2(exposure));uniform(display_,"gain",&gain,SHADER_UNIFORM_FLOAT);
- bool external=false;Texture2D preview=denoiser_.display(targets_[front_].texture,samples_,external);
+ bool external=false;Texture2D preview=denoiser_.display(targets_[front_].texture,samples_,external,guides_.normal(),guides_.albedo());
+ if(guidesOn)preview=guides_.temporal(preview,worldToEcliptic(cam.forward()).unit(),worldToEcliptic(cam.right()).unit(),worldToEcliptic(cam.up()).unit(),historySafe,samples_);
  int denoiseOn=external?1:0;
  uniform(display_,"displaySamples",&samples_,SHADER_UNIFORM_INT);uniform(display_,"externalDenoise",&denoiseOn,SHADER_UNIFORM_INT);
+ int guided=guidesOn?1:0;uniform(display_,"guidesOn",&guided,SHADER_UNIFORM_INT);
  BeginShaderMode(display_);
+ if(guidesOn){SetShaderValueTexture(display_,GetShaderLocation(display_,"guideNormal"),guides_.normal());SetShaderValueTexture(display_,GetShaderLocation(display_,"guideAlbedo"),guides_.albedo());}
  DrawTexturePro(preview,{0,0,float(w),-float(h)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{0,0},0,WHITE);
  EndShaderMode();return true;
 }
