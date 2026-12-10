@@ -71,3 +71,5 @@ Experimental native global path tracing for orbital spheres and local terrain tr
 Photographic stellar rendering: magnitude-dependent HDR optical cores/halos, resolved emissive photospheres, temperature-dependent light sources and estimated-radius star approach.
 
 Intel Arc stellar GLSL startup hotfix; use --safe-stars to force compatible star rendering if needed.
+
+Native animated stellar photospheres, coronal loops and persistent F10 Stars controls; Shift+F for close stellar inspection.

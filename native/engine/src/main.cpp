@@ -51,9 +51,9 @@ static std::string units(double pc){
 int main(int argc,char** argv){
  std::filesystem::path catalogPath=std::filesystem::path(GetApplicationDirectory())/"data"/"catalog.tsv";
  std::filesystem::path gaiaDir,gaiaPage;
- bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false;int smoke=0;
+ bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false;int smoke=0;
  try{
-  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
+  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
   if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.10.6 startup");}
   auto objects=loadCatalog(catalogPath);
   if(!gaiaPage.empty()){auto page=loadCatalog(gaiaPage,100000);for(const auto& o:page)if(!isGaia(o))throw std::runtime_error("Not a Gaia star page");std::erase_if(objects,[](const auto& o){return isGaia(o);});objects.insert(objects.end(),std::make_move_iterator(page.begin()),std::make_move_iterator(page.end()));}
@@ -69,9 +69,36 @@ int main(int argc,char** argv){
   if(check)return 0;
   const SpatialIndex spatial(objects);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=gaiaArchive.available()||std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.10.6");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.10.6");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   StarGpu::forceCompatibility(safeLaunch||safeStars||starFallbackTest);
+  if(starAnimationTest){
+   // Offscreen RGBA8 framebuffer readback, independent of front/back window swaps.
+   bool ok=true;
+   {StarGpu probe;RenderTexture2D target=LoadRenderTexture(720,480);
+    if(!IsRenderTextureValid(target))throw std::runtime_error("Stellar animation test framebuffer unavailable");
+    Object star;star.id="animation-test";star.kind=Kind::star;star.colorIndex=.65;star.luminositySolar=1;star.absoluteMagnitude=4.83;
+    double radius=estimatedRadiusPc(star);star.position={0,0,3*radius};
+    std::vector<Object> fixture{star};ua::Camera camera;camera.lookAt({0,0,1});
+    auto frame=[&](double phase,bool detail,bool corona){
+     BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);
+     probe.surfaceEffects(phase,detail,corona,1);
+     probe.draw(fixture,{0},camera,720,480,false,false,true,0);
+     EndTextureMode();EndDrawing();
+     Image im=LoadImageFromTexture(target.texture);if(!im.data)throw std::runtime_error("Stellar test readback failed");
+     std::vector<unsigned char> data;data.reserve(161*161*3);
+     for(int y=160;y<=320;++y)for(int x=280;x<=440;++x){auto p=GetImageColor(im,x,y);data.push_back(p.r);data.push_back(p.g);data.push_back(p.b);}
+     UnloadImage(im);return data;
+    };
+    auto first=frame(0,true,false),repeat=frame(0,true,false),next=frame(2.4,true,false),normal=frame(0,false,false);
+    std::size_t changed=0,modeChanged=0,lit=0;for(std::size_t i=0;i<first.size();++i){if(std::abs(int(first[i])-int(next[i]))>4)++changed;if(std::abs(int(first[i])-int(normal[i]))>4)++modeChanged;if(first[i]>40)++lit;}
+    ok=!probe.usingFallback()&&first==repeat&&changed>first.size()/20&&modeChanged>first.size()/20&&lit>first.size()/2;
+    TraceLog(LOG_INFO,"Stellar animation: frozen=%d changed=%zu mode=%zu lit=%zu",int(first==repeat),changed,modeChanged,lit);
+    UnloadRenderTexture(target);
+   }
+   CloseWindow();if(!ok)throw std::runtime_error("Stellar animation pixel regression");
+   TraceLog(LOG_INFO,"Stellar animation pixels validated");return 0;
+  }
   if(starOcclusionTest){
    // Same pixels before/after adding one foreground and one background star.
    bool ok=true;
@@ -119,7 +146,7 @@ int main(int argc,char** argv){
    int quality=(smoke||inputTest)?1:2;bool autoQuality=false;QualityController adaptive;Preferences prefs;SettingsMenu settingsMenu;bool menuOpen=false;
    auto go=[&](Vec p,double d,bool instant){terrain=false;linkedBody=0;autoLinked=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
    auto preset=[&](int p,bool instant=false){selected=-1;filter=0;go({},presetDistance(p),instant);};
-   auto target=[&]{if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=eclipticToWorld(solarBodyPosition(i,jd));go(p,i==0?stellarFocusDistance(solarRadiusKm/(auKm*pcAu)):bodyFocusDistance(solarBodyRadius(i)),false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},stellarFocusDistance(solarRadiusKm/(auKm*pcAu)),false);return;}double radius=o.kind==Kind::star?estimatedRadiusPc(o):0.;double d=isMinor(o.kind)?std::max(1e-10,4*o.radiusKm/auKm/pcAu):o.kind==Kind::nebula||o.kind==Kind::cluster?3*illustrationRadiusPc(o):o.kind==Kind::galaxy?1e6:2.;Vec destination=isMinor(o.kind)?minorPosition(minor.at(std::size_t(selected)-minorStart),jd):o.position;go(destination,radius>0?stellarFocusDistance(radius):d,false);}};
+   auto target=[&](bool inspect=false){if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=eclipticToWorld(solarBodyPosition(i,jd));go(p,i==0?(inspect?bodyFocusDistance(solarRadiusKm):stellarFocusDistance(solarRadiusKm/(auKm*pcAu))):bodyFocusDistance(solarBodyRadius(i)),false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},inspect?bodyFocusDistance(solarRadiusKm):stellarFocusDistance(solarRadiusKm/(auKm*pcAu)),false);return;}double radius=o.kind==Kind::star?estimatedRadiusPc(o):0.;double d=isMinor(o.kind)?std::max(1e-10,4*o.radiusKm/auKm/pcAu):o.kind==Kind::nebula||o.kind==Kind::cluster?3*illustrationRadiusPc(o):o.kind==Kind::galaxy?1e6:2.;Vec destination=isMinor(o.kind)?minorPosition(minor.at(std::size_t(selected)-minorStart),jd):o.position;go(destination,radius>0?(inspect?4*radius:stellarFocusDistance(radius)):d,false);}};
    auto bodyCenter=[&](int id){return eclipticToWorld(solarBodyPosition(id,jd));};
    auto enterTerrain=[&](int automaticId=0){
     if(terrain)return;
@@ -241,7 +268,7 @@ int main(int argc,char** argv){
      }
     }else{
      if(IsKeyPressed(KEY_ONE))preset(1);if(IsKeyPressed(KEY_TWO))preset(2);if(IsKeyPressed(KEY_THREE))preset(3);if(IsKeyPressed(KEY_FOUR))preset(4);if(IsKeyPressed(KEY_FIVE))enterTerrain();if(IsKeyPressed(KEY_SIX))enterDeep();if(IsKeyPressed(KEY_SEVEN))enterBlack();
-     if(IsKeyPressed(KEY_H))hud=!hud;if(IsKeyPressed(KEY_F))target();if(IsKeyPressed(KEY_HOME))preset(2);
+     if(IsKeyPressed(KEY_H))hud=!hud;if(IsKeyPressed(KEY_F))target(IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));if(IsKeyPressed(KEY_HOME))preset(2);
      if(IsKeyPressed(KEY_TAB)){filter=(filter+1)%9;selected=-1;renderer.clearHits();}
      if(IsKeyPressed(KEY_G)&&gaiaAvailable&&!terrain&&!deep&&!black){gaia=!gaia;selected=-1;renderer.clearHits();}
      if(IsKeyPressed(KEY_L)){quality=(quality+1)%3;autoQuality=false;applyQuality();}
@@ -428,7 +455,7 @@ int main(int argc,char** argv){
       auto intensity=[&](int x,int y){auto p=GetImageColor(im,x,y);return int(p.r)+p.g+p.b;};
       bool ok=true;
       if(st==41||st==42)ok=intensity(im.width/2,im.height/2)>120;
-      else{int dx=int(im.height/(2*std::tan(pi/6))*.2);int bx=im.width/2+dx,fy=im.height/2;int faint=im.width/2-dx;int bright=intensity(bx,fy),weak=intensity(faint,fy),wing=intensity(bx+4,fy);TraceLog(LOG_INFO,"Optical fixture: bright=%d faint=%d wing=%d",bright,weak,wing);ok=bright>weak+80&&wing>25;}
+      else{int dx=int(im.height/(2*std::tan(pi/6))*.2);int bx=im.width/2+dx,fy=im.height/2;int faint=im.width/2-dx;auto peak=[&](int cx,int cy,int range){int v=0;for(int y=cy-range;y<=cy+range;++y)for(int x=cx-range;x<=cx+range;++x)v=std::max(v,intensity(x,y));return v;};int bright=peak(bx,fy,1),weak=peak(faint,fy,1),wing=peak(bx+4,fy,1);TraceLog(LOG_INFO,"Optical fixture: bright=%d faint=%d wing=%d",bright,weak,wing);ok=bright>weak+80&&wing>25;}
       UnloadImage(im);if(!ok)throw std::runtime_error("Stellar optical pixel regression");TraceLog(LOG_INFO,"Stellar optical pixels validated: %d",st);
      }
     }

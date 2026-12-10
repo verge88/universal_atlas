@@ -173,6 +173,15 @@ jobs:
       - name: Validate data on Unix
         if: runner.os != 'Windows'
         run: ./dist/UniversalAtlas --catalog dist/data/catalog.tsv --check-data
+      - name: Animated stellar surface regression
+        if: runner.os == 'Linux'
+        working-directory: dist
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -o pipefail
+          timeout 90s xvfb-run -a ./UniversalAtlas --star-animation-test 2>&1 | tee native-star-animation.log
+          grep -q 'Stellar animation pixels validated' native-star-animation.log
       - name: Native render smoke test
         if: runner.os == 'Linux'
         working-directory: dist
@@ -241,11 +250,12 @@ jobs:
             dist/native-input.log
             dist/native-star-fallback.log
             dist/native-star-occlusion.log
+            dist/native-star-animation.log
           if-no-files-found: ignore
       - name: Package native app
         shell: bash
         run: |
-          rm -f dist/native-smoke-*.png dist/native-smoke.log dist/native-input.log dist/native-star-fallback.log dist/native-star-occlusion.log
+          rm -f dist/native-smoke-*.png dist/native-smoke.log dist/native-input.log dist/native-star-fallback.log dist/native-star-occlusion.log dist/native-star-animation.log
           python -c "import shutil; shutil.make_archive('UniversalAtlasNative-${{ runner.os }}-${{ runner.arch }}','zip','dist')"
       - uses: actions/upload-artifact@v4
         with:

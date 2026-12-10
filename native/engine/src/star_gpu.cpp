@@ -105,7 +105,6 @@ vec2 cellularGranules(vec3 p,float time){
 float surfacePattern(vec3 n){
  float t=surfaceOptions.x;
  vec3 p=rotateStellar(n,t)+vec3(stellarSeed*.17);
- float frequency=clamp(discRadius*.32,7.,74.);
  // Continuous LOD blend, not a rescaling of the same lattice as the camera moves.
  float blend=smoothstep(42.,130.,discRadius);
  vec3 drift=vec3(uaStellarValueNoise(p*3.+t*.08),uaStellarValueNoise(p*3.+vec3(4,8,2)-t*.07),uaStellarValueNoise(p*3.+vec3(1,7,5)+t*.06))-.5;
@@ -115,8 +114,8 @@ float surfacePattern(vec3 n){
  if(blend>0.)fine=cellularGranules(q*38.,t*1.1);
  float lane=mix(smoothstep(.02,.17,coarse.y),smoothstep(.025,.16,fine.y),blend);
  float core=mix(1.-smoothstep(.22,.80,coarse.x),1.-smoothstep(.18,.75,fine.x),blend);
- float active=uaStellarValueNoise(p*5.+vec3(t*.014,0,0));
- float spots=smoothstep(.74,.87,active)*(.5+.5*uaStellarValueNoise(p*21.));
+ float activeRegion=uaStellarValueNoise(p*5.+vec3(t*.014,0,0));
+ float spots=smoothstep(.74,.87,activeRegion)*(.5+.5*uaStellarValueNoise(p*21.));
  float heat=.58+.49*lane+.20*core-.34*spots*surfaceOptions.w;
  return mix(.92+.08*lane,heat,surfaceOptions.y);
 }
@@ -133,13 +132,15 @@ float prominence(vec3 ray,vec3 p,float b,float time){
   vec3 tangent=normalize(cross(vec3(0,1,0),radial));
   vec3 plane=normalize(cross(radial,tangent));
   float denom=dot(dir,plane);if(abs(denom)<.035)continue;
-  vec3 hit=closest-dir*(dot(closest,plane)/denom);
+  float delta=-dot(closest,plane)/denom;if(b+delta<=0.)continue;
+  vec3 hit=closest+dir*delta;
   float x=dot(hit,tangent),y=dot(hit,radial);
   float span=.09+.10*hash(vec3(id,19,7));
   float height=span*(.75+.25*sin(time*.45+id));
   if(y<.985||abs(x)>span*1.15||y>1.+height*1.2)continue;
   float arc=length(vec2(x/span,(y-.99)/height));
-  float tube=exp(-pow((arc-1.)/.075,2.));
+  float distanceToArc=(arc-1.)/.075;
+  float tube=exp(-distanceToArc*distanceToArc);
   sum+=tube*(.65+.35*sin(time*1.4+x*25.+id));
  }
  return sum;
