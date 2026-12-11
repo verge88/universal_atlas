@@ -472,8 +472,9 @@ vec3 upperEmission(int id,vec3 p,vec3 sunDir,vec3 axis,float oval,float activity
   float fold=.022*sin(az*7.+time*.22)+.010*sin(az*19.-time*.31);
   float warped=lat-oval-fold-.016*(t-.35);
   float width=.020+.014*t;
-  float main=exp(-pow(warped/width,2.));
-  float secondary=exp(-pow((warped+.047)/.013,2.))*.28;
+  float arc=warped/width,arc2=(warped+.047)/.013;
+  float core=exp(-arc*arc);
+  float secondary=exp(-arc2*arc2)*.28;
   float curtain=.34+.36*pow(.5+.5*sin(az*31.+time*.85+2.*sin(az*9.-time*.19)),2.)
                     +.30*pow(.5+.5*sin(az*57.-time*.47),4.);
   vec3 green=vec3(.10,1.,.25)*emissionBand(t,.33,.15);
@@ -481,7 +482,7 @@ vec3 upperEmission(int id,vec3 p,vec3 sunDir,vec3 axis,float oval,float activity
   vec3 blue=vec3(.20,.15,1.)*emissionBand(t,.24,.085)*.22;
   // Gas giant colors are illustrative visible-band proxies, not UV data.
   if(id!=3){green=vec3(.28,.62,1.)*emissionBand(t,.35,.19);red=vec3(.70,.20,.90)*emissionBand(t,.66,.20)*.45;}
-  result+=(green+red+blue)*(main+secondary)*curtain*(.10+.90*night)*activity*.065/top;
+  result+=(green+red+blue)*(core+secondary)*curtain*(.10+.90*night)*activity*.065/top;
  }
  return result*envelope;
 }
@@ -532,7 +533,10 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
  insertShellCuts(cuts,5,0.,impact2,1.+airProfile[id].y,begin,end);
  insertShellCuts(cuts,7,0.,impact2,1.+airProfile[id].w*.15,begin,end);
  sortShellCuts(cuts);
- float multiPosition=mix(begin,end,rnd());
+ float scatterRoot=sqrt(max(0.,(1.+airProfile[id].y)*(1.+airProfile[id].y)-impact2));
+ float scatterBegin=max(begin,-scatterRoot),scatterEnd=min(end,scatterRoot);
+ float scatterLength=max(0.,scatterEnd-scatterBegin);
+ float multiPosition=mix(scatterBegin,scatterEnd,rnd());
  for(int j=0;j<9;j++){
  float lo=cuts[j],hi=cuts[j+1];if(hi<=lo)continue;
  float midRadius=length(ray*(.5*(lo+hi))-perp);
@@ -572,9 +576,10 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
    vec3 city=cityDiffuse(normalize(p),altitude,light);
    source+=city*(mol*.06*(1.-smoothstep(.003,.008,altitude))+vec3(cloud*.22));
   }
-  if(airQuality>0&&k==chosen)source+=multipleAir(id,p,ray,sunCenter,sunRadius)*(end-begin)/ds;
+  if(airQuality>0&&scatterLength>0.&&k==chosen)source+=multipleAir(id,p,ray,sunCenter,sunRadius)*scatterLength/ds;
   vec3 segment=exp(-sigma*ds);
-  vec3 integral=mix(vec3(ds),(1.-segment)/max(sigma,vec3(1e-8)),step(vec3(1e-5),sigma));
+  vec3 optical=sigma*ds;
+  vec3 integral=mix(vec3(ds)*(1.-.5*optical),ds*(1.-segment)/max(optical,vec3(1e-8)),step(vec3(.001),optical));
   vec3 e=trans*emission*integral;
   scatter+=trans*source*integral+e;emitted+=e;
   trans*=segment;
@@ -796,6 +801,18 @@ uniform int displaySamples,externalDenoise,guidesOn;
 uniform sampler2D guideNormal,guideAlbedo;
 out vec4 finalColor;
 float luma(vec3 x){return dot(x,vec3(.2126,.7152,.0722));}
+vec3 planetTone(vec3 c){
+ c=max(c,vec3(0.));
+ float y=dot(c,vec3(.2126,.7152,.0722));
+ // Exponential shoulder with a linear dark toe. Scale RGB together to
+ // preserve the hue of weak emission and the contrast of dark terrain.
+ float mapped=1.-exp(-min(y,80.)*1.6);
+ vec3 rgb=c*(y>1e-5?mapped/y:1.6);
+ float peak=max(rgb.r,max(rgb.g,rgb.b));
+ // Compress only out-of-gamut highlights toward the mapped luminance.
+ if(peak>1.)rgb=mix(vec3(mapped),rgb,clamp((1.-mapped)/max(1e-6,peak-mapped),0.,1.));
+ return clamp(rgb,0.,1.);
+}
 void main(){
  vec4 v=texture(texture0,fragTexCoord);if(v.a<.00001)discard;
  vec3 c=max(v.rgb/max(v.a,1e-6),vec3(0.));
@@ -826,7 +843,7 @@ void main(){
   c=mix(c,sum/weights,.85*strength);
  }
  c*=gain;
- c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);
+ c=planetTone(c);
  c=mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
  finalColor=vec4(c,clamp(v.a,0.,1.));
 }

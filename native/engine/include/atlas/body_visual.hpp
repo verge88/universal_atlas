@@ -35,6 +35,15 @@ inline std::optional<PlanetRayInterval> planetReliefInterval(double b,double imp
  return range;
 }
 inline double planetReliefRoughness(int id){return id==4?.84:id==9?.92:.78;}
+// Linear luminance-preserving display transform, before sRGB encoding.
+inline Vec planetTone(Vec c){
+ c={std::max(0.,c.x),std::max(0.,c.y),std::max(0.,c.z)};
+ double y=c.dot({.2126,.7152,.0722}),mapped=1.-std::exp(-std::min(y,80.)*1.6);
+ Vec rgb=c*(y>1e-5?mapped/y:1.6);
+ double peak=std::max({rgb.x,rgb.y,rgb.z});
+ if(peak>1.){double k=std::clamp((1.-mapped)/std::max(1e-6,peak-mapped),0.,1.);rgb=Vec{mapped,mapped,mapped}*(1.-k)+rgb*k;}
+ return {std::clamp(rgb.x,0.,1.),std::clamp(rgb.y,0.,1.),std::clamp(rgb.z,0.,1.)};
+}
 // Upper emission shell is independent of inspection lighting; Earth airglow remains with aurora disabled.
 inline double planetEmissionTop(int id,bool atmosphere,double auroraStrength){
  if(!atmosphere)return 0.;

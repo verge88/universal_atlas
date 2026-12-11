@@ -344,8 +344,20 @@ vec3 rockSpecular(vec3 n,vec3 viewDir,float shadow){
  float F=.04+.96*pow(1.-vh,5.);
  return vec3(solarFlux*shadow*D*G*F/(4.*max(nv,.02)));
 }
+vec3 planetTone(vec3 c){
+ c=max(c,vec3(0.));
+ float y=dot(c,vec3(.2126,.7152,.0722));
+ // Exponential shoulder with a linear dark toe. Scale RGB together to
+ // preserve the hue of weak emission and the contrast of dark terrain.
+ float mapped=1.-exp(-min(y,80.)*1.6);
+ vec3 rgb=c*(y>1e-5?mapped/y:1.6);
+ float peak=max(rgb.r,max(rgb.g,rgb.b));
+ // Compress only out-of-gamut highlights toward the mapped luminance.
+ if(peak>1.)rgb=mix(vec3(mapped),rgb,clamp((1.-mapped)/max(1e-6,peak-mapped),0.,1.));
+ return clamp(rgb,0.,1.);
+}
 vec3 display(vec3 linear){
- vec3 c=clamp(1.-exp(-max(linear,vec3(0.))*1.6),0.,1.);
+ vec3 c=planetTone(linear);
  return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
 }
 // Emission per unit of planetary radius. Airglow is chemical/excitation
@@ -378,8 +390,9 @@ vec3 upperEmission(int id,vec3 p,vec3 sunDir,vec3 axis,float oval,float activity
   float fold=.022*sin(az*7.+time*.22)+.010*sin(az*19.-time*.31);
   float warped=lat-oval-fold-.016*(t-.35);
   float width=.020+.014*t;
-  float main=exp(-pow(warped/width,2.));
-  float secondary=exp(-pow((warped+.047)/.013,2.))*.28;
+  float arc=warped/width,arc2=(warped+.047)/.013;
+  float core=exp(-arc*arc);
+  float secondary=exp(-arc2*arc2)*.28;
   float curtain=.34+.36*pow(.5+.5*sin(az*31.+time*.85+2.*sin(az*9.-time*.19)),2.)
                     +.30*pow(.5+.5*sin(az*57.-time*.47),4.);
   vec3 green=vec3(.10,1.,.25)*emissionBand(t,.33,.15);
@@ -387,7 +400,7 @@ vec3 upperEmission(int id,vec3 p,vec3 sunDir,vec3 axis,float oval,float activity
   vec3 blue=vec3(.20,.15,1.)*emissionBand(t,.24,.085)*.22;
   // Gas giant colors are illustrative visible-band proxies, not UV data.
   if(id!=3){green=vec3(.28,.62,1.)*emissionBand(t,.35,.19);red=vec3(.70,.20,.90)*emissionBand(t,.66,.20)*.45;}
-  result+=(green+red+blue)*(main+secondary)*curtain*(.10+.90*night)*activity*.065/top;
+  result+=(green+red+blue)*(core+secondary)*curtain*(.10+.90*night)*activity*.065/top;
  }
  return result*envelope;
 }
@@ -501,7 +514,7 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
   float extinction=airExt+cloudExt;
   float opacity=1.-exp(-extinction*ds);
   vec3 source=(airExt*airSource+cloudExt*cloudSource)/max(extinction,1e-7);
-  vec3 e=trans*emission*(extinction>1e-5?opacity/extinction:ds);
+  vec3 e=trans*emission*(extinction*ds>.001?opacity/extinction:ds*(1.-.5*extinction*ds));
   light+=trans*opacity*source+e;emitted+=e;
   trans*=1.-opacity;
  }

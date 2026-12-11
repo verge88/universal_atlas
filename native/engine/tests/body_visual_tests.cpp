@@ -43,6 +43,8 @@ int main(){try{
   if(!std::isfinite(q)||q<twilightPrev-1e-12||q>1.)throw std::runtime_error("twilight monotonicity");
   twilightPrev=q;
  }
+ auto black=planetTone({0,0,0}),dim=planetTone({.001,.004,.002}),bright=planetTone({4,16,8});
+ if(black.length()!=0.||std::abs(dim.y/dim.x-4.)>1e-12||std::abs(dim.z/dim.x-2.)>1e-12||bright.y>1.||bright.x<0.||bright.z<0.||bright.y<bright.z||bright.z<bright.x)throw std::runtime_error("planet luminance tone mapping");
  if(planetEmissionTop(3,true,0.)!=.060||planetEmissionTop(3,false,1.)!=0.||planetEmissionTop(9,true,0.)!=0.||planetEmissionTop(5,true,1.)!=.025)throw std::runtime_error("upper atmospheric emission shell");
  if(planetEmissionBand(.015,.015,.003)!=1.||planetEmissionBand(.038,.015,.003)>1e-10||planetEmissionBand(.038,.038,.010)!=1.)throw std::runtime_error("separate upper emission bands");
  auto glowLimb=planetRayInterval(3.,1.02*1.02,1.06,1e30);
