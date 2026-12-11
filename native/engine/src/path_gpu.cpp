@@ -436,7 +436,7 @@ vec3 inspectionMaterial(vec3 material){
  // Lift very dark albedo gently without removing its spatial contrast.
  return mix(material,sqrt(max(material,vec3(0.))),.24)*vec3(.78,.89,1.);
 }
-float inspectionLevel(int id){return id==3?.045:id==4?.034:id>=2&&id<=8?.032:.018;}
+float inspectionLevel(int id){return id==3?.020:id==4?.015:id>=2&&id<=8?.014:.008;}
 float cityPeak(vec3 n){
  vec2 uv=vec2(fract(.5-atan(n.z,n.x)/(2.*PI)+spins[3]),.5-asin(clamp(n.y,-1.,1.))/PI);
  vec2 local=clamp(uv,vec2(.5/1024.,.5/512.),vec2(1.-.5/1024.,1.-.5/512.));

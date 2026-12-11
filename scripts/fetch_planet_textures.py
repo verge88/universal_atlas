@@ -25,9 +25,10 @@ def candidates(item):
     stem = Path(filename).stem
     title = "Solarsystemscope_texture_" + stem + ".jpg"
     digest = hashlib.md5(title.encode("utf-8")).hexdigest()
-    yield "https://upload.wikimedia.org/wikipedia/commons/" + digest[0] + "/" + digest[:2] + "/" + urllib.parse.quote(title)
+    # Prefer the original publisher, then licensed mirrors; avoid hammering Wikimedia.
     yield item["url"]
     yield item["url"].replace("www.solarsystemscope.com", "cloud.solarsystemscope.com")
+    yield "https://upload.wikimedia.org/wikipedia/commons/" + digest[0] + "/" + digest[:2] + "/" + urllib.parse.quote(title)
     if stem.startswith("2k_"):
         yield "https://www.simplespacedata.org/texture/solarsystemscope/" + stem[3:] + "/latest/" + filename
 
@@ -93,11 +94,14 @@ def main():
             indent=2), encoding="utf-8")
         for item in extras:
             print(f"Bundled ultra: {item['file']} {item.get('size', 'MISSING')}", flush=True)
+            if item.get("missing") and item.get("ultra_optional"):
+                print(f"Optional layer {item['file']} unavailable; using packaged base map", flush=True)
     (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (args.out / "CREDITS.txt").write_text("Planet textures: Solar System Scope (https://www.solarsystemscope.com/textures/). CC BY 4.0: https://creativecommons.org/licenses/by/4.0/. Based on NASA imagery and elevation data; adjusted colors and fictional gap filling. Original JPEGs preserved.\n", encoding="utf-8")
     count = sum(not r.get("missing") for r in results)
     print(f"Planet maps: {count}/{len(results)} validated")
-    if args.strict and (count != len(results) or any(r.get("missing") for r in extras)):
+    if args.strict and (any(r.get("missing") and not (args.ultra and r.get("ultra_optional")) for r in results)
+                        or any(r.get("missing") and not r.get("ultra_optional") for r in extras)):
         raise SystemExit(1)
 
 if __name__ == "__main__":

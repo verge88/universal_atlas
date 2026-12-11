@@ -12,7 +12,7 @@ inline double planetDetailWeight(double pixelsPerRadius,double frequency){
 }
 inline int planetAtmosphereSamples(int quality){return quality<=0?8:quality==1?16:24;}
 inline int planetCloudSamples(int quality){return quality<=0?3:quality==1?5:8;}
-inline bool planetUltraMap(double pixelsPerRadius,int quality){return quality>=2&&pixelsPerRadius>=180.;}
+inline bool planetUltraMap(double pixelsPerRadius,int quality){return quality>=2?pixelsPerRadius>=180.:quality==1&&pixelsPerRadius>=360.;}
 // Positive forward segment of a shell's outer sphere, clipped by the surface.
 // b is ray dot center, impact2 is squared distance to the ray line.
 struct PlanetRayInterval {double begin,end;};
@@ -52,7 +52,7 @@ inline double planetEmissionTop(int id,bool atmosphere,double auroraStrength){
 }
 inline double planetEmissionBand(double altitude,double center,double width){double x=(altitude-center)/width;return std::exp(-x*x);}
 // Shared visual policy. Physical reflected-light transport is independent.
-inline double planetInspectionLevel(int id){return id<=0?0.:id==3?.045:id==4?.034:id>=2&&id<=8?.032:.018;}
+inline double planetInspectionLevel(int id){return id<=0?0.:id==3?.020:id==4?.015:id>=2&&id<=8?.014:.008;}
 inline double planetNightMask(double mu,double lo=-.16,double hi=0.){
  double x=std::clamp((mu-lo)/(hi-lo),0.,1.);return 1.-x*x*(3.-2.*x);
 }

@@ -6,6 +6,7 @@ on:
       - 'native/engine/**'
       - 'scripts/export_native.py'
       - 'scripts/fetch_planet_textures.py'
+      - 'scripts/verify_planet_bundle.py'
       - 'scripts/build_surface_pages.py'
       - 'scripts/fetch_mola.py'
       - 'scripts/fetch_lola.py'
@@ -21,6 +22,7 @@ on:
       - 'native/engine/**'
       - 'scripts/export_native.py'
       - 'scripts/fetch_planet_textures.py'
+      - 'scripts/verify_planet_bundle.py'
       - 'scripts/build_surface_pages.py'
       - 'scripts/fetch_mola.py'
       - 'scripts/fetch_lola.py'
@@ -122,12 +124,16 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: build/native-data/textures
-          key: native-planet-maps-v3-${{ hashFiles('native/engine/assets/planet-textures.json') }}
+          key: native-planet-maps-v4-${{ hashFiles('native/engine/assets/planet-textures.json') }}
+          restore-keys: |
+            native-planet-maps-v3-
+            native-planet-maps-v2-
       - name: Fetch and validate bundled planet maps
         timeout-minutes: 12
         run: |
           python -m pip install Pillow numpy
           python scripts/fetch_planet_textures.py --strict
+          python scripts/verify_planet_bundle.py build/native-data/textures | tee -a "$GITHUB_STEP_SUMMARY"
           python scripts/fetch_satellite_maps.py
       - name: Build bordered surface texture pages
         timeout-minutes: 15
@@ -170,6 +176,8 @@ jobs:
         with:
           name: native-catalog-${{ github.run_id }}
           path: dist/data
+      - name: Validate bundled texture checksums on Windows
+        run: python scripts/verify_planet_bundle.py dist/data/textures
       - name: Validate data on Windows
         run: |
           ./dist/UniversalAtlas.exe --catalog dist/data/catalog.tsv --check-data

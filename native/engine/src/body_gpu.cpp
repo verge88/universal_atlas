@@ -318,10 +318,16 @@ vec3 inspectionMaterial(vec3 material){
  // Lift very dark albedo gently without removing its spatial contrast.
  return mix(material,sqrt(max(material,vec3(0.))),.24)*vec3(.78,.89,1.);
 }
-vec3 surfaceLighting(vec3 p,vec3 n,vec3 viewDir,float shadow){
+// Integrate a small pixel footprint in addition to the solar disk. It prevents
+// a one-pixel hard terminator from shimmering during camera motion.
+float pixelSolarIncidence(float mu,float footprint){
+ return .5*(solarIncidence(mu-.288675*footprint)+solarIncidence(mu+.288675*footprint));
+}
+vec3 surfaceLighting(vec3 p,vec3 n,vec3 viewDir,float shadow,float footprint){
  float geometric=dot(p,sun);
- float direct=solarIncidence(geometric);
- float mu0=reliefOn==1?solarIncidence(dot(n,sun)):min(solarIncidence(dot(n,sun)),direct*2.);
+ float direct=pixelSolarIncidence(geometric,footprint);
+ float shading=pixelSolarIncidence(dot(n,sun),footprint);
+ float mu0=reliefOn==1?shading:min(shading,direct*2.);
  float mu=max(0.,dot(n,viewDir));
  float altitude=reliefOn==1?max(0.,heightAt(p,0.)):0.;
  vec3 transmission=airDensity>0.?solarTransmission(opticalColumns(altitude,geometric)):vec3(1.);
@@ -578,7 +584,8 @@ void main(){
   vec2 dv=uvDelta(uvMap(mapPoint(normalize(p+localVector(dy)))),tex);
   vec3 base=textureGrad(texture0,tex,du,dv).rgb;
   base=orbitalMaterial(spinPoint(texPoint),base,resolution);
-  float day=solarIncidence(dot(p,sun)),shadow=eclipseAt(p);
+  float solarFootprint=abs(dot(localVector(dx),sun))+abs(dot(localVector(dy),sun));
+  float day=pixelSolarIncidence(dot(p,sun),solarFootprint),shadow=eclipseAt(p);
   if(ringOn>.5){float k=dot(sun,ringNormal);if(abs(k)>1e-5){float rs=-dot(p,ringNormal)/k;if(rs>0.)shadow*=pow(max(.01,1.-ringOpacity(length(p+sun*rs),1./max(resolution,1.))),1./max(.025,abs(k)));}}
   if(cloudOn>.5)shadow*=cloudShadow(p,resolution);
   vec3 material=srgbLinear(base);
@@ -604,7 +611,7 @@ void main(){
    float gy=surfaceDetail(spinPoint(normalize(mapPoint(p+bitangent*e))),resolution)-fine;
    normal=normalize(normal-(bodyId==3?.08:.20)*(gx*tangent+gy*bitangent)*land);
   }
-  color=material*surfaceLighting(p,normal,-localVector(ray),shadow);
+  color=material*surfaceLighting(p,normal,-localVector(ray),shadow,solarFootprint);
   if(!gasBody()&&bodyId!=0&&planetQuality>0)color+=rockSpecular(normal,-localVector(ray),shadow)*(1.-water)*smoothstep(0.,max(sunAngularRadius,.002),day);
   // Inspection fill is a display aid, not incident radiation or thermal emission.
   // Controlled independently of distance-adapted exposure.
