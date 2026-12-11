@@ -22,7 +22,7 @@ SOURCES["pluto"] = (
 
 OBSERVED = {
     "ceres": ("https://dawngis.dlr.de/data/Ceres/mosaics/HAMO/clear/Ceres_HAMO_mosaic_global.png", "NASA/JPL-Caltech/UCLA/MPS/DLR/IDA", "Dawn HAMO clear-filter mosaic"),
-    "vesta": ("https://dawngis.dlr.de/data/Vesta/mosaics/HAMO/truecolor/Vesta_true_color_HAMO-1-2_global.png", "NASA/JPL-Caltech/UCLA/MPS/DLR/IDA", "Dawn HAMO true-color mosaic"),
+    "vesta": ("https://dawngis.dlr.de/data/Vesta/mosaics/HAMO/truecolor/Vesta_true_color_HAMO-1-2_global.jp2", "NASA/JPL-Caltech/UCLA/MPS/DLR/IDA", "Dawn HAMO true-color mosaic"),
     "bennu": ("https://svs.gsfc.nasa.gov/vis/a000000/a005000/a005069/Bennu_global_ShapeV20_GndControl_ROLOphase_ALBEDO_8bit_v6_print.jpg", "NASA/University of Arizona/CSA/York University/MDA; NASA SVS", "OSIRIS-REx albedo map, incomplete polar coverage"),
 }
 
@@ -41,6 +41,11 @@ def fetch_observed(entry):
             if w<512 or abs(w/h-2.)>.02 or w>40000:
                 raise ValueError(f"not a 2:1 full globe: {w}x{h}")
             width=min(8192,w)
+            # JPEG2000 supports reduced-resolution decoding, limiting RAM.
+            if im.format=="JPEG2000":
+                reduction=0
+                while w//(2**(reduction+1))>=width:reduction+=1
+                im.reduce=reduction
             im=im.convert("RGB").resize((width,width//2),Image.Resampling.LANCZOS)
             tmp=target.with_suffix(".tmp")
             im.save(tmp,format="JPEG",quality=94,subsampling=0)

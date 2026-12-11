@@ -147,7 +147,7 @@ jobs:
         timeout-minutes: 7
         run: python scripts/fetch_minor_textures.py
       - name: Build observed minor-body radial shapes
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: |
           python -m pip install trimesh embreex scipy
           python native/engine/tests/test_minor_shapes.py

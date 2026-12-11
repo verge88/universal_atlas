@@ -23,7 +23,7 @@ inline unsigned minorDesignation(const Object& o){
  }
  return 0;
 }
-inline bool hasObservedShape(unsigned n){return n==1||n==4||n==21||n==433||n==25143||n==101955;}
+inline bool hasObservedShape(unsigned n){switch(n){case 1:case 4:case 21:case 433:case 25143:case 101955:case 162173:case 216:case 1620:case 2063:case 4179:case 4769:case 6489:case 2100:case 4486:case 4660:case 54509:case 341843:return true;default:return false;}}
 inline Vec normalizedAxes(double a,double b,double c){
  double r=std::cbrt(a*b*c);return {a/r,c/r,b/r};
 }

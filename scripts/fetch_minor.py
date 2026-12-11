@@ -5,7 +5,7 @@ from pathlib import Path
 API="https://ssd-api.jpl.nasa.gov/sbdb_query.api"
 FIELDS="spkid,pdes,full_name,epoch,a,e,i,om,w,ma,diameter"
 DWARFS={"1","134340","136108","136199","136472"}
-TARGETS=DWARFS|{"2","4","21","243","253","433","2867","4179","25143","101955","162173"}
+TARGETS=DWARFS|{"2","4","21","243","253","433","2867","4179","25143","101955","162173","216","1620","2063","4769","6489","2100","4486","4660","54509","341843"}
 def get(url,params):
     req=urllib.request.Request(url+"?"+urllib.parse.urlencode(params),headers={"User-Agent":"UniversalAtlas/0.10.4"})
     with urllib.request.urlopen(req,timeout=60) as f:return json.load(f)
