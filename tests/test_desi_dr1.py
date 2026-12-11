@@ -54,13 +54,14 @@ class DESIDR1Tests(unittest.TestCase):
         stream = io.StringIO()
         writer = csv.DictWriter(stream, fieldnames=FIELDS)
         writer.writeheader()
-        writer.writerows([sample(200, 30, -10, .2), sample(100, 10, 5, .1)])
+        writer.writerows(sample(100 + i, 10 + i * .01, 5, .1) for i in range(100))
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            payload = build(root / "desi.json", 1000, .5, root / "credits.txt",
+            payload = build(root / "desi.json", 100, .5, root / "credits.txt",
                             fetcher=lambda sql: stream.getvalue().encode())
-            self.assertEqual(payload["returned_sources"], 2)
-            self.assertEqual([o["healpix"] for o in payload["objects"]], [123, 123])
+            self.assertEqual(payload["returned_sources"], 100)
+            self.assertEqual(len(payload["objects"]), 100)
+            self.assertEqual([o["healpix"] for o in payload["objects"]], [123] * 100)
             self.assertEqual(json.loads((root / "desi.json").read_text())["release"], "DESI DR1")
             self.assertIn("Creative Commons Attribution 4.0", (root / "credits.txt").read_text())
 

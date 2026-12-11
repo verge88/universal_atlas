@@ -38,6 +38,7 @@ on:
       - 'scripts/fetch_minor_textures.py'
       - 'scripts/fetch_minor_shapes.py'
       - 'scripts/import_gaia_archive.py'
+      - 'scripts/desi_dr1.py'
       - 'scripts/gaia.py'
       - 'scripts/gaia_dr4.py'
       - 'scripts/import_gaia_dr4.py'
