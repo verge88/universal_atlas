@@ -1,3 +1,4 @@
+#include "atlas/ui_font.hpp"
 #include "atlas/settings_menu.hpp"
 #include "raylib.h"
 #include <algorithm>
@@ -9,11 +10,11 @@ float zoom=1,font=1;
 Vector2 mouse(){auto p=GetMousePosition();return {p.x/zoom,p.y/zoom};}
 int fontSize(int n){return std::max(10,int(std::round(n*font)));}
 bool click(Rectangle r){return CheckCollisionPointRec(mouse(),r)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT);}
-void text(const char* s,int x,int y,int size=16,Color c=white){DrawText(s,x,y,fontSize(size),c);}
+void text(const char* s,int x,int y,int size=16,Color c=white){ua::drawUiText(s,x,y,fontSize(size),c);}
 bool btn(Rectangle r,const char* s,bool selected=false){
  bool hover=CheckCollisionPointRec(mouse(),r);
  DrawRectangleRounded(r,.18f,8,selected?blue:hover?Color{39,63,88,255}:panel);DrawRectangleLinesEx(r,1,line);
- text(s,int(r.x+(r.width-MeasureText(s,fontSize(15)))*.5f),int(r.y+(r.height-fontSize(15))*.5f),15);
+ text(s,int(r.x+(r.width-ua::measureUiText(s,fontSize(15)))*.5f),int(r.y+(r.height-fontSize(15))*.5f),15);
  return click(r);
 }
 struct Rows{

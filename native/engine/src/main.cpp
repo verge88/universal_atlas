@@ -1,3 +1,4 @@
+#include "atlas/ui_font.hpp"
 #include "atlas/core.hpp"
 #include "atlas/solar.hpp"
 #include "atlas/renderer.hpp"
@@ -44,7 +45,7 @@ static Rectangle menuButton(int w,int i){return {float(w-154),float(42+i*29),142
 static bool button(Rectangle rect,const char* text,float zoom=1,double font=1){
  auto p=GetMousePosition();bool hover=CheckCollisionPointRec({p.x/zoom,p.y/zoom},rect);
  DrawRectangleRec(rect,hover?Color{42,75,105,255}:Color{17,34,53,245});DrawRectangleLinesEx(rect,1,Color{62,91,120,255});
- DrawText(text,int(rect.x)+8,int(rect.y)+6,int(std::round(13*font)),RAYWHITE);
+ ua::drawUiText(text,int(rect.x)+8,int(rect.y)+6,int(std::round(13*font)),RAYWHITE);
  return hover&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
 static std::string units(double pc){
@@ -74,6 +75,7 @@ int main(int argc,char** argv){
   const SpatialIndex spatial(objects);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=gaiaArchive.available()||std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
   SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.6");if(!IsWindowReady())return 3;
+   ua::loadUiFont();
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   StarGpu::forceCompatibility(safeLaunch||safeStars||starFallbackTest);
   if(materialGpuTest){
@@ -112,7 +114,7 @@ int main(int argc,char** argv){
     ok=ok&&!shaders.compatibility()&&terrain.gpuActive()&&changed>plain.size()/20&&lit>plain.size()/3&&detailed==repeat;
     UnloadRenderTexture(target);
    }
-   CloseWindow();if(!ok)throw std::runtime_error("PBR material GPU regression");
+   ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("PBR material GPU regression");
    TraceLog(LOG_INFO,"PBR material maps and terrain pixels validated");return 0;
   }
   if(orbitalOcclusionTest){
@@ -187,7 +189,7 @@ int main(int argc,char** argv){
     ok=ok&&active&&!renderer.solarGlareActive()&&glow>plain+8.;
     UnloadRenderTexture(target);
    }
-   CloseWindow();if(!ok)throw std::runtime_error("Orbital occlusion pixel/picking regression");
+   ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Orbital occlusion pixel/picking regression");
    TraceLog(LOG_INFO,"Orbital occlusion pixels and picking validated");return 0;
   }
   if(colorPageTest){
@@ -216,7 +218,7 @@ int main(int argc,char** argv){
     }else ok=false;
     cache.prepare({},8,camera,{base});ok=ok&&!cache.texture().id&&!cache.lookup(child);
    }
-   std::filesystem::remove_all(root);CloseWindow();if(!ok)throw std::runtime_error("Virtual surface color regression");
+   std::filesystem::remove_all(root);ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Virtual surface color regression");
    TraceLog(LOG_INFO,"Virtual surface color cache pixels validated");return 0;
   }
   if(terrainGpuTest){
@@ -247,7 +249,7 @@ int main(int argc,char** argv){
     TraceLog(LOG_INFO,"Terrain GPU frontier: %zu active / %zu cached",gpu.active(),gpu.cached());
     UnloadRenderTexture(target);
    }
-   CloseWindow();if(!ok)throw std::runtime_error("Terrain GPU displacement regression");
+   ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Terrain GPU displacement regression");
    TraceLog(LOG_INFO,"Terrain GPU displacement pixels and LOD validated");return 0;
   }
   if(starAnimationTest){
@@ -456,7 +458,7 @@ int main(int argc,char** argv){
     }
     UnloadRenderTexture(target);
    }
-   CloseWindow();if(!ok)throw std::runtime_error("Stellar animation pixel regression");
+   ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Stellar animation pixel regression");
    TraceLog(LOG_INFO,"Stellar animation pixels validated");return 0;
   }
   if(starOcclusionTest){
@@ -483,7 +485,7 @@ int main(int argc,char** argv){
      ok=ok&&(probe.usingFallback()==safe)&&before[0]>80&&std::abs(after[0]-before[0])<=6&&after[1]>before[1]+20;
     }
    }
-   CloseWindow();if(!ok)throw std::runtime_error("Stellar occlusion pixel regression");
+   ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Stellar occlusion pixel regression");
    TraceLog(LOG_INFO,"Stellar occlusion pixels validated");return 0;
   }
   if(starFallbackTest){
@@ -493,7 +495,7 @@ int main(int argc,char** argv){
     BeginDrawing();ClearBackground(BLACK);probe.draw(stars,{0},testCam,GetScreenWidth(),GetScreenHeight());rlDrawRenderBatchActive();
     Image im=LoadImageFromScreen();EndDrawing();if(im.data){Color pixel=GetImageColor(im,im.width/2,im.height/2);ok=probe.usingFallback()&&int(pixel.r)+pixel.g+pixel.b>100;UnloadImage(im);}
    }
-   CloseWindow();if(!ok)throw std::runtime_error("Stellar compatibility pixel regression");
+   ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Stellar compatibility pixel regression");
    TraceLog(LOG_INFO,"Stellar compatibility pixels validated");return 0;
   }
   {
@@ -595,26 +597,26 @@ int main(int argc,char** argv){
    while(!WindowShouldClose()){
     float dt=GetFrameTime();int w=GetScreenWidth(),h=GetScreenHeight();Vec previousPosition=cam.position;bool beganTerrain=terrain;
     float uiZoom=float(std::min({prefs.uiScale,w/700.,h/480.}));int uw=int(w/uiZoom),uh=int(h/uiZoom);
-    auto uiText=[&](const char* str,int x,int y,int size,Color color){DrawText(str,x,y,std::max(10,int(std::round(size*prefs.fontScale))),color);};
+    auto uiText=[&](const char* str,int x,int y,int size,Color color){ua::drawUiText(str,x,y,std::max(10,int(std::round(size*prefs.fontScale))),color);};
     if(smoke>0&&frames>0&&frames%smoke==0){int stage=frames/smoke;if(stage==1)preset(3,true);else if(stage==2)preset(4,true);else if(stage==3)preset(1,true);else if(stage==4){prefs.compatibility=false;enterTerrain();}else if(stage==5){surface.position=surface.radial()*(surface.groundRadius()+2);surface.pitch=-.18;}else if(stage==6){enterDeep();deepKind=DeepKind::spiral;}else if(stage==7){deepKind=DeepKind::elliptical;}else if(stage==8){deepKind=DeepKind::irregular;}else if(stage==9){deepKind=DeepKind::cluster;}else if(stage==10){deepKind=DeepKind::nebula;deepCamera.position={0,0,.4};deepCamera.lookAt({0,0,0});}else if(stage==11){enterBlack();blackView.quality=0;blackView.motion=false;}else if(stage==12){blackView.lensing=false;}else if(stage==13){openSettings();}else if(stage==14){settingsMenu.tab(2);}else if(stage==15){settingsMenu.tab(6);}else if(stage==16){settingsMenu.tab(8);}else if(stage==17){menuOpen=false;black=false;deep=false;terrain=false;selected=offset+3;go(bodyCenter(3),bodyFocusDistance(planets[2].radiusKm),true);}else if(stage==18){selected=offset+4;go(eclipticToWorld(planetPosition(planets[3],jd)),bodyFocusDistance(planets[3].radiusKm),true);}else if(stage==19){menuOpen=false;terrain=false;deep=false;black=false;Vec center=bodyCenter(4);cam.position=center+Vec{.7,.4,.6}.unit()*(planets[3].radiusKm*1000/metresPerPc*terrainEnterRatio);cam.lookAt(center);prefs.compatibility=true;enterTerrain(4);TraceLog(LOG_INFO,"Mars terrain smoke: profile=%d radius ratio=%.4f",effects.profile,surface.position.length()/surface.radiusM);}else if(stage==20){leaveTerrain();}else if(stage==21){selected=offset+2;go(bodyCenter(2),bodyFocusDistance(planets[1].radiusKm),true);}else if(stage==22){selected=offset+5;go(bodyCenter(5),bodyFocusDistance(planets[4].radiusKm),true);}else if(stage==23){selected=offset+8;go(bodyCenter(8),bodyFocusDistance(planets[7].radiusKm),true);}else if(stage==24){selected=offset+moonId;go(bodyCenter(moonId),bodyFocusDistance(moonRadiusKm),true);}else if(stage==25){selected=offset+6;go(bodyCenter(6),bodyFocusDistance(solarBodyRadius(6))*1.6,true);}else if(stage==26){selected=offset+3;Vec p=bodyCenter(3);go(p,bodyFocusDistance(solarBodyRadius(3)),true);cam.position=p+p.unit()*bodyFocusDistance(solarBodyRadius(3));cam.lookAt(p);}else if(stage==27){Vec c=bodyCenter(moonId);cam.position=c+Vec{.7,.4,.6}.unit()*(moonRadiusKm*1000/metresPerPc*terrainEnterRatio);cam.lookAt(c);prefs.compatibility=true;enterTerrain(moonId);}else if(stage==28){leaveTerrain();}else if(stage>=29&&stage<=33){int id=firstOuterMoon+stage-29;selected=offset+id;go(bodyCenter(id),bodyFocusDistance(solarBodyRadius(id)),true);}else if(stage==34){openSettings();settingsMenu.tab(9);}else if(stage==35){settingsMenu.tab(7);}else if(stage==36){menuOpen=false;prefs.pathTracing=true;prefs.pathScale=.25;prefs.pathBounces=4;prefs.reflectedLight=true;hud=false;selected=offset+3;Vec p=bodyCenter(3);go(p,bodyFocusDistance(solarBodyRadius(3)),true);cam.position=p-p.unit()*bodyFocusDistance(solarBodyRadius(3));cam.lookAt(p);}else if(stage==37){selected=offset+moonId;Vec p=bodyCenter(moonId);go(p,bodyFocusDistance(moonRadiusKm),true);cam.position=p+(bodyCenter(3)-p).unit()*bodyFocusDistance(moonRadiusKm);cam.lookAt(p);}else if(stage==38){prefs.pathTracing=false;hud=true;openSettings();settingsMenu.tab(9);}else if(stage==39){menuOpen=false;prefs.pathTracing=true;prefs.pathScale=.25;prefs.pathBounces=3;prefs.compatibility=true;hud=false;selected=offset+4;Vec p=bodyCenter(4);go(p,bodyFocusDistance(solarBodyRadius(4)),true);cam.position=p-p.unit()*(solarBodyRadius(4)*1000/metresPerPc*terrainEnterRatio);cam.lookAt(p);enterTerrain(4);}else if(stage==40){surface.pitch=-pi/2+.03;}else if(stage==41){prefs.pathTracing=false;prefs.hdr=true;prefs.bloom=true;prefs.exposure=0;hud=false;selected=offset;go({},bodyFocusDistance(695700),true);}else if(stage==42){auto it=std::find_if(objects.begin(),objects.end(),[](const Object& o){return o.kind==Kind::star&&o.id!="Sun"&&!isGaia(o)&&estimatedRadiusPc(o)>0&&o.distancePc<100;});if(it!=objects.end()){selected=int(it-objects.begin());go(it->position,estimatedRadiusPc(*it)*4,true);}else{selected=offset;go({},bodyFocusDistance(695700),true);}filter=1;gaia=false;}else if(stage==43){selected=-1;}else break;}
     science.poll();
     if(!smoke&&!inputTest&&IsKeyPressed(KEY_F8)){sciencePanel=!sciencePanel;if(!sciencePanel&&science.prompt())science.choose(0);}
     if(sciencePanel){
      BeginDrawing();ClearBackground(Color{8,14,25,255});
      int x=24,y=28;
-     DrawText("Scientific surface maps",x,y,26,RAYWHITE);
-     DrawText("NASA / USGS: Earth, Mars, Moon and Mercury",x,y+40,18,LIGHTGRAY);
-     DrawText("Optional manual download, GDAL setup and installation",x,y+68,16,LIGHTGRAY);
-     DrawText("Large downloads and disk usage. Existing maps remain available.",x,y+96,15,ORANGE);
-     DrawText("32K: allow 45+ GiB; 64K: allow 75+ GiB (estimate).",x,y+122,15,LIGHTGRAY);
-     DrawText(science.status().substr(0,80).c_str(),x,y+152,15,SKYBLUE);
-     if(science.status().size()>80)DrawText(science.status().substr(80,80).c_str(),x,y+174,14,SKYBLUE);
+     ua::drawUiText("Scientific surface maps",x,y,26,RAYWHITE);
+     ua::drawUiText("NASA / USGS: Earth, Mars, Moon and Mercury",x,y+40,18,LIGHTGRAY);
+     ua::drawUiText("Optional manual download, GDAL setup and installation",x,y+68,16,LIGHTGRAY);
+     ua::drawUiText("Large downloads and disk usage. Existing maps remain available.",x,y+96,15,ORANGE);
+     ua::drawUiText("32K: allow 45+ GiB; 64K: allow 75+ GiB (estimate).",x,y+122,15,LIGHTGRAY);
+     ua::drawUiText(science.status().substr(0,80).c_str(),x,y+152,15,SKYBLUE);
+     if(science.status().size()>80)ua::drawUiText(science.status().substr(80,80).c_str(),x,y+174,14,SKYBLUE);
      if(science.available()&&!science.running()){
       if(button({float(x),float(y+208),300,32},"Install 32K / resume")){science.choose(32768);sciencePanel=false;}
       if(button({float(x),float(y+248),300,32},"Install 64K / resume")){science.choose(65536);sciencePanel=false;}
      }
      if(science.available()&&button({float(x),float(y+288),300,32},"Pause scientific downloads")){science.choose(0);sciencePanel=false;}
-     if(!science.available())DrawText("Use the full Windows package, not just the EXE.",x,y+232,16,ORANGE);
+     if(!science.available())ua::drawUiText("Use the full Windows package, not just the EXE.",x,y+232,16,ORANGE);
      if(button({float(x),float(y+328),300,32},"Continue to simulator (F8)")){if(science.prompt())science.choose(0);sciencePanel=false;}
      if(IsKeyPressed(KEY_ESCAPE)){if(science.prompt())science.choose(0);sciencePanel=false;}
      EndDrawing();++frames;continue;
@@ -623,7 +625,7 @@ int main(int argc,char** argv){
      if(menuOpen){menuOpen=false;TraceLog(LOG_INFO,"Settings closed");}
      else if(searching)searching=false;else openSettings();
      // Never continue without EndDrawing: raylib polls input at frame end.
-     BeginDrawing();ClearBackground(Color{8,14,25,255});DrawText(menuOpen?"Opening settings...":"Returning to simulator...",24,24,20,RAYWHITE);EndDrawing();++frames;
+     BeginDrawing();ClearBackground(Color{8,14,25,255});ua::drawUiText(menuOpen?"Opening settings...":"Returning to simulator...",24,24,20,RAYWHITE);EndDrawing();++frames;
      continue;
     }
     if(menuOpen){
@@ -760,7 +762,7 @@ int main(int argc,char** argv){
     BeginDrawing();ClearBackground(Color{3,6,14,255});
     if(prefs.starAnimation)stellarClock+=std::min(.1,double(dt))*prefs.starAnimationRate;
     if(black)blackRenderer.draw(blackView);
-    else if(deep&&evolution){if(!deepRenderer.drawEvolution(evolutionMass,evolutionAge,evolutionTime,quality,evolutionZoom,evolutionMagnetic))DrawText("Evolution shader unavailable",20,h/2,20,ORANGE);}
+    else if(deep&&evolution){if(!deepRenderer.drawEvolution(evolutionMass,evolutionAge,evolutionTime,quality,evolutionZoom,evolutionMagnetic))ua::drawUiText("Evolution shader unavailable",20,h/2,20,ORANGE);}
     else if(deep)deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars);
     else if(terrain){
      auto renderEffects=effects;
@@ -904,6 +906,6 @@ int main(int argc,char** argv){
    }
    if(!smoke&&!inputTest&&!safeLaunch&&!save())std::cerr<<"Could not save settings\n";
   }
-  CloseWindow();return 0;
+  ua::unloadUiFont();CloseWindow();return 0;
  }catch(const std::exception& e){TraceLog(LOG_ERROR,"Universal Atlas: %s",e.what());return 1;}
 }

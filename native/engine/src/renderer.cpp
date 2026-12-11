@@ -1,3 +1,4 @@
+#include "atlas/ui_font.hpp"
 #include "atlas/renderer.hpp"
 #include "atlas/solar.hpp"
 #include "atlas/stellar.hpp"
@@ -75,7 +76,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  pickObjects_=&objects;pickIds_=std::move(selection.indices);pickCamera_=cam;pickWidth_=w;pickHeight_=h;
  if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)){
   const auto& o=objects[std::size_t(selected)];auto p=cam.project(o.position,w,h);
-  if(p&&onscreen(*p,w,h)){DrawCircleLines(int(p->x),int(p->y),12,SKYBLUE);DrawText(o.name.c_str(),int(p->x+14*labelScale_),int(p->y-7*labelScale_),int(14*labelScale_),RAYWHITE);}
+  if(p&&onscreen(*p,w,h)){DrawCircleLines(int(p->x),int(p->y),12,SKYBLUE);ua::drawUiText(o.name.c_str(),int(p->x+14*labelScale_),int(p->y-7*labelScale_),int(14*labelScale_),RAYWHITE);}
  }
 
 }
@@ -214,8 +215,8 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
   if(onscreen(b.p,w,h)&&!covered){
    if((!traced||b.actual>=2)&&b.radius<250){
     int fs=std::max(11,int(12*labelScale_)),x=int(b.p.x+b.radius+5*labelScale_),y=int(b.p.y);
-    int tw=MeasureText(b.name,fs);DrawRectangle(x-3,y-2,tw+6,fs+5,Color{2,7,14,185});
-    DrawText(b.name,x+1,y+1,fs,Color{0,0,0,230});DrawText(b.name,x,y,fs,Color{226,236,248,255});
+    int tw=ua::measureUiText(b.name,fs);DrawRectangle(x-3,y-2,tw+6,fs+5,Color{2,7,14,185});
+    ua::drawUiText(b.name,x+1,y+1,fs,Color{0,0,0,230});ua::drawUiText(b.name,x,y,fs,Color{226,236,248,255});
    }
    if(b.i==selected&&b.radius<250){DrawCircleLines(int(b.p.x),int(b.p.y),float(b.radius+6),Color{0,4,10,230});DrawCircleLines(int(b.p.x),int(b.p.y),float(b.radius+4),SKYBLUE);}
    hits_.push_back({idOffset+std::size_t(b.i),b.p.x,b.p.y,std::max(12.,b.radius)});
@@ -234,7 +235,7 @@ void Renderer::additionalBody(const Object& o,std::size_t id,const Camera& cam,i
  // The shader clips resolved bodies per pixel. Markers and labels use center visibility.
  if(covered)return;
  if(!rendered){if(minor)DrawCircleV(point(*p),std::min(radius,8.f),c);else{DrawCircleLines(int(p->x),int(p->y),5,c);DrawCircleV(point(*p),1,c);}}
- if((int(id)==selected||o.kind==Kind::dwarf||!minor)&&radius<250)DrawText(o.name.c_str(),int(p->x+radius+4),int(p->y),int(12*labelScale_),c);
+ if((int(id)==selected||o.kind==Kind::dwarf||!minor)&&radius<250)ua::drawUiText(o.name.c_str(),int(p->x+radius+4),int(p->y),int(12*labelScale_),c);
  hits_.push_back({id,p->x,p->y,std::max(9.,double(radius))});
 }
 void Renderer::additional(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int selected,int filter,int w,int h,bool includeMinor){
