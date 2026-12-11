@@ -166,6 +166,25 @@ int main(int argc,char** argv){
      Image im=LoadImageFromTexture(target.texture);
      if(im.data){ImageFlipVertical(&im);ExportImage(im,inspection?"native-smoke-earth-night-inspection.png":"native-smoke-earth-night-physical.png");UnloadImage(im);}
     }
+    // Reproduce the reported Solar-system view at half an AU, with solar
+    // contrast enabled, no catalog page, and the actual orbital renderer.
+    camera.position={.5/pcAu,0,0};camera.lookAt({});
+    auto solarFrame=[&](bool glow,const char* name){
+     renderer.stellarPhotography(0.,glow,true,-4.,true,false);
+     BeginDrawing();BeginTextureMode(target);ClearBackground(Color{3,5,9,255});renderer.clearHits();
+     renderer.solar(camera,j2000,-1,720,480,true,true,100);
+     EndTextureMode();EndDrawing();
+     Image im=LoadImageFromTexture(target.texture);
+     if(!im.data)throw std::runtime_error("Solar glare readback unavailable");
+     ImageFlipVertical(&im);if(!ExportImage(im,name)){UnloadImage(im);throw std::runtime_error("Solar glare capture failed");}
+     double total=0.;int count=0;
+     for(int y=185;y<220;++y)for(int x=440;x<490;++x){total+=GetImageColor(im,x,y).b;++count;}
+     UnloadImage(im);return total/count;
+    };
+    double glow=solarFrame(true,"native-smoke-solar-glare.png");bool active=renderer.solarGlareActive();
+    double plain=solarFrame(false,"native-smoke-solar-glare-off.png");
+    TraceLog(LOG_INFO,"Solar contrast glare: active=%d on=%.2f off=%.2f",int(active),glow,plain);
+    ok=ok&&active&&!renderer.solarGlareActive()&&glow>plain+8.;
     UnloadRenderTexture(target);
    }
    CloseWindow();if(!ok)throw std::runtime_error("Orbital occlusion pixel/picking regression");

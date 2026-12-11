@@ -81,6 +81,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
 }
 void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool physical,bool world,std::size_t idOffset,bool traced,const std::vector<Object>* extraObjects,const std::vector<std::size_t>* extraIds,int filter,int selectedCatalog){
  if(!world)clearHits();
+ solarGlareActive_=false;
  auto pos=[&](Vec p){return world?eclipticToWorld(p):p;};
  if(!traced)for(std::size_t i=0;i<planets.size();++i){
   auto prev=cam.project(pos(orbitPoint(planets[i],jd,0)),w,h);
@@ -132,10 +133,33 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
    continue;
   }
   bool detailed=traced;
-  if(!traced&&b.i==0&&world&&sunCatalog_&&sunIndex_&&
-     ((spaceWeather_&&starHalos_&&(cam.position-b.position).length()<2.4*b.worldRadius)||resolvedStellarVisible(cam,b.position,b.worldRadius,w,h)||(!solarContrastActive_&&b.actual>=2))){
-   localSun_.draw(*sunCatalog_,{*sunIndex_},cam,w,h,false,false,starHalos_,starExposure_+starAdaptation_);
-   detailed=true;
+  // Solar contrast dims background stars, never the local Sun. The Sun is
+  // an actual physical emitter even if the HYG/Gaia page is absent.
+  if(b.i==0&&world){
+   bool visible=b.projected&&onscreen(b.p,w,h);
+   bool resolved=resolvedStellarVisible(cam,b.position,b.worldRadius,w,h);
+   bool inside=spaceWeather_&&starHalos_&&(cam.position-b.position).length()<2.4*b.worldRadius;
+   if((!traced&&(resolved||inside||b.actual>=2||(starHalos_&&visible)))||(traced&&starHalos_&&visible)){
+    static const std::vector<Object> solarEmitter=[](){
+     Object o;o.id="Sun";o.name="Sun";o.kind=Kind::star;o.position={};o.absoluteMagnitude=4.83;o.luminositySolar=1.;o.colorIndex=.65;o.radiusKm=solarRadiusKm;
+     return std::vector<Object>{o};
+    }();
+    Vec direction=b.position-cam.position;double distance=direction.length();
+    double visibility=1.,angular=std::asin(std::clamp(b.worldRadius/distance,0.,1.));
+    for(const auto& other:bodies){
+     if(other.i==0||other.worldRadius<=0.)continue;
+     Vec q=other.position-cam.position;double length=q.length();
+     if(length<=other.worldRadius||length-other.worldRadius>=distance-b.worldRadius)continue;
+     double separation=std::atan2(direction.unit().cross(q.unit()).length(),direction.unit().dot(q.unit()));
+     visibility=std::min(visibility,stellarDiscVisibility(angular,std::asin(std::clamp(other.worldRadius/length,0.,1.)),separation));
+    }
+    // Render additive optics directly into the current destination. The
+    // existing HDR resolve is opaque and would erase the already drawn sky.
+    // In a successful orbital path pass add only optics, never a second Sun.
+    localSun_.draw(solarEmitter,{0},cam,w,h,false,false,starHalos_,starExposure_+starAdaptation_,traced,visibility);
+    solarGlareActive_=localSun_.glareActive();
+    detailed=true;
+   }
   }
   if(!detailed&&b.actual>=2)detailed=globes_.draw(b.i,b.position,b.worldRadius,cam,w,h,jd,world);
   // Selected magnetized planet: sparse, depth-clipped dipole field lines.

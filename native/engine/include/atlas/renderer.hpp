@@ -21,7 +21,7 @@ class Renderer {
  bool spaceWeather_=true;double plasmaTime_=0,plasmaActivity_=1;
  int plasmaQuality_=2;
  bool solarContrastActive_=false;
- bool starHalos_=true,starHdr_=true,sunRendered_=false;
+ bool starHalos_=true,starHdr_=true,sunRendered_=false,solarGlareActive_=false;
  const std::vector<Object>* sunCatalog_{};
  std::optional<std::size_t> sunIndex_;
  BodyGpu globes_;
@@ -57,6 +57,7 @@ class Renderer {
  std::size_t tiles()const{return tiles_;}
  std::size_t uploads()const{return stars_.uploads();}
  bool stellarFallback()const{return stars_.usingFallback();}
+ bool solarGlareActive()const{return solarGlareActive_;}
  int stellarFallbackResolution()const{return stars_.fallbackResolution();}
  int stellarObservationResolution()const{return stars_.observationResolution();}
  int stellarMicroResolution()const{return stars_.microResolution();}

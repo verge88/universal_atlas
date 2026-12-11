@@ -44,7 +44,7 @@ layout(location=6) in vec3 visualProfile;
 uniform vec3 cameraHigh,cameraLow,forwardDir,rightDir,upDir;
 uniform vec2 viewport;
 uniform float focal,haloOn,exposure;
-uniform vec2 glareIds;
+uniform vec2 glareIds,glareWeights;
 uniform int renderPass;
 out vec2 pixelOffset;
 flat out vec3 rgb,centerRadius;
@@ -73,12 +73,12 @@ void main(){
   if(type>=.5||haloOn<.5||(float(gl_InstanceID)!=glareIds.x&&float(gl_InstanceID)!=glareIds.y)){
    gl_Position=vec4(3.,3.,0.,1.);return;
   }
-  float m=properties.x<90.?properties.x+5.*log(max(distance,1e-12)/10.)/log(10.):12.;
-  float flux=clamp(1.6*pow(10.,-.4*(m-10.)),0.,100000.);
   float projected=properties.y*focal/z;
-  float strength=smoothstep(3000.,35000.,flux*exp2(exposure))*(1.-smoothstep(10.*scale,24.,projected));
+  // CPU computes the exposure and visibility once. Do not cap the intrinsic
+  // stellar flux before applying exposure, which made nearby Sun glare vanish.
+  float strength=float(gl_InstanceID)==glareIds.x?glareWeights.x:glareWeights.y;
   if(strength<=.0001){gl_Position=vec4(3.,3.,0.,1.);return;}
-  float extent=viewport.y*(.26+.66*sqrt(strength));
+  float extent=viewport.y*(.26+.66*sqrt(min(1.,strength)));
   optics=vec4(strength,projected,extent,scale);
   pixelOffset=corner*extent;
   gl_Position=vec4((center+pixelOffset)*2./viewport,0.,1.);return;
@@ -599,13 +599,13 @@ vec3 photographicGlare(vec2 px){
  vec2 p=px/max(1.,viewport.y);
  float r=length(p),edge=1.-smoothstep(.76,1.,length(px)/optics.z);
  if(edge<=0.)return vec3(0.);
- vec3 tint=mix(rgb,vec3(1.),.24);
- float inner=.46*exp(-r*r/(.043*.043));
- float middle=.16*exp(-r*r/(.137*.137));
- float wide=.045*exp(-r*r/(.34*.34));
- float shoulder=.022/(1.+pow(r/.17,2.));
+ vec3 tint=mix(rgb,vec3(1.),.52);
+ float inner=.60*exp(-r*r/(.043*.043));
+ float middle=.23*exp(-r*r/(.137*.137));
+ float wide=.065*exp(-r*r/(.34*.34));
+ float shoulder=.030/(1.+pow(r/.17,2.));
  // Soft central optical core, without changing the catalog's actual disc.
- float core=1.6*exp(-dot(px,px)/pow(max(1.4*scale,optics.y*.50),2.));
+ float core=3.0*exp(-dot(px,px)/pow(clamp(optics.y*.55,1.4*scale,5.*scale),2.));
  float angle=atan(p.y,p.x+1e-10);
  float phase=fract(stellarSeed*.61803398875)*6.28318530718;
  // Different incommensurate-looking angular patterns give irregular lengths
@@ -615,10 +615,10 @@ vec3 photographicGlare(vec2 px){
  float s3=pow(.5+.5*cos(angle*61.+phase*.37),20.);
  float anisotropy=.34+.66*pow(.5+.5*cos(angle*5.+phase*.51),2.);
  float rayFade=smoothstep(.008,.045,r);
- float rays=rayFade*(.075*s1*exp(-r*4.8)+.052*s2*exp(-r*6.1)+.035*s3*exp(-r*3.9))*anisotropy;
+ float rays=rayFade*( .12*s1*exp(-r*3.8)+.085*s2*exp(-r*5.0)+.054*s3*exp(-r*3.3))*anisotropy;
  // Broad weak diffraction haze plus a narrow, longer horizontal streak.
  float x=abs(p.x),y=abs(p.y);
- float horizontal=(.062*exp(-pow(y/.0055,2.))+.024*exp(-pow(y/.0018,2.)))*exp(-x*3.1)*(1.-smoothstep(.66,.91,x));
+ float horizontal=(.095*exp(-pow(y/.0055,2.))+.040*exp(-pow(y/.0018,2.)))*exp(-x*2.2)*(1.-smoothstep(.66,.91,x));
  vec3 light=tint*(inner+middle+wide+shoulder+core+rays+horizontal);
  // Restrained internal lens reflections along the camera optical axis.
  // On-axis sources do not produce displaced ghosts. No arbitrary screen
@@ -733,8 +733,8 @@ void StarGpu::init(){
  try{
  shader_=rlLoadShaderCode(vs,fs);
  if(!shader_||shader_==rlGetShaderIdDefault()){shader_=0;throw std::runtime_error("Native star GLSL compilation failed");}
- const char* names[]={"cameraHigh","cameraLow","forwardDir","rightDir","upDir","viewport","focal","haloOn","linearOutput","exposure","renderPass","surfaceOptions","plasmaQuality","glareIds"};
- for(int i=0;i<14;++i){uniforms_[i]=rlGetLocationUniform(shader_,names[i]);if(uniforms_[i]<0)throw std::runtime_error("Missing native star shader uniform");}
+ const char* names[]={"cameraHigh","cameraLow","forwardDir","rightDir","upDir","viewport","focal","haloOn","linearOutput","exposure","renderPass","surfaceOptions","plasmaQuality","glareIds","glareWeights"};
+ for(int i=0;i<15;++i){uniforms_[i]=rlGetLocationUniform(shader_,names[i]);if(uniforms_[i]<0)throw std::runtime_error("Missing native star shader uniform");}
  vao_=rlLoadVertexArray();if(!vao_||!rlEnableVertexArray(vao_))throw std::runtime_error("OpenGL vertex arrays unavailable");
  constexpr float corners[]={-1,-1,1,-1,1,1,-1,-1,1,1,-1,1};
  quad_=rlLoadVertexBuffer(corners,sizeof(corners),false);
@@ -771,11 +771,11 @@ void StarGpu::release() noexcept{
  for(auto& cache:fallbackSurfaces_){if(cache.texture.id)UnloadTexture(cache.texture);cache={};}
  vao_=quad_=instances_=shader_=0;ready_=false;resident_.clear();glareFluxAtOnePc_.clear();
 }
-void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure){
+void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure,bool glareOnly,double glareVisibility){
  glareActive_=false;
  if(ids.empty()||w<=0||h<=0)return;
- if(forceCompatibility_){drawFallback(objects,ids,cam,w,h,model,linear,halos,exposure);return;}
- init();if(fallback_||ids.size()>capacity){drawFallback(objects,ids,cam,w,h,model,linear,halos,exposure);return;}
+ if(forceCompatibility_){drawFallback(objects,ids,cam,w,h,model,linear,halos,exposure,glareOnly,glareVisibility);return;}
+ init();if(fallback_||ids.size()>capacity){drawFallback(objects,ids,cam,w,h,model,linear,halos,exposure,glareOnly,glareVisibility);return;}
  if(ids!=resident_||model!=residentModel_){
   std::vector<Instance> data;data.reserve(ids.size());
   glareFluxAtOnePc_.clear();glareFluxAtOnePc_.reserve(ids.size());
@@ -811,27 +811,30 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
  // Select only the two brightest visible, unresolved stellar sources.
  // Flux at one parsec was cached on the instance upload. Avoid logarithms
  // and exponentiation per catalog object in this per-frame selection.
- float glareIds[]={-1.f,-1.f};double scores[]={0.,0.};
+ float glareIds[]={-1.f,-1.f},glareWeights[]={0.f,0.f};double scores[]={0.,0.};
  if(halos&&!model&&glareFluxAtOnePc_.size()==ids.size()){
-  double gain=std::exp2(exposure),scale=std::clamp(h/1080.,.65,2.);
+  double scale=std::clamp(h/1080.,.65,2.);
   for(std::size_t k=0;k<ids.size();++k){
    if(glareFluxAtOnePc_[k]<=0.)continue;
    const auto& o=objects[ids[k]];Vec delta=o.position-cam.position;
    double d2=delta.dot(delta);
    if(!(d2>1e-24))continue;
-   double flux=std::min(100000.,glareFluxAtOnePc_[k]/d2)*gain;
-   if(flux<=3000.)continue;
+   double flux=stellarExposedFlux(glareFluxAtOnePc_[k],d2,exposure);
+   if(flux<=1200.)continue;
    double z=delta.dot(f);if(z<=1e-12)continue;
    double radius=estimatedRadiusPc(o);
    if(radius>0.&&d2<=radius*radius)continue;
    double projected=radius*focal/z;
-   double score=stellarGlareStrength(flux,projected,scale);
+   double strength=stellarGlareStrength(flux,projected,scale)*std::clamp(glareVisibility,0.,1.);
+   // Local Sun is a guaranteed optical candidate when actually visible.
+   double score=strength*(o.id=="Sun"?2.:1.);
    if(score<=0.||score<scores[1])continue;
    double x=delta.dot(r)*focal/z,y=delta.dot(u)*focal/z;
    // Do not generate optical ghosts from unobserved, offscreen sources.
    if(std::abs(x)>=w*.5||std::abs(y)>=h*.5)continue;
-   if(score>scores[0]){scores[1]=scores[0];glareIds[1]=glareIds[0];scores[0]=score;glareIds[0]=float(k);}
-   else if(score>scores[1]){scores[1]=score;glareIds[1]=float(k);}
+   float weight=float(strength*(o.id=="Sun"?1.35:1.));
+   if(score>scores[0]){scores[1]=scores[0];glareIds[1]=glareIds[0];glareWeights[1]=glareWeights[0];scores[0]=score;glareIds[0]=float(k);glareWeights[0]=weight;}
+   else if(score>scores[1]){scores[1]=score;glareIds[1]=float(k);glareWeights[1]=weight;}
   }
  }
  // rlSetBlendMode may flush raylib's batch and change GL program/VAO.
@@ -840,7 +843,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
  auto pass=[&](int mode){
   rlSetBlendMode(mode==0?BLEND_ALPHA:BLEND_ADDITIVE);
   if(mode==0)rlDisableColorBlend();else rlEnableColorBlend();
-  if(hasDisc){rlEnableDepthTest();if(mode==0)rlEnableDepthMask();else rlDisableDepthMask();}else rlDisableDepthTest();
+  if(hasDisc&&mode!=2){rlEnableDepthTest();if(mode==0)rlEnableDepthMask();else rlDisableDepthMask();}else rlDisableDepthTest();
   rlEnableShader(shader_);
   rlSetUniform(uniforms_[0],c.hi.data(),RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[1],c.lo.data(),RL_SHADER_UNIFORM_VEC3,1);
   rlSetUniform(uniforms_[2],forward,RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[3],right,RL_SHADER_UNIFORM_VEC3,1);rlSetUniform(uniforms_[4],up,RL_SHADER_UNIFORM_VEC3,1);
@@ -850,6 +853,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
   rlSetUniform(uniforms_[10],&mode,RL_SHADER_UNIFORM_INT,1);rlSetUniform(uniforms_[11],surface_.data(),RL_SHADER_UNIFORM_VEC4,1);
   rlSetUniform(uniforms_[12],&plasmaQuality_,RL_SHADER_UNIFORM_INT,1);
   rlSetUniform(uniforms_[13],glareIds,RL_SHADER_UNIFORM_VEC2,1);
+  rlSetUniform(uniforms_[14],glareWeights,RL_SHADER_UNIFORM_VEC2,1);
   const Texture2D assets[]={observedDetail_,plasmaVolume_,particleAtlas_,microDetail_};
   const char* samplers[]={"observedDetail","plasmaVolume","particleAtlas","microDetail"};
   const char* flags[]={"observedOn","volumeOn","particlesOn","microOn"};
@@ -863,7 +867,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
   rlEnableVertexArray(vao_);rlDrawVertexArrayInstanced(0,6,int(ids.size()));rlDisableVertexArray();rlDisableShader();
   for(int i=1;i<=4;++i){rlActiveTextureSlot(i);rlDisableTexture();}rlActiveTextureSlot(0);
  };
- if(hasDisc)pass(0);pass(1);if(glareIds[0]>=0.f){pass(2);glareActive_=true;}
+ if(!glareOnly){if(hasDisc)pass(0);pass(1);}if(glareIds[0]>=0.f){pass(2);glareActive_=true;}
  rlEnableColorBlend();rlSetBlendMode(BLEND_ALPHA);rlEnableDepthMask();rlDisableDepthTest();
 }
 bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int h,bool linear,double exposure){
@@ -1036,7 +1040,7 @@ void StarGpu::drawFallbackCorona(const Object& star,const Camera& cam,int w,int 
   DrawLineEx(*a,*b,float(std::max(.75,scale*.65)),c);
  }
 }
-void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure){
+void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure,bool glareOnly,double glareVisibility){
  // No custom GLSL, VAO, or float-buffer requirement. Keep bright cores and
  // approximate optical wings with raylib's already initialized default shader.
  const double focal=h/(2*std::tan(pi/6)),scale=std::clamp(h/1080.,.65,2.);
@@ -1067,6 +1071,17 @@ void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<
   if(!opaque&&(p->x < -radius-halo||p->x > w+radius+halo||p->y < -radius-halo||p->y > h+radius+halo))continue;
   if(opaque){Vec d=o.position-cam.position;Vec c{d.dot(cam.right()),d.dot(cam.up()),d.dot(cam.forward())};if(!bodyBounds(c,physical,w,h))continue;}
   Vector2 center{float(p->x),float(p->y)};
+  if(halos&&star&&o.id=="Sun"&&!model&&p->x>=0&&p->x<w&&p->y>=0&&p->y<h){
+   double strength=stellarGlareStrength(stellarExposedFlux(stellarGlareFluxAtOnePc(absoluteDisplayMagnitude(o)),dist*dist,exposure),disc,scale)*std::clamp(glareVisibility,0.,1.);
+   if(strength>0.){
+    const Color edge{0,0,0,0};Vec glow=tint*.48+Vec{1,1,1}*.52;
+    for(auto band:{std::pair{.65,.055},std::pair{.31,.17},std::pair{.13,.36}})DrawCircleGradient(int(p->x),int(p->y),float(h*band.first),color(glow,band.second*strength),edge);
+    // Lightweight optical approximation when GLSL is disabled.
+    DrawLineEx({center.x-float(h*.62),center.y},{center.x+float(h*.62),center.y},float(std::max(1.,scale)),color(glow,.10*strength));
+    glareActive_=true;
+   }
+  }
+  if(glareOnly)continue;
   if(halos&&opaque&&surface_[2]>.5f){
    const Color edge{0,0,0,0};
    double pulse=.88+.12*std::sin(double(surface_[0])*.65+double(stellarSeed(o)%17u));

@@ -7,7 +7,7 @@
 namespace ua {
 class StarGpu {
  unsigned vao_{},quad_{},instances_{},shader_{};
- std::array<int,14> uniforms_{};
+ std::array<int,15> uniforms_{};
  std::vector<double> glareFluxAtOnePc_;
  int plasmaQuality_=2,lastFallbackResolution_=0;
  Texture2D observedDetail_{},plasmaVolume_{},particleAtlas_{},microDetail_{};
@@ -33,7 +33,7 @@ class StarGpu {
  void drawFallbackCorona(const Object& star,const Camera& cam,int w,int h,bool linear,double exposure);
  bool drawFallbackSurface(const Object& star,const Camera& cam,int w,int h,bool linear,double exposure);
  void release() noexcept;
- void drawFallback(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure);
+ void drawFallback(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure,bool glareOnly,double glareVisibility);
  std::size_t uploads_{};
  public:
  StarGpu()=default;
@@ -49,7 +49,7 @@ class StarGpu {
  int fallbackResolution()const{return lastFallbackResolution_;}
  int observationResolution()const{return observedDetail_.width;}
  int microResolution()const{return microDetail_.width;}
- void draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model=false,bool linear=false,bool halos=true,double exposure=0);
+ void draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model=false,bool linear=false,bool halos=true,double exposure=0,bool glareOnly=false,double glareVisibility=1.);
  void invalidate(){resident_.clear();}
  std::size_t fallbackGeometryBuilds()const{return fallbackGeometryBuilds_;}
  std::size_t uploads()const{return uploads_;}

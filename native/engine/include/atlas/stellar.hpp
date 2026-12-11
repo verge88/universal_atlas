@@ -67,7 +67,21 @@ inline double stellarGlareFluxAtOnePc(double absolute){
 }
 inline double stellarGlareStrength(double exposedFlux,double projectedRadius,double scale){
  auto smooth=[](double x){x=std::clamp(x,0.,1.);return x*x*(3.-2.*x);};
- return smooth((exposedFlux-3000.)/32000.)*(1.-smooth((projectedRadius-10.*scale)/(24.-10.*scale)));
+ return smooth((exposedFlux-1200.)/18000.)*(1.-smooth((projectedRadius-18.*scale)/(62.*scale)));
+}
+inline double stellarExposedFlux(double onePcFlux,double distance2,double ev){
+ if(!(distance2>0.)||!(onePcFlux>0.))return 0.;
+ return std::clamp(onePcFlux/distance2*std::exp2(ev),0.,100000.);
+}
+// Fraction of the apparent source disc not covered by one nearer opaque body.
+// A small-angle circle overlap is sufficient for photographic-scale sources.
+inline double stellarDiscVisibility(double a,double b,double separation){
+ if(!(a>0.&&b>0.)||separation>=a+b)return 1.;
+ if(separation<=std::abs(a-b))return b>=a?0.:1.-(b/a)*(b/a);
+ double d=separation;
+ double x=std::clamp((d*d+a*a-b*b)/(2*d*a),-1.,1.),y=std::clamp((d*d+b*b-a*a)/(2*d*b),-1.,1.);
+ double area=a*a*std::acos(x)+b*b*std::acos(y)-.5*std::sqrt(std::max(0.,(-d+a+b)*(d+a-b)*(d-a+b)*(d+a+b)));
+ return std::clamp(1.-area/(pi*a*a),0.,1.);
 }
 inline double stellarGlareExtent(double strength,int height){
  return std::max(0,height)*(.26+.66*std::sqrt(std::clamp(strength,0.,1.)));
