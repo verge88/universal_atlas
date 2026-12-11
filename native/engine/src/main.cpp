@@ -501,10 +501,10 @@ int main(int argc,char** argv){
      BeginDrawing();ClearBackground(Color{8,14,25,255});
      int x=24,y=28;
      DrawText("Scientific surface maps",x,y,26,RAYWHITE);
-     DrawText("USGS originals: Mars, Moon and Mercury",x,y+40,18,LIGHTGRAY);
+     DrawText("NASA / USGS: Earth, Mars, Moon and Mercury",x,y+40,18,LIGHTGRAY);
      DrawText("Automatic download, GDAL setup and installation",x,y+68,16,LIGHTGRAY);
      DrawText("Large downloads and disk usage. Existing maps remain available.",x,y+96,15,ORANGE);
-     DrawText("32K: allow tens of GiB; 64K: allow more than 50 GiB.",x,y+122,15,LIGHTGRAY);
+     DrawText("32K: allow 45+ GiB; 64K: allow 75+ GiB (estimate).",x,y+122,15,LIGHTGRAY);
      DrawText(science.status().substr(0,80).c_str(),x,y+152,15,SKYBLUE);
      if(science.status().size()>80)DrawText(science.status().substr(80,80).c_str(),x,y+174,14,SKYBLUE);
      if(!science.running()){

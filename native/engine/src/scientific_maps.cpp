@@ -47,7 +47,7 @@ void ScienceInstaller::closeProcess(bool stop){
 void ScienceInstaller::launch(){
  if(!enabled_||choice_==0||running_)return;
  bool all=true;
- for(auto body:{"mars","moon","mercury"})all&=scienceReady(root_/"data",body,choice_)||scienceReady(root_/"data",body,65536);
+ for(auto body:{"earth_daymap","mars","moon","mercury"})all&=scienceReady(root_/"data",body,choice_)||scienceReady(root_/"data",body,65536);
  if(all){status_="Scientific maps installed";return;}
 #ifdef _WIN32
  std::error_code ec;std::filesystem::create_directories(work_,ec);

@@ -14,8 +14,8 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 GIB=1024**3
-BODIES=("mars","moon","mercury")
-RADII={"mars":3396190,"moon":1737400,"mercury":2439400}
+BODIES=("earth_daymap","mars","moon","mercury")
+RADII={"earth_daymap":6378137,"mars":3396190,"moon":1737400,"mercury":2439400}
 
 def atomic_text(path,text):
     tmp=path.with_suffix(".tmp")
@@ -135,6 +135,58 @@ def verify_layout(source,body):
             raise ValueError("source longitude/latitude layout does not match the renderer")
     return w,h,bands,longitude_shift
 
+def earth_tile_bounds(label):
+    if not re.fullmatch(r"[A-D][12]",label):
+        raise ValueError("invalid Blue Marble tile label")
+    return -180+90*"ABCD".index(label[0]),90-90*(int(label[1])-1)
+
+def earth_source(product,work,report):
+    """Assemble original georeferenced tiles as a VRT, not a giant RGB copy."""
+    from osgeo import gdal,osr
+    gdal.UseExceptions()
+    tiles=product["tiles"]
+    labels={x["label"] for x in tiles}
+    if len(tiles)!=8 or labels!={a+str(b) for a in "ABCD" for b in (1,2)}:
+        raise ValueError("Blue Marble requires all eight distinct tiles")
+    folder=work/"earth-blue-marble-200401"
+    folder.mkdir(exist_ok=True)
+    paths=[];records=[]
+    for tile in tiles:
+        label=tile["label"]
+        west,north=earth_tile_bounds(label)
+        if (west,north)!=(tile["west"],tile["north"]):
+            raise ValueError("Blue Marble catalog coordinate mismatch")
+        url=tile["url"]
+        expected=f"https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x21600x21600.{label}_geo.tif"
+        if url!=expected:raise ValueError("unapproved NASA tile URL")
+        path=folder/url.rsplit("/",1)[1]
+        record=download(url,path,report)
+        report(f"Earth: validating Blue Marble tile {label}")
+        ds=gdal.Open(str(path))
+        crs=ds.GetSpatialRef()
+        if (ds.RasterXSize,ds.RasterYSize,ds.RasterCount)!=(21600,21600,3) or crs is None or not crs.IsGeographic():
+            raise ValueError(f"{label}: expected geographic 21600-square RGB original")
+        if abs(crs.GetSemiMajor()/6378137.-1.)>.001:raise ValueError("unexpected Earth ellipsoid")
+        gt=ds.GetGeoTransform()
+        step=90./21600.
+        if abs(gt[0]-west)>step*.6 or abs(gt[3]-north)>step*.6 or abs(gt[1]-step)>1e-8 or abs(gt[5]+step)>1e-8 or abs(gt[2])+abs(gt[4])>1e-10:
+            raise ValueError(f"{label}: unexpected tile coordinates")
+        for j,ci in enumerate((gdal.GCI_RedBand,gdal.GCI_GreenBand,gdal.GCI_BlueBand),1):
+            band=ds.GetRasterBand(j)
+            if band.DataType!=gdal.GDT_Byte or band.GetColorInterpretation()!=ci:
+                raise ValueError(f"{label}: unexpected band layout")
+        ds=None
+        paths.append(str(path));records.append({"label":label,**record})
+    vrt=folder/"earth.vrt"
+    # GDAL validates projection compatibility; never override mismatched CRS.
+    ds=gdal.BuildVRT(str(vrt),paths,options=gdal.BuildVRTOptions(resolution="user",xRes=90./21600.,yRes=90./21600.,outputBounds=(-180,-90,180,90),strict=True))
+    if ds is None or (ds.RasterXSize,ds.RasterYSize,ds.RasterCount)!=(86400,43200,3):
+        raise ValueError("Blue Marble VRT dimensions mismatch")
+    ds.FlushCache();ds=None
+    record={"tiles":records,"sha256":hashlib.sha256(json.dumps(records,sort_keys=True).encode()).hexdigest()}
+    atomic_text(folder/"earth.download.json",json.dumps(record,indent=2))
+    return vrt,record
+
 def install(root,width):
     from import_scientific_planet import CATALOG,import_map
     products={p["body"]:p for p in json.loads(CATALOG.read_text(encoding="utf-8"))["maps"]}
@@ -148,12 +200,16 @@ def install(root,width):
             status(work,f"{body}: already installed")
             continue
         try:
-            product=products[body];url=product["download"]
-            if not url.startswith("https://planetarymaps.usgs.gov/mosaic/"):raise ValueError("unapproved source")
+            product=products[body]
             status(work,f"{body}: checking source and free disk space")
             disk(work,12*GIB if width==32768 else 25*GIB)
-            source=work/url.rsplit("/",1)[1]
-            record=download(url,source,lambda msg:status(work,msg))
+            if body=="earth_daymap":
+                source,record=earth_source(product,work,lambda msg:status(work,msg))
+            else:
+                url=product["download"]
+                if not url.startswith("https://planetarymaps.usgs.gov/mosaic/"):raise ValueError("unapproved source")
+                source=work/url.rsplit("/",1)[1]
+                record=download(url,source,lambda msg:status(work,msg))
             status(work,f"{body}: verifying GeoTIFF coordinates")
             w,h,bands,longitude_shift=verify_layout(source,body)
             if w<width:raise ValueError("source is smaller than selected resolution")

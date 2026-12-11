@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from scripts.install_scientific_maps import download,sha256
+from scripts.install_scientific_maps import download,sha256,earth_tile_bounds
 
 class Response(io.BytesIO):
     def __init__(self,data,status,headers,url):
@@ -14,6 +14,11 @@ class Response(io.BytesIO):
     def geturl(self):return self.url
 
 class ScientificDownloadTests(unittest.TestCase):
+    def test_earth_tile_layout(self):
+        self.assertEqual(earth_tile_bounds('A1'),(-180,90))
+        self.assertEqual(earth_tile_bounds('D2'),(90,0))
+        self.assertEqual(len({earth_tile_bounds(a+str(b)) for a in 'ABCD' for b in (1,2)}),8)
+        with self.assertRaises(ValueError):earth_tile_bounds('E1')
     def test_resume_with_validator(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"source.tif"

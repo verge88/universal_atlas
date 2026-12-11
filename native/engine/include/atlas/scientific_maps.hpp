@@ -5,7 +5,7 @@
 #include <string_view>
 #include <chrono>
 namespace ua {
-inline bool scienceBody(std::string_view name){return name=="mars"||name=="moon"||name=="mercury";}
+inline bool scienceBody(std::string_view name){return name=="earth_daymap"||name=="mars"||name=="moon"||name=="mercury";}
 inline bool scienceReady(const std::filesystem::path& data,std::string_view body,int width){
  if(!scienceBody(body)||(width!=32768&&width!=65536))return false;
  auto pack=data/"scientific"/(std::string(body)+"-"+std::to_string(width));
