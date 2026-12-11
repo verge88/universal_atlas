@@ -135,7 +135,7 @@ def download_async(sql, timeout=120):
             pass
 
 
-def download_skyserver(sql, timeout=30):
+def download_skyserver(sql, timeout=60):
     req = Request(SKY_URL + "?" + urlencode({"cmd": sql, "format": "csv"}),
                   headers={"User-Agent": "UniversalAtlas/0.11 (SDSS DR17 catalog)"})
     with urlopen(req, timeout=timeout) as response:
@@ -145,6 +145,23 @@ def build(output, per_sector=2000, fetcher=download_async, fallback=download_sky
     objects = {}
     sectors = list(range(0, 360, 60))
     queries = [query(lo, lo + 60, per_sector) for lo in sectors]
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    completed_sectors = []
+    successful_sectors = []
+
+    def save_snapshot():
+        payload = {"label": "SDSS DR17 spectroscopic sample", "release": "SDSS DR17",
+                   "source_url": "https://www.sdss.org/dr17/", "access_url": TAP_URL,
+                   "model": {"H0": H0, "Omega_m": OM, "Omega_lambda": 1 - OM},
+                   "queries": queries, "completed_sectors": sorted(completed_sectors),
+                   "sectors_with_data": sorted(successful_sectors),
+                   "partial": len(successful_sectors) < len(sectors),
+                   "objects": list(objects.values())}
+        temp = output.with_suffix(".tmp")
+        temp.write_text(json.dumps(payload, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+        temp.replace(output)
+        return payload
 
     def fetch_sector(lo, sql):
         records = None
@@ -171,24 +188,23 @@ def build(output, per_sector=2000, fetcher=download_async, fallback=download_sky
         print(f"SDSS sector {lo}: all public endpoints unavailable ({last_error}); continuing", flush=True)
         return lo, []
 
-    # A small bounded worker pool keeps the six sky sectors from serially consuming
-    # the entire release-build timeout when either public service is slow.
+    # Persist a valid sample as soon as any sector returns. If a later public
+    # endpoint stalls, the release can still package the already retrieved DR17 data.
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        for lo, records in pool.map(lambda args: fetch_sector(*args), zip(sectors, queries)):
+        futures = {pool.submit(fetch_sector, lo, sql): lo for lo, sql in zip(sectors, queries)}
+        for future in concurrent.futures.as_completed(futures):
+            lo, records = future.result()
+            completed_sectors.append(lo)
+            if records:
+                successful_sectors.append(lo)
             for obj in records:
                 objects[obj["id"]] = obj
             print(f"SDSS sector {lo}: {len(records)} spectra", flush=True)
+            if len(objects) >= 100:
+                save_snapshot()
     if len(objects) < 100:
         raise RuntimeError(f"SDSS sample unexpectedly small: {len(objects)}")
-    payload = {"label": "SDSS DR17 spectroscopic sample", "release": "SDSS DR17",
-               "source_url": "https://www.sdss.org/dr17/", "access_url": TAP_URL,
-               "model": {"H0": H0, "Omega_m": OM, "Omega_lambda": 1 - OM},
-               "queries": queries, "objects": list(objects.values())}
-    output = Path(output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temp = output.with_suffix(".tmp")
-    temp.write_text(json.dumps(payload, separators=(",", ":"), allow_nan=False), encoding="utf-8")
-    temp.replace(output)
+    payload = save_snapshot()
     print(f"SDSS galaxies: {len(objects)}", flush=True)
     return payload
 
