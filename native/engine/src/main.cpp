@@ -73,7 +73,7 @@ int main(int argc,char** argv){
   if(check)return 0;
   const SpatialIndex spatial(objects);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=gaiaArchive.available()||std::any_of(objects.begin(),objects.end(),isGaia);
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.5");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.6");if(!IsWindowReady())return 3;
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   StarGpu::forceCompatibility(safeLaunch||safeStars||starFallbackTest);
   if(materialGpuTest){
@@ -507,7 +507,7 @@ int main(int argc,char** argv){
     auto uiText=[&](const char* str,int x,int y,int size,Color color){DrawText(str,x,y,std::max(10,int(std::round(size*prefs.fontScale))),color);};
     if(smoke>0&&frames>0&&frames%smoke==0){int stage=frames/smoke;if(stage==1)preset(3,true);else if(stage==2)preset(4,true);else if(stage==3)preset(1,true);else if(stage==4){prefs.compatibility=false;enterTerrain();}else if(stage==5){surface.position=surface.radial()*(surface.groundRadius()+2);surface.pitch=-.18;}else if(stage==6){enterDeep();deepKind=DeepKind::spiral;}else if(stage==7){deepKind=DeepKind::elliptical;}else if(stage==8){deepKind=DeepKind::irregular;}else if(stage==9){deepKind=DeepKind::cluster;}else if(stage==10){deepKind=DeepKind::nebula;deepCamera.position={0,0,.4};deepCamera.lookAt({0,0,0});}else if(stage==11){enterBlack();blackView.quality=0;blackView.motion=false;}else if(stage==12){blackView.lensing=false;}else if(stage==13){openSettings();}else if(stage==14){settingsMenu.tab(2);}else if(stage==15){settingsMenu.tab(6);}else if(stage==16){settingsMenu.tab(8);}else if(stage==17){menuOpen=false;black=false;deep=false;terrain=false;selected=offset+3;go(bodyCenter(3),bodyFocusDistance(planets[2].radiusKm),true);}else if(stage==18){selected=offset+4;go(eclipticToWorld(planetPosition(planets[3],jd)),bodyFocusDistance(planets[3].radiusKm),true);}else if(stage==19){menuOpen=false;terrain=false;deep=false;black=false;Vec center=bodyCenter(4);cam.position=center+Vec{.7,.4,.6}.unit()*(planets[3].radiusKm*1000/metresPerPc*terrainEnterRatio);cam.lookAt(center);prefs.compatibility=true;enterTerrain(4);TraceLog(LOG_INFO,"Mars terrain smoke: profile=%d radius ratio=%.4f",effects.profile,surface.position.length()/surface.radiusM);}else if(stage==20){leaveTerrain();}else if(stage==21){selected=offset+2;go(bodyCenter(2),bodyFocusDistance(planets[1].radiusKm),true);}else if(stage==22){selected=offset+5;go(bodyCenter(5),bodyFocusDistance(planets[4].radiusKm),true);}else if(stage==23){selected=offset+8;go(bodyCenter(8),bodyFocusDistance(planets[7].radiusKm),true);}else if(stage==24){selected=offset+moonId;go(bodyCenter(moonId),bodyFocusDistance(moonRadiusKm),true);}else if(stage==25){selected=offset+6;go(bodyCenter(6),bodyFocusDistance(solarBodyRadius(6))*1.6,true);}else if(stage==26){selected=offset+3;Vec p=bodyCenter(3);go(p,bodyFocusDistance(solarBodyRadius(3)),true);cam.position=p+p.unit()*bodyFocusDistance(solarBodyRadius(3));cam.lookAt(p);}else if(stage==27){Vec c=bodyCenter(moonId);cam.position=c+Vec{.7,.4,.6}.unit()*(moonRadiusKm*1000/metresPerPc*terrainEnterRatio);cam.lookAt(c);prefs.compatibility=true;enterTerrain(moonId);}else if(stage==28){leaveTerrain();}else if(stage>=29&&stage<=33){int id=firstOuterMoon+stage-29;selected=offset+id;go(bodyCenter(id),bodyFocusDistance(solarBodyRadius(id)),true);}else if(stage==34){openSettings();settingsMenu.tab(9);}else if(stage==35){settingsMenu.tab(7);}else if(stage==36){menuOpen=false;prefs.pathTracing=true;prefs.pathScale=.25;prefs.pathBounces=4;prefs.reflectedLight=true;hud=false;selected=offset+3;Vec p=bodyCenter(3);go(p,bodyFocusDistance(solarBodyRadius(3)),true);cam.position=p-p.unit()*bodyFocusDistance(solarBodyRadius(3));cam.lookAt(p);}else if(stage==37){selected=offset+moonId;Vec p=bodyCenter(moonId);go(p,bodyFocusDistance(moonRadiusKm),true);cam.position=p+(bodyCenter(3)-p).unit()*bodyFocusDistance(moonRadiusKm);cam.lookAt(p);}else if(stage==38){prefs.pathTracing=false;hud=true;openSettings();settingsMenu.tab(9);}else if(stage==39){menuOpen=false;prefs.pathTracing=true;prefs.pathScale=.25;prefs.pathBounces=3;prefs.compatibility=true;hud=false;selected=offset+4;Vec p=bodyCenter(4);go(p,bodyFocusDistance(solarBodyRadius(4)),true);cam.position=p-p.unit()*(solarBodyRadius(4)*1000/metresPerPc*terrainEnterRatio);cam.lookAt(p);enterTerrain(4);}else if(stage==40){surface.pitch=-pi/2+.03;}else if(stage==41){prefs.pathTracing=false;prefs.hdr=true;prefs.bloom=true;prefs.exposure=0;hud=false;selected=offset;go({},bodyFocusDistance(695700),true);}else if(stage==42){auto it=std::find_if(objects.begin(),objects.end(),[](const Object& o){return o.kind==Kind::star&&o.id!="Sun"&&!isGaia(o)&&estimatedRadiusPc(o)>0&&o.distancePc<100;});if(it!=objects.end()){selected=int(it-objects.begin());go(it->position,estimatedRadiusPc(*it)*4,true);}else{selected=offset;go({},bodyFocusDistance(695700),true);}filter=1;gaia=false;}else if(stage==43){selected=-1;}else break;}
     science.poll();
-    if(science.available()&&IsKeyPressed(KEY_F8)){sciencePanel=!sciencePanel;if(!sciencePanel&&science.prompt())science.choose(0);}
+    if(!smoke&&!inputTest&&IsKeyPressed(KEY_F8)){sciencePanel=!sciencePanel;if(!sciencePanel&&science.prompt())science.choose(0);}
     if(sciencePanel){
      BeginDrawing();ClearBackground(Color{8,14,25,255});
      int x=24,y=28;
@@ -518,11 +518,12 @@ int main(int argc,char** argv){
      DrawText("32K: allow 45+ GiB; 64K: allow 75+ GiB (estimate).",x,y+122,15,LIGHTGRAY);
      DrawText(science.status().substr(0,80).c_str(),x,y+152,15,SKYBLUE);
      if(science.status().size()>80)DrawText(science.status().substr(80,80).c_str(),x,y+174,14,SKYBLUE);
-     if(!science.running()){
+     if(science.available()&&!science.running()){
       if(button({float(x),float(y+208),300,32},"Install 32K / resume")){science.choose(32768);sciencePanel=false;}
       if(button({float(x),float(y+248),300,32},"Install 64K / resume")){science.choose(65536);sciencePanel=false;}
      }
-     if(button({float(x),float(y+288),300,32},"Pause automatic downloads")){science.choose(0);sciencePanel=false;}
+     if(science.available()&&button({float(x),float(y+288),300,32},"Pause automatic downloads")){science.choose(0);sciencePanel=false;}
+     if(!science.available())DrawText("Use the full Windows package, not just the EXE.",x,y+232,16,ORANGE);
      if(button({float(x),float(y+328),300,32},"Continue to simulator (F8)")){if(science.prompt())science.choose(0);sciencePanel=false;}
      if(IsKeyPressed(KEY_ESCAPE)){if(science.prompt())science.choose(0);sciencePanel=false;}
      EndDrawing();++frames;continue;
@@ -718,7 +719,7 @@ int main(int argc,char** argv){
     }
     Camera2D uiCamera{};uiCamera.zoom=uiZoom;BeginMode2D(uiCamera);
     if(hud){
-     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.5",24,24,20,RAYWHITE);
+     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.6",24,24,20,RAYWHITE);
      uiText(black?"Schwarzschild black hole":deep?(evolution?"Stellar evolution lab":deepName(deepKind)):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
      uiText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);uiText("5 Terrain  6 Deep  7 BH  8 Evolution",24,99,15,LIGHTGRAY);
      uiText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);uiText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);
@@ -772,8 +773,8 @@ int main(int argc,char** argv){
     }
     if(searching||!notice.empty()){DrawRectangle(12,338,std::min(uw-24,358),48,Color{11,20,37,255});uiText((searching?"Search: "+search+"_ [Enter]":notice).c_str(),24,353,15,RAYWHITE);}
     if(hud&&!searching){
-     const char* labels[]={"Solar system","Nearby stars","Stellar atlas","Galaxy survey","Planet terrain","Deep space","Black hole","Settings (F10)","Auto quality","Save position","Load position","Back to atlas"};
-     for(int i=0;i<12;++i){
+     const char* labels[]={"Solar system","Nearby stars","Stellar atlas","Galaxy survey","Planet terrain","Deep space","Black hole","Settings (F10)","Auto quality","Save position","Load position","Back to atlas","Maps (F8)"};
+     for(int i=0;i<13;++i){
       std::string label=labels[i];if(i==8)label+=autoQuality?": On":": Off";
       if(button(menuButton(uw,i),label.c_str(),uiZoom,prefs.fontScale)){
        if(i<4)preset(i+1);else if(i==4)enterTerrain();else if(i==5)enterDeep();else if(i==6)enterBlack();
@@ -782,10 +783,11 @@ int main(int argc,char** argv){
        else if(i==9&&!smoke&&!inputTest&&!safeLaunch)notice=save()?"Settings saved":"Settings save failed";
        else if(i==10&&!smoke&&!inputTest&&!safeLaunch)notice=restore()?"Settings restored":"No valid saved settings";
        else if(i==11){if(terrain)leaveTerrain();deep=black=false;renderer.clearHits();}
+       else if(i==12&&!smoke&&!inputTest)sciencePanel=true;
       }
      }
     }
-    if(science.available()&&hud){
+    if(!smoke&&!inputTest&&hud){
      auto label=std::string("F8 maps | ")+science.status().substr(0,55);
      DrawRectangle(12,302,std::min(uw-24,510),27,Color{11,20,37,235});uiText(label.c_str(),24,308,12,SKYBLUE);
     }

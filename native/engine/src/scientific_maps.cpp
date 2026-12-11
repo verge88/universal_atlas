@@ -13,13 +13,21 @@ ScienceInstaller::ScienceInstaller(std::filesystem::path root,bool enabled):root
  work_=root_/"science-cache";
 #ifdef _WIN32
  std::error_code ec;
- enabled_=enabled&&std::filesystem::is_regular_file(root_/"science-tools"/"install_scientific_maps.ps1",ec);
- if(!enabled_)return;
+ if(!enabled){status_="Automatic downloads disabled in safe/test mode. Start UniversalAtlas.exe normally.";return;}
+ const char* required[]={"install_scientific_maps.ps1","install_scientific_maps.py","import_scientific_planet.py","build_surface_pages.py","scientific-planet-sources.json"};
+ for(const auto* name:required){
+  if(!std::filesystem::is_regular_file(root_/"science-tools"/name,ec)){
+   status_=std::string("Missing science-tools/")+name+". Extract the complete Windows ZIP next to UniversalAtlas.exe.";
+   return;
+  }
+ }
+ enabled_=true;
  std::ifstream config(work_/"choice.txt");
  if(!(config>>choice_)||(choice_!=0&&choice_!=32768&&choice_!=65536)){choice_=0;prompt_=true;return;}
  if(choice_>0)launch();else status_="Scientific maps paused";
 #else
  (void)enabled;
+ status_="Automatic scientific map installation is Windows-only; manual import is supported.";
 #endif
 }
 ScienceInstaller::~ScienceInstaller(){closeProcess(true);}
