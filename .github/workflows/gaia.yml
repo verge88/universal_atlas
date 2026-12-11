@@ -1,4 +1,4 @@
-name: Build Gaia DR3 streaming atlas
+name: Build Gaia DR4 streaming atlas
 on:
   workflow_dispatch:
 permissions:
@@ -15,7 +15,7 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: python scripts/catalog.py
       - run: python scripts/tiles.py
-      - run: python -m scripts.gaia --limit 50000
+      - run: python -m scripts.gaia_dr4 --limit 50000 --output build/gaia.json --csv build/gaia-dr4.csv
       - run: python scripts/tiles.py --catalog build/gaia.json --output site/gaia-tiles
       - name: Fetch observed SDSS galaxies
         continue-on-error: true

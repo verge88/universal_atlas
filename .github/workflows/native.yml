@@ -18,6 +18,8 @@ on:
       - 'scripts/catalog.py'
       - 'scripts/galaxies.py'
       - 'scripts/gaia.py'
+      - 'scripts/gaia_dr4.py'
+      - 'scripts/import_gaia_dr4.py'
       - '.github/workflows/native.yml'
   pull_request:
     paths:
@@ -94,11 +96,32 @@ jobs:
         run: python scripts/fetch_minor.py
       - uses: actions/cache/restore@v4
         with:
+          path: |
+            build/gaia-dr4.json
+            build/gaia-dr4.csv
+          key: native-gaia-dr4-sample-v1-${{ github.run_id }}
+          restore-keys: native-gaia-dr4-sample-v1-
+      - name: Fetch Gaia DR4 sample
+        id: fetch-gaia-dr4
+        continue-on-error: true
+        timeout-minutes: 12
+        run: python -m scripts.gaia_dr4 --limit 50000 --output build/gaia-dr4.json --csv build/gaia-dr4.csv
+      - uses: actions/cache/save@v4
+        if: steps.fetch-gaia-dr4.outcome == 'success'
+        with:
+          path: |
+            build/gaia-dr4.json
+            build/gaia-dr4.csv
+          key: native-gaia-dr4-sample-v1-${{ github.run_id }}
+      - uses: actions/cache/restore@v4
+        if: steps.fetch-gaia-dr4.outcome != 'success'
+        with:
           path: build/gaia.json
           key: native-gaia-sample-v1-${{ github.run_id }}
           restore-keys: native-gaia-sample-v1-
-      - name: Fetch Gaia DR3 sample
+      - name: Fetch Gaia DR3 fallback sample
         id: fetch-gaia
+        if: steps.fetch-gaia-dr4.outcome != 'success'
         continue-on-error: true
         timeout-minutes: 12
         run: python -m scripts.gaia --limit 50000
@@ -120,15 +143,23 @@ jobs:
             args+=(--catalog site/seed.json)
           fi
           if [ -f site/galaxies.json ]; then args+=(--galaxies site/galaxies.json); fi
-          if [ -f build/gaia.json ]; then args+=(--gaia build/gaia.json); fi
+          if [ -f build/gaia-dr4.json ] && [ -f build/gaia-dr4.csv ]; then
+            args+=(--gaia build/gaia-dr4.json)
+            python scripts/import_gaia_dr4.py build/gaia-dr4.csv --out build/native-data/gaia
+            if [ "${{ steps.fetch-gaia-dr4.outcome }}" = success ]; then status="$status | Gaia DR4 fresh"; else status="$status | Gaia DR4 cached"; fi
+          elif [ -f build/gaia.json ]; then
+            args+=(--gaia build/gaia.json)
+            status="$status | Gaia DR3 fallback"
+          else
+            status="$status | no Gaia"
+          fi
           python scripts/export_native.py "${args[@]}"
           cp native/engine/assets/deep-objects.tsv build/native-data/deep-objects.tsv
           if [ -f site/galaxies.json ]; then status="$status | SDSS"; else status="$status | no SDSS"; fi
-          if [ -f build/gaia.json ]; then if [ "${{ steps.fetch-gaia.outcome }}" = success ]; then status="$status | Gaia fresh"; else status="$status | Gaia cached"; fi; else status="$status | no Gaia"; fi
           printf '%s\n' "$status" > build/native-data/catalog-status.txt
           echo "$status" >> "$GITHUB_STEP_SUMMARY"
           printf 'Gaia data included: ' >> "$GITHUB_STEP_SUMMARY"
-          if [ -f build/gaia.json ]; then echo yes >> "$GITHUB_STEP_SUMMARY"; else echo no >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -f build/gaia-dr4.json ] || [ -f build/gaia.json ]; then echo yes >> "$GITHUB_STEP_SUMMARY"; else echo no >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: actions/cache/restore@v4
         id: planet-cache
         with:
