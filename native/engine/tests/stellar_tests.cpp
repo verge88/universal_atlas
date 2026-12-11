@@ -29,14 +29,27 @@ int main(){try{
  check(std::abs(visualFluxRatio(5)-.01)<1e-12,"magnitude flux");
  check(std::abs(stellarGlareFluxAtOnePc(4.)/100.-1.6*visualFluxRatio(-6.))<1e-10,"glare magnitude reference");
  check(stellarGlareFluxAtOnePc(99.)==0.,"unknown magnitude cannot cause large glare");
- check(stellarGlareStrength(1199.,0.,1.)==0.&&stellarGlareStrength(19200.,0.,1.)==1.,"glare threshold");
- check(stellarGlareStrength(10000.,0.,1.)>0.&&stellarGlareStrength(10000.,0.,1.)<1.,"continuous glare transition");
- check(stellarGlareStrength(100000.,80.,1.)==0.&&std::abs(stellarGlareStrength(100000.,49.,1.)-.5)<1e-12&&stellarGlareStrength(100000.,18.,1.)==1.,"resolved photosphere glare fade");
+ check(stellarGlareStrength(1199.,0.,1.)==0.&&stellarGlareStrength(19200.,0.,1.)>.20,"glare threshold");
+ check(stellarGlareStrength(10000.,0.,1.)>0.&&stellarGlareStrength(10000.,0.,1.)<stellarGlareStrength(19200.,0.,1.),"continuous glare transition");
+ double unresolved=stellarGlareStrength(100000.,18.,1.);
+ check(stellarGlareStrength(100000.,80.,1.)==0.&&std::abs(stellarGlareStrength(100000.,49.,1.)-.5*unresolved)<1e-12,"resolved photosphere glare fade");
  double halfAu=.5/pcAu,solarPx=solarRadiusKm/(auKm*.5)*480/(2*std::tan(pi/6));
- check(stellarGlareStrength(stellarExposedFlux(stellarGlareFluxAtOnePc(4.83),halfAu*halfAu,-6.),solarPx,.65)>.99,"nearby Sun survives exposure and contrast");
+ check(stellarGlareStrength(stellarExposedFlux(stellarGlareFluxAtOnePc(4.83),halfAu*halfAu,-6.),solarPx,.65)>.45,"nearby Sun survives exposure and contrast");
+ auto solarFlux=[](double au,double ev){double dist=au/pcAu;return stellarExposedFlux(stellarGlareFluxAtOnePc(4.83),dist*dist,ev);};
+ check(std::abs(solarFlux(1.,0.)/solarFlux(2.,0.)-4.)<1e-12,"uncapped inverse square glare flux");
+ check(std::abs(solarFlux(4.322,1.)/solarFlux(4.322,0.)-2.)<1e-12,"exposure doubles optical flux");
+ double previous=2.;
+ for(double au:{.5,1.,2.,4.322,10.,30.,100.,1000.}){
+  double strength=stellarGlareStrength(solarFlux(au,0.),0.,1.);
+  check(strength<previous&&strength>0.,"glare amplitude decreases with distance");
+  previous=strength;
+ }
+ check(stellarGlareExtent(stellarGlareStrength(solarFlux(4.322,0.),0.,1.),1080)>1.3*stellarGlareExtent(stellarGlareStrength(solarFlux(30.,0.),0.,1.),1080),"glare radius changes with distance");
+ check(stellarPointEnergy(1.)==1.&&stellarPointEnergy(24.)==24.&&stellarPointEnergy(1e15)<=96.,"compact point energy bound");
+ check(stellarPointWindow(.7)==1.&&stellarPointWindow(.9)>0.&&stellarPointWindow(1.)==0.&&stellarPointWindow(1.414)==0.,"round point sprite support");
  check(stellarDiscVisibility(.01,.02,0.)==0.&&std::abs(stellarDiscVisibility(.02,.01,0.)-.75)<1e-12&&stellarDiscVisibility(.01,.02,.04)==1.,"solar occultation bounds");
  check(stellarDiscVisibility(.01,.01,.01)>0.&&stellarDiscVisibility(.01,.01,.01)<1.,"partial solar occultation");
- check(std::abs(stellarGlareExtent(1.,1080)-993.6)<1e-9&&stellarGlareExtent(.25,1080)<stellarGlareExtent(1.,1080),"bounded screen glare footprint");
+ check(std::abs(stellarGlareExtent(1.,1080)-864.)<1e-9&&stellarGlareExtent(.25,1080)<stellarGlareExtent(1.,1080)&&stellarGlareExtent(2.,1080)<=.98*1080,"bounded screen glare footprint");
  check(std::abs(stellarIrradiance(1,1/pcAu)-1361)<1e-9,"solar flux reference");
  check(std::abs(stellarIrradiance(1,2/pcAu)-340.25)<1e-9,"inverse square");
  Object unknown;unknown.gaiaColor=1.;check(estimatedRadiusPc(unknown)==0&&stellarTemperature(unknown)==0,"no invented radius");

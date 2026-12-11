@@ -67,11 +67,15 @@ inline double stellarGlareFluxAtOnePc(double absolute){
 }
 inline double stellarGlareStrength(double exposedFlux,double projectedRadius,double scale){
  auto smooth=[](double x){x=std::clamp(x,0.,1.);return x*x*(3.-2.*x);};
- return smooth((exposedFlux-1200.)/18000.)*(1.-smooth((projectedRadius-18.*scale)/(62.*scale)));
+ // Keep the inverse-square flux across the entire solar-system range.
+ // The display response is compressed, but it does not saturate at 19200.
+ const double reference=stellarGlareFluxAtOnePc(4.83)*pcAu*pcAu;
+ double response=.24+.76*std::pow(std::clamp(exposedFlux/reference,0.,1e12),.25);
+ return smooth((exposedFlux-1200.)/18000.)*std::min(1.5,response)*(1.-smooth((projectedRadius-18.*scale)/(62.*scale)));
 }
 inline double stellarExposedFlux(double onePcFlux,double distance2,double ev){
  if(!(distance2>0.)||!(onePcFlux>0.))return 0.;
- return std::clamp(onePcFlux/distance2*std::exp2(ev),0.,100000.);
+ return std::clamp(onePcFlux/distance2*std::exp2(ev),0.,1e100);
 }
 // Fraction of the apparent source disc not covered by one nearer opaque body.
 // A small-angle circle overlap is sufficient for photographic-scale sources.
@@ -84,7 +88,17 @@ inline double stellarDiscVisibility(double a,double b,double separation){
  return std::clamp(1.-area/(pi*a*a),0.,1.);
 }
 inline double stellarGlareExtent(double strength,int height){
- return std::max(0,height)*(.26+.66*std::sqrt(std::clamp(strength,0.,1.)));
+ return strength>0.?std::max(0,height)*std::clamp(.15+.65*strength,.15,.98):0.;
+}
+// Compact point PSF has its own display-energy budget. It must not carry
+// the full astronomical flux into a small rectangular raster primitive.
+inline double stellarPointEnergy(double exposedFlux){
+ exposedFlux=std::max(0.,exposedFlux);
+ return exposedFlux<=24.?exposedFlux:std::min(96.,24.+8.*std::log2(exposedFlux/24.));
+}
+inline double stellarPointWindow(double radiusFraction){
+ double x=std::clamp((radiusFraction-.74)/.26,0.,1.);
+ return 1.-x*x*(3.-2.*x);
 }
 inline double stellarIrradiance(double luminosity,double distancePc){
  return luminosity>0?solarIrradiance*luminosity/std::pow(std::max(1e-12,distancePc*pcAu),2):0.;

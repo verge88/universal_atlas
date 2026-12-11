@@ -374,14 +374,46 @@ int main(int argc,char** argv){
      auto enabled=glareFrame(true,"native-smoke-photographic-glare.png");bool active=glowProbe.glareActive();
      auto disabled=glareFrame(false,"native-smoke-photographic-glare-off.png");
      double horizontal=0.,vertical=0.,background=0.;int count=0;
-     for(int k=100;k<=150;++k)for(int j=-1;j<=1;++j){
+     for(int k=45;k<=70;++k)for(int j=-1;j<=1;++j){
       horizontal+=enabled[(240+j)*720+360+k].b;
       vertical+=enabled[(240+k)*720+360+j].b;
       background+=disabled[(240+j)*720+360+k].b;++count;
      }
      horizontal/=count;vertical/=count;background/=count;
      TraceLog(LOG_INFO,"Photographic glare: active=%d horizontal=%.2f vertical=%.2f disabled=%.2f",int(active),horizontal,vertical,background);
-     ok=ok&&active&&!glowProbe.glareActive()&&horizontal>background+10.&&horizontal>vertical+3.&&background<3.;
+     ok=ok&&active&&!glowProbe.glareActive()&&horizontal>background+5.&&horizontal>vertical+1.&&background<3.;
+     // Isolate the exact high-flux unresolved Sun case reported at 4.322 AU.
+     // Compare full vs glare-only at the old square sprite corners.
+     StarGpu sunProbe;Object sun;sun.id="Sun";sun.kind=Kind::star;sun.absoluteMagnitude=4.83;sun.luminositySolar=1.;
+     const std::vector<Object> solarScene{sun};
+     auto solarGlareFrame=[&](double au,bool only,const char* name){
+      ua::Camera solarView;solarView.position={0,0,-au/pcAu};solarView.lookAt({});
+      BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);
+      sunProbe.draw(solarScene,{0},solarView,720,480,false,false,true,0.,only);
+      EndTextureMode();EndDrawing();
+      Image im=LoadImageFromTexture(target.texture);
+      if(!im.data)throw std::runtime_error("Solar PSF readback unavailable");
+      ImageFlipVertical(&im);
+      if(name&&!ExportImage(im,name)){UnloadImage(im);throw std::runtime_error("Solar PSF capture failed");}
+      std::vector<Color> colors;colors.reserve(720*480);
+      for(int y=0;y<480;++y)for(int x=0;x<720;++x)colors.push_back(GetImageColor(im,x,y));
+      UnloadImage(im);return colors;
+     };
+     auto full=solarGlareFrame(4.322,false,"native-smoke-solar-4au.png");
+     auto optics=solarGlareFrame(4.322,true,nullptr);
+     auto distant=solarGlareFrame(30.,false,"native-smoke-solar-30au.png");
+     double nearEnergy=0.,farEnergy=0.;
+     int cornerError=0;
+     for(int y=-13;y<=13;++y)for(int x=-13;x<=13;++x){
+      if(x*x+y*y<225)continue;
+      auto i=(240+y)*720+360+x;
+      cornerError=std::max(cornerError,std::abs(int(full[i].b)-int(optics[i].b)));
+     }
+     for(int y=-30;y<=30;++y)for(int x=65;x<=100;++x){
+      auto i=(240+y)*720+360+x;nearEnergy+=full[i].b;farEnergy+=distant[i].b;
+     }
+     TraceLog(LOG_INFO,"Solar PSF: square corner error=%d near wing=%.2f far wing=%.2f",cornerError,nearEnergy,farEnergy);
+     ok=ok&&cornerError<=2&&nearEnergy>farEnergy*1.15;
     }
     // Close-up preview and actual compatibility-cache size regression.
     {

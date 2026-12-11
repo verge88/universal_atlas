@@ -78,7 +78,7 @@ void main(){
   // stellar flux before applying exposure, which made nearby Sun glare vanish.
   float strength=float(gl_InstanceID)==glareIds.x?glareWeights.x:glareWeights.y;
   if(strength<=.0001){gl_Position=vec4(3.,3.,0.,1.);return;}
-  float extent=viewport.y*(.26+.66*sqrt(min(1.,strength)));
+  float extent=viewport.y*clamp(.15+.65*strength,.15,.98);
   optics=vec4(strength,projected,extent,scale);
   pixelOffset=corner*extent;
   gl_Position=vec4((center+pixelOffset)*2./viewport,0.,1.);return;
@@ -88,10 +88,15 @@ void main(){
   float m=properties.x<90.?properties.x+5.*log(max(distance,1e-12)/10.)/log(10.):12.;
   if(type>2.5)m=properties.x+5.*log(max(distance,.1))/log(10.);
   // Photographic reference exposure, separate from physical incident irradiance.
-  float flux=clamp(1.6*pow(10.,-.4*(m-10.)),0.,100000.)*scale*scale;
-  float sigma=.64*scale,halo=(2.0+.45*clamp(log2(1.+flux),0.,9.))*scale;
-  float wing=haloOn* smoothstep(.3,3.,flux);
-  optics=vec4(flux,sigma,halo,wing);
+  // Work in exposed log flux to avoid clipping the physical brightness
+  // before the display compression. The compact PSF has a separate budget
+  // from the large photographic glare pass.
+  float logFlux=log2(1.6)-.4*(m-10.)*log2(10.)+exposure+2.*log2(scale);
+  float exposed=exp2(clamp(logFlux,-80.,80.));
+  float energy=exposed<=24.?exposed:min(96.,24.+8.*(logFlux-log2(24.)));
+  float sigma=.64*scale,halo=(2.0+.45*clamp(log2(1.+energy),0.,9.))*scale;
+  float wing=haloOn*smoothstep(.3,3.,exposed);
+  optics=vec4(energy/max(exp2(exposure),1e-4),sigma,halo,wing);
   radius=max(3.2*sigma,wing>0.?3.7*halo:0.);
   if(type<.5&&properties.y>0.){
    float projected=properties.y*focal/z;
@@ -596,14 +601,15 @@ vec3 display(vec3 c){
 // than a perfectly even star-shaped sprite. Distances are in screen pixels.
 vec3 photographicGlare(vec2 px){
  float strength=optics.x,scale=optics.w;
- vec2 p=px/max(1.,viewport.y);
+ // Scale the entire PSF, including ray lengths, with exposed flux.
+ vec2 p=px/max(1.,optics.z/.92);
  float r=length(p),edge=1.-smoothstep(.76,1.,length(px)/optics.z);
  if(edge<=0.)return vec3(0.);
  vec3 tint=mix(rgb,vec3(1.),.52);
- float inner=.60*exp(-r*r/(.043*.043));
- float middle=.23*exp(-r*r/(.137*.137));
- float wide=.065*exp(-r*r/(.34*.34));
- float shoulder=.030/(1.+pow(r/.17,2.));
+ float inner=.48*exp(-r*r/(.043*.043));
+ float middle=.15*exp(-r*r/(.137*.137));
+ float wide=.032*exp(-r*r/(.34*.34));
+ float shoulder=.012/(1.+pow(r/.17,2.));
  // Soft central optical core, without changing the catalog's actual disc.
  float core=3.0*exp(-dot(px,px)/pow(clamp(optics.y*.55,1.4*scale,5.*scale),2.));
  float angle=atan(p.y,p.x+1e-10);
@@ -625,7 +631,8 @@ vec3 photographicGlare(vec2 px){
  // positions or moving random seeds.
  vec2 source=(gl_FragCoord.xy-.5*viewport-px)/max(1.,viewport.y);
  float off=length(source),ghostWeight=smoothstep(.06,.22,off)*(1.-smoothstep(.70,1.05,off));
- vec2 g1=p+1.40*source,g2=p+1.95*source;
+ vec2 screenP=px/max(1.,viewport.y);
+ vec2 g1=screenP+1.40*source,g2=screenP+1.95*source;
  float a=length(g1)/.022,b=length(g2)/.037;
  float ringA=(a-.78)*5.,ringB=(b-.75)*5.;
  float ghost1=exp(-a*a*2.5)*.8+exp(-ringA*ringA)*.2;
@@ -717,7 +724,11 @@ void main(){
   float wing=optics.w;
   float core=(1.-.16*wing)*gauss(r2,optics.y);
   float halo=wing*(.13*gauss(r2,optics.z)+.03*gauss(r2,optics.z*1.6));
-  light=rgb*optics.x*(core+halo);
+  float support=max(3.2*optics.y,wing>0.?3.7*optics.z:0.);
+  float fraction=sqrt(r2)/support;
+  if(fraction>=1.)discard;
+  float window=1.-smoothstep(.74,1.,fraction);
+  light=rgb*optics.x*(core+halo)*window;
  }
  if(max(light.r,max(light.g,light.b))<.000015)discard;
  // A logarithmic camera-relative depth lets opaque photospheres occlude background points.
@@ -1061,7 +1072,7 @@ void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<
   bool star=o.kind==Kind::star;Vec tint=star?stellarTint(o):o.kind==Kind::galaxy?Vec{.96,.59,.88}:Vec{.22,.88,.72};
   double mag=star?apparentMagnitudeAt(absoluteDisplayMagnitude(o),dist):10.;
   if(model)mag=12.+5*std::log10(std::max(.1,dist));
-  double flux=std::clamp(1.6*visualFluxRatio(mag-10)*gain,0.,100000.);
+  double flux=stellarPointEnergy(1.6*visualFluxRatio(mag-10)*gain);
   double physical=star&&!model?estimatedRadiusPc(o):0.;
   if(physical>0&&dist<=physical)continue;
   double disc=physical*focal/p->depth;
@@ -1075,9 +1086,10 @@ void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<
    double strength=stellarGlareStrength(stellarExposedFlux(stellarGlareFluxAtOnePc(absoluteDisplayMagnitude(o)),dist*dist,exposure),disc,scale)*std::clamp(glareVisibility,0.,1.);
    if(strength>0.){
     const Color edge{0,0,0,0};Vec glow=tint*.48+Vec{1,1,1}*.52;
-    for(auto band:{std::pair{.65,.055},std::pair{.31,.17},std::pair{.13,.36}})DrawCircleGradient(int(p->x),int(p->y),float(h*band.first),color(glow,band.second*strength),edge);
+    double extent=stellarGlareExtent(strength*1.35,h);
+    for(auto band:{std::pair{.65,.055},std::pair{.31,.17},std::pair{.13,.36}})DrawCircleGradient(int(p->x),int(p->y),float(extent*band.first),color(glow,band.second*strength),edge);
     // Lightweight optical approximation when GLSL is disabled.
-    DrawLineEx({center.x-float(h*.62),center.y},{center.x+float(h*.62),center.y},float(std::max(1.,scale)),color(glow,.10*strength));
+    DrawLineEx({center.x-float(extent*.62),center.y},{center.x+float(extent*.62),center.y},float(std::max(1.,scale)),color(glow,.10*strength));
     glareActive_=true;
    }
   }
