@@ -226,7 +226,7 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
 }
 void Renderer::additionalBody(const Object& o,std::size_t id,const Camera& cam,int selected,int w,int h,std::span<const OpaqueSphere> blockers,double jd){
  bool minor=isMinor(o.kind);
- double physical=minor?o.radiusKm/auKm/pcAu:illustrationRadiusPc(o);
+ double physical=minor?o.radiusKm/auKm/pcAu*minorBound(minorVisual(o)):illustrationRadiusPc(o);
  bool covered=hiddenCenter(cam.position,o.position,blockers,physical);
  Color c=o.kind==Kind::nebula?Color{220,116,181,255}:o.kind==Kind::cluster?Color{255,220,150,255}:o.kind==Kind::dwarf?Color{190,170,152,255}:o.kind==Kind::comet?Color{100,220,230,255}:Color{145,139,130,255};
  bool rendered=additionalGpu_.draw(o,cam,w,h,starExposure_,additionalAdapt_,blockers,jd);

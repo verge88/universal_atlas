@@ -11,6 +11,7 @@ on:
       - 'scripts/fetch_mola.py'
       - 'scripts/fetch_lola.py'
       - 'scripts/fetch_minor.py'
+      - 'scripts/fetch_minor_textures.py'
       - 'scripts/import_gaia_archive.py'
       - 'scripts/fetch_satellite_maps.py'
       - 'scripts/catalog.py'
@@ -27,6 +28,7 @@ on:
       - 'scripts/fetch_mola.py'
       - 'scripts/fetch_lola.py'
       - 'scripts/fetch_minor.py'
+      - 'scripts/fetch_minor_textures.py'
       - 'scripts/import_gaia_archive.py'
       - 'scripts/fetch_satellite_maps.py'
       - '.github/workflows/native.yml'
@@ -139,6 +141,9 @@ jobs:
           python scripts/fetch_planet_textures.py --strict
           python scripts/verify_planet_bundle.py build/native-data/textures | tee -a "$GITHUB_STEP_SUMMARY"
           python scripts/fetch_satellite_maps.py
+      - name: Fetch dwarf planet textures for offline package
+        timeout-minutes: 5
+        run: python scripts/fetch_minor_textures.py
       - uses: actions/cache/save@v4
         if: steps.planet-cache.outputs.cache-hit != 'true'
         with:
