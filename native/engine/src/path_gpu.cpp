@@ -930,13 +930,12 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   spheres[4*i]=float(p.x);spheres[4*i+1]=float(p.y);spheres[4*i+2]=float(p.z);spheres[4*i+3]=float(radius);spins[i]=float(bodySpin(i,jd));
   if(p.length()-radius<distance){distance=p.length()-radius;nearest=i;}
  }
- // Stream only the nearest or selected visible rocky body; the low-res
- // atlas remains available for every other body and secondary bounce.
+ // Every non-stellar body has a bundled globe map; gas giants and Venus
+ // now use the same local virtual pages as the rocky planets.
  int candidate=selected>0&&selected<N?selected:nearest;
- auto rocky=[](int id){return id==1||id==3||id==4||id>=moonId;};
  Texture2D table{},pages{};
  int activeBody=-1;
- if(virtualTextures&&rocky(candidate)){
+ if(virtualTextures&&candidate>0&&candidate<N){
   Vec delta=solarBodyPosition(candidate,jd)-observer;
   double radius=solarBodyRadius(candidate)/auKm,focal=h/1.154700538;
   auto forward=worldToEcliptic(cam.forward()).unit(),right=worldToEcliptic(cam.right()).unit(),up=worldToEcliptic(cam.up()).unit();

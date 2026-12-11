@@ -51,7 +51,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests
-      - name: Validate stellar and terrain GLSL (no native application build)
+      - name: Test texture preparation before external downloads
+        run: |
+          python -m pip install Pillow numpy
+          python native/engine/tests/test_surface_page_builder.py
+      - name: Validate stellar, terrain and orbital GLSL (no native application build)
         run: |
           sudo apt-get update
           sudo apt-get install -y glslang-tools
@@ -121,7 +125,8 @@ jobs:
           echo "$status" >> "$GITHUB_STEP_SUMMARY"
           printf 'Gaia data included: ' >> "$GITHUB_STEP_SUMMARY"
           if [ -f build/gaia.json ]; then echo yes >> "$GITHUB_STEP_SUMMARY"; else echo no >> "$GITHUB_STEP_SUMMARY"; fi
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: planet-cache
         with:
           path: build/native-data/textures
           key: native-planet-maps-v4-${{ hashFiles('native/engine/assets/planet-textures.json') }}
@@ -131,15 +136,17 @@ jobs:
       - name: Fetch and validate bundled planet maps
         timeout-minutes: 12
         run: |
-          python -m pip install Pillow numpy
           python scripts/fetch_planet_textures.py --strict
           python scripts/verify_planet_bundle.py build/native-data/textures | tee -a "$GITHUB_STEP_SUMMARY"
           python scripts/fetch_satellite_maps.py
+      - uses: actions/cache/save@v4
+        if: steps.planet-cache.outputs.cache-hit != 'true'
+        with:
+          path: build/native-data/textures
+          key: native-planet-maps-v4-${{ hashFiles('native/engine/assets/planet-textures.json') }}
       - name: Build bordered surface texture pages
         timeout-minutes: 15
-        run: |
-          python native/engine/tests/test_surface_page_builder.py
-          python scripts/build_surface_pages.py --max-depth 4
+        run: python scripts/build_surface_pages.py --max-depth 4
       - uses: actions/cache@v4
         with:
           path: build/native-data/elevation

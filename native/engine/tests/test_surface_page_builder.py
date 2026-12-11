@@ -33,14 +33,18 @@ class SurfacePages(unittest.TestCase):
         from io import BytesIO
         item={"url":"https://www.solarsystemscope.com/textures/download/2k_earth_daymap.jpg"}
         urls=list(candidates(item))
-        self.assertIn("Solarsystemscope_texture_2k_earth_daymap.jpg",urls[0])
-        self.assertIn(item["url"],urls)
+        self.assertEqual(urls[0],item["url"])
+        self.assertIn("cloud.solarsystemscope.com",urls[1])
+        self.assertTrue(any("Solarsystemscope_texture_2k_earth_daymap.jpg" in url for url in urls[2:]))
         self.assertEqual(len(set(urls)),4)
         with self.assertRaises((ValueError,OSError)):
             validated(b"<html>not an image</html>")
         image=BytesIO()
         Image.new("RGB",(2048,1024)).save(image,format="JPEG")
         self.assertEqual(validated(image.getvalue()),(2048,1024))
+    def test_bundled_page_sources(self):
+        from scripts.build_surface_pages import MAPS
+        self.assertTrue({"venus_atmosphere","jupiter","saturn","uranus","neptune"}.issubset(MAPS))
     def test_scientific_region(self):
         from scripts.import_scientific_planet import regional_tiles
         full=list(regional_tiles(5))
