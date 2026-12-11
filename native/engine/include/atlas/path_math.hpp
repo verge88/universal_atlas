@@ -86,5 +86,15 @@ inline std::array<double,4> ringRayIntervals(Vec p,Vec d,Vec axis,double inner,d
  }
  return {lo,hi,0.,0.};
 }
+// Reference camera-relative reprojection with the same bounded translation
+// rule as the GPU. Result contains previous UV and previous ray distance.
+inline std::optional<Vec> pathReproject(Vec ray,double depth,Vec delta,Vec f,Vec r,Vec u,double aspect){
+ if(!(depth>0.&&aspect>0.)||delta.length()>depth*.25)return {};
+ Vec point=ray.unit()*depth+delta;double z=point.dot(f),distance=point.length();
+ if(z<=0.||distance<=0.)return {};
+ Vec uv{.5+point.dot(r)/(z*1.154700538*aspect),.5+point.dot(u)/(z*1.154700538),distance};
+ if(uv.x<=0.||uv.x>=1.||uv.y<=0.||uv.y>=1.)return {};
+ return uv;
+}
 inline Vec averageSample(Vec previous,Vec sample,unsigned count){return previous+(sample-previous)/double(count+1);}
 }

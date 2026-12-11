@@ -527,7 +527,7 @@ vec4 guideSample(vec3 d){
  base=mix(base,vec3(.003,.018,.028),water*.75);
  vec3 n=h.id==reliefBody?displacedNormal(h.n,resolution):h.n;
  if(dot(n,-d)<=0.)n=h.n;
- return guideMode==1?vec4(n,max(.001,log2(max(h.t,1e-20))+80.)):vec4(base,float(h.id+1));
+ return guideMode==1?vec4(n,clamp(log2(max(h.t,1e-20))+80.,.001,255.)+256.*float(h.id+1)):vec4(base,float(h.id+1));
 }
 vec3 transport(vec3 ray,out float coverage){
  vec3 radiance=vec3(0.),throughput=vec3(1.);int anchor=-1;
@@ -648,8 +648,8 @@ void main(){
    if(guidesOn!=0){
     vec2 uv=fragTexCoord+vec2(x,y)*texel;
     vec4 gn=texture(guideNormal,uv),ga=texture(guideAlbedo,uv);
-    if(centerN.w<=0.||gn.w<=0.||abs(centerA.w-ga.w)>.1)continue;
-    w*=pow(max(0.,dot(centerN.xyz,gn.xyz)),32.)*exp(-abs(centerN.w-gn.w)*45.-length(centerA.rgb-ga.rgb)*10.);
+    if(centerN.w<=0.||gn.w<=0.||floor(centerN.w/256.)!=floor(gn.w/256.)||abs(centerA.w-ga.w)>.1)continue;
+    w*=pow(max(0.,dot(centerN.xyz,gn.xyz)),32.)*exp(-abs(mod(centerN.w,256.)-mod(gn.w,256.))*45.-length(centerA.rgb-ga.rgb)*10.);
    }
    sum+=color*w;weights+=w;
   }
@@ -719,7 +719,7 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
  if(!resize(w,h))return false;
  bool guidesOn=guides_.resize(w,h);
  bounces=std::clamp(bounces,1,6);quality=std::clamp(quality,0,2);
- bool historySafe=hasState_&&previous_.position.x==cam.position.x&&previous_.position.y==cam.position.y&&previous_.position.z==cam.position.z&&jd==jd_&&bounces==bounces_&&reflected==reflected_&&atmosphere==atmosphere_&&clouds==clouds_&&quality==atmosphericQuality_;
+ bool historySafe=hasState_&&jd==jd_&&bounces==bounces_&&reflected==reflected_&&atmosphere==atmosphere_&&clouds==clouds_&&quality==atmosphericQuality_;
  if(!hasState_||!sameCamera(cam,previous_)||jd!=jd_||bounces!=bounces_||reflected!=reflected_||atmosphere!=atmosphere_||quality!=atmosphericQuality_||clouds!=clouds_){samples_=0;previous_=cam;jd_=jd;bounces_=bounces;reflected_=reflected;atmosphere_=atmosphere;clouds_=clouds;atmosphericQuality_=quality;hasState_=true;}
  Vec observer=worldToEcliptic(cam.position);
  float spheres[N*4]{},spins[N]{};int nearest=0;double distance=1e30;
@@ -830,7 +830,7 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
  double adaptGain=adapt&&reference>0?std::pow(solarBodyPosition(reference,jd).length(),2):1.;
  float gain=float(std::clamp(adaptGain,1e-4,1e4)*std::exp2(exposure));uniform(display_,"gain",&gain,SHADER_UNIFORM_FLOAT);
  bool external=false;Texture2D preview=denoiser_.display(targets_[front_].texture,samples_,external,guides_.normal(),guides_.albedo());
- if(guidesOn)preview=guides_.temporal(preview,worldToEcliptic(cam.forward()).unit(),worldToEcliptic(cam.right()).unit(),worldToEcliptic(cam.up()).unit(),historySafe,samples_);
+ if(guidesOn){auto temporal=guides_.temporal(targets_[front_].texture,worldToEcliptic(cam.forward()).unit(),worldToEcliptic(cam.right()).unit(),worldToEcliptic(cam.up()).unit(),observer,historySafe,samples_);if(!external)preview=temporal;}
  int denoiseOn=external?1:0;
  uniform(display_,"displaySamples",&samples_,SHADER_UNIFORM_INT);uniform(display_,"externalDenoise",&denoiseOn,SHADER_UNIFORM_INT);
  int guided=guidesOn?1:0;uniform(display_,"guidesOn",&guided,SHADER_UNIFORM_INT);

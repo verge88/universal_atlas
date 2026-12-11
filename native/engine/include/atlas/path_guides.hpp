@@ -13,10 +13,10 @@ class PathGuides {
  Shader temporal_{};
  int w_{},h_{},current_{},front_{},historyNormal_{},lastSamples_{};
  bool ready_{},valid_{},failed_{};
- Vec oldF_{},oldR_{},oldU_{};
+ Vec oldF_{},oldR_{},oldU_{},oldPosition_{};
  static constexpr const char* temporalFS=R"GLSL(#version 330 core
 uniform sampler2D texture0,historyColor,currentNormal,historyNormal;
-uniform vec3 viewF,viewR,viewU,oldF,oldR,oldU;
+uniform vec3 viewF,viewR,viewU,oldF,oldR,oldU,cameraDelta;
 uniform int reuseHistory,samples;
 out vec4 finalColor;
 void main(){
@@ -26,22 +26,39 @@ void main(){
  vec4 n=texelFetch(currentNormal,pixel,0);if(n.w<=0.)return;
  vec2 p=(gl_FragCoord.xy-.5*vec2(size))/float(size.y);
  vec3 ray=normalize(viewF+1.154700538*(viewR*p.x+viewU*p.y));
- float z=dot(ray,oldF);if(z<=0.)return;
- vec2 uv=.5+vec2(dot(ray,oldR)*float(size.y)/float(size.x),dot(ray,oldU))/(z*1.154700538);
+ float distance=exp2(mod(n.w,256.)-80.);
+ if(length(cameraDelta)>distance*.25)return;
+ // Current point relative to the old camera. Units match the guide depth
+ // (AU in orbital mode, metres in terrain mode). CPU subtraction is double.
+ vec3 point=ray*distance+cameraDelta;
+ float expected=length(point),z=dot(point,oldF);if(z<=0.||expected<=0.)return;
+ vec2 uv=.5+vec2(dot(point,oldR)*float(size.y)/float(size.x),dot(point,oldU))/(z*1.154700538);
  if(any(lessThan(uv,vec2(.001)))||any(greaterThan(uv,vec2(.999))))return;
- ivec2 oldPixel=clamp(ivec2(uv*vec2(size)),ivec2(0),size-1);
- vec4 prevN=texelFetch(historyNormal,oldPixel,0);
- if(prevN.w<=0.||abs(prevN.w-n.w)>.035||dot(n.xyz,prevN.xyz)<.96)return;
- vec4 old=textureLod(historyColor,uv,0.);if(old.a<.995)return;
+ // Bilinear reconstruction only over individually validated taps.
+ // Never interpolate history across a silhouette or a different body.
+ vec2 q=uv*vec2(size)-.5,frac=fract(q);ivec2 base=ivec2(floor(q));
+ float expectedLog=log2(expected)+80.,total=0.;vec3 oldColor=vec3(0.);
+ for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+  ivec2 k=base+ivec2(x,y);
+  if(any(lessThan(k,ivec2(0)))||any(greaterThanEqual(k,size)))continue;
+  vec4 prevN=texelFetch(historyNormal,k,0);
+  if(prevN.w<=0.||floor(prevN.w/256.)!=floor(n.w/256.)||abs(mod(prevN.w,256.)-expectedLog)>.025||dot(n.xyz,prevN.xyz)<.97)continue;
+  vec4 old=texelFetch(historyColor,k,0);if(old.a<.995)continue;
+  float w=(x==0?1.-frac.x:frac.x)*(y==0?1.-frac.y:frac.y);
+  oldColor+=old.rgb*w;total+=w;
+ }
+ if(total<.65)return;
+ oldColor/=total;
  vec3 lo=value.rgb,hi=value.rgb;
  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
   ivec2 k=clamp(pixel+ivec2(x,y),ivec2(0),size-1);
   vec4 q=texelFetch(texture0,k,0),qn=texelFetch(currentNormal,k,0);
-  if(q.a<.995||qn.w<=0.||dot(n.xyz,qn.xyz)<.90)continue;
+  if(q.a<.995||qn.w<=0.||floor(qn.w/256.)!=floor(n.w/256.)||abs(mod(qn.w,256.)-mod(n.w,256.))>.04||dot(n.xyz,qn.xyz)<.90)continue;
   lo=min(lo,q.rgb);hi=max(hi,q.rgb);
  }
- vec3 history=clamp(old.rgb,lo,hi);
- float amount=.78*(1.-smoothstep(1.,16.,float(samples)));
+ vec3 history=clamp(oldColor,lo,hi);
+ float motion=length(uv-gl_FragCoord.xy/vec2(size));
+ float amount=.78*total*(1.-smoothstep(1.,16.,float(samples)))*(1.-smoothstep(.025,.25,motion));
  finalColor=vec4(mix(value.rgb,history,amount),value.a);
 }
 )GLSL";
@@ -82,24 +99,25 @@ void main(){
  Texture2D normal()const{return ready_?normals_[current_].texture:Texture2D{};}
  Texture2D albedo()const{return ready_?albedo_.texture:Texture2D{};}
  void invalidateHistory(){valid_=false;}
- Texture2D temporal(Texture2D raw,Vec f,Vec r,Vec u,bool allowed,int samples){
+ Texture2D temporal(Texture2D raw,Vec f,Vec r,Vec u,Vec position,bool allowed,int samples){
   if(!ready_)return raw;
   if(!allowed)valid_=false;
   // Refresh late history only at convergence checkpoints, not every frame.
   if(valid_&&samples>=16&&samples!=16&&samples!=32&&samples!=128&&samples!=256)return raw;
-  if(valid_&&samples==lastSamples_&&f.dot(oldF_)>.999999999&&u.dot(oldU_)>.999999999)return samples<16?history_[front_].texture:raw;
+  if(valid_&&samples==lastSamples_&&(position-oldPosition_).length()==0.&&f.dot(oldF_)>.999999999&&u.dot(oldU_)>.999999999)return samples<16?history_[front_].texture:raw;
   int next=1-front_;
   BeginTextureMode(history_[next]);BeginShaderMode(temporal_);
   rlDrawRenderBatchActive();rlDisableColorBlend();
   integer(temporal_,"reuseHistory",valid_?1:0);integer(temporal_,"samples",samples);
   vector(temporal_,"viewF",f);vector(temporal_,"viewR",r);vector(temporal_,"viewU",u);
+  vector(temporal_,"cameraDelta",valid_?position-oldPosition_:Vec{});
   vector(temporal_,"oldF",oldF_);vector(temporal_,"oldR",oldR_);vector(temporal_,"oldU",oldU_);
   SetShaderValueTexture(temporal_,GetShaderLocation(temporal_,"historyColor"),history_[front_].texture);
   SetShaderValueTexture(temporal_,GetShaderLocation(temporal_,"currentNormal"),normal());
   SetShaderValueTexture(temporal_,GetShaderLocation(temporal_,"historyNormal"),normals_[historyNormal_].texture);
   DrawTexturePro(raw,{0,0,float(w_),-float(h_)},{0,0,float(w_),float(h_)},{0,0},0,WHITE);
   rlDrawRenderBatchActive();rlEnableColorBlend();EndShaderMode();EndTextureMode();
-  front_=next;historyNormal_=current_;oldF_=f;oldR_=r;oldU_=u;valid_=true;lastSamples_=samples;
+  front_=next;historyNormal_=current_;oldF_=f;oldR_=r;oldU_=u;oldPosition_=position;valid_=true;lastSamples_=samples;
   return samples<16?history_[front_].texture:raw;
  }
 };

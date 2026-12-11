@@ -57,5 +57,11 @@ int main(){try{
  check(std::abs(edgeOn[0]-.6)<1e-12&&std::abs(edgeOn[1]-1.7)<1e-12&&std::abs(edgeOn[2]-4.3)<1e-12&&std::abs(edgeOn[3]-5.4)<1e-12,"ring edge-on annulus segments");
  auto hole=ringRayIntervals({0,1,0},{0,-1,0},{0,1,0},1.3,2.4,.001,100.);
  check(hole[1]==hole[0]&&hole[3]==hole[2],"ring inner hole");
+ auto stationary=pathReproject({0,0,1},10.,{},{0,0,1},{1,0,0},{0,1,0},1.6);
+ check(stationary&&std::abs(stationary->x-.5)<1e-12&&stationary->z==10.,"stationary temporal projection");
+ auto shifted=pathReproject({0,0,1},10.,{1,0,0},{0,0,1},{1,0,0},{0,1,0},1.6);
+ check(shifted&&std::abs(shifted->x-(.5+1./(10.*1.154700538*1.6)))<1e-12&&std::abs(shifted->z-std::sqrt(101.))<1e-12,"translated temporal projection");
+ check(!pathReproject({0,0,1},10.,{3,0,0},{0,0,1},{1,0,0},{0,1,0},1.6),"reject excessive parallax");
+ check(!pathReproject({0,0,-1},10.,{},{0,0,1},{1,0,0},{0,1,0},1.6),"reject behind camera");
  std::cout<<"Path transport math passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
