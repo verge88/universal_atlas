@@ -98,7 +98,10 @@ def build(output, per_sector=500, fetcher=download, fallback=download_skyserver)
         try:
             records = list(parse(fallback(skyserver_query(lo, lo + 60, per_sector))))
         except Exception as error:
-            raise RuntimeError(f"SDSS sector {lo} failed through Data Lab and SkyServer: {last_error}; {error}") from error
+            # One unavailable sky sector must not discard valid spectra from the
+            # other sectors. The final minimum below still prevents empty bundles.
+            print(f"SDSS sector {lo}: Data Lab and SkyServer unavailable ({last_error}; {error}); continuing", flush=True)
+            return lo, []
         return lo, records
 
     # A small bounded worker pool keeps the six sky sectors from serially consuming
