@@ -3,6 +3,8 @@
 #include "atlas/body_visual.hpp"
 #include "atlas/deep_space.hpp"
 #include "atlas/minor.hpp"
+#include "atlas/minor_visual.hpp"
+#include <filesystem>
 #include "rlgl.h"
 #include <algorithm>
 namespace ua {
@@ -10,7 +12,10 @@ namespace {
 constexpr const char* fs=R"GLSL(#version 330 core
 uniform vec3 center,axisRight,axisUp,axisForward,sun,tint;
 uniform vec2 viewport;
-uniform float seed,flux,gain;
+uniform float seed,flux,gain,irregular,spin;
+uniform vec3 axes;
+uniform int form,mapOn,observedOn,mapRelative;
+uniform sampler2D surfaceMap,observedMap;
 uniform int shape,blockerCount;
 uniform vec4 opaqueBodies[15];
 out vec4 finalColor;
@@ -22,6 +27,17 @@ float uaNoise(vec3 p){
 }
 float uaFbm(vec3 p){return .55*uaNoise(p)+.28*uaNoise(p*2.03)+.12*uaNoise(p*4.07)+.05*uaNoise(p*8.11);}
 vec3 world(vec3 v){return axisRight*v.x+axisUp*v.y+axisForward*v.z;}
+vec3 rotateBody(vec3 p,float angle){float c=cos(angle),s=sin(angle);return vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z);}
+vec3 local(vec3 p){return rotateBody(world(p),spin)/axes;}
+vec2 minorUV(vec3 n){return vec2(fract(.5-atan(n.z,n.x)/6.2831853),.5-asin(clamp(n.y,-1.,1.))/3.14159265);}
+float shapeRadius(vec3 n){
+ if(observedOn==1){vec2 radialBytes=textureLod(observedMap,minorUV(n),0.).rg;return dot(radialBytes,vec2(65280.,255.))/65535.;}
+ float r=1.+irregular*(2.*uaFbm(n*3.+vec3(seed))-1.);
+ if(form==1)r*=1.+.12*exp(-abs(n.y)*7.);
+ if(form==2)r*=1.-.25*exp(-n.x*n.x*18.);
+ return r;
+}
+float field(vec3 p){float l=length(p);return l-shapeRadius(p/max(l,1e-6));}
 vec3 display(vec3 c){c=max(c*gain,vec3(0));c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);return mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));}
 void main(){
  vec3 ray=normalize(vec3((gl_FragCoord.xy-.5*viewport)*1.1547005/viewport.y,1.));
@@ -29,10 +45,31 @@ void main(){
  float h=1.-dot(perpendicular,perpendicular);if(h<0.)discard;
  float a=max(0.,b-sqrt(h)),e=b+sqrt(h);if(e<=a)discard;
  if(shape<3){
-  if(b-sqrt(h)<=0.)discard;
-  // Camera-relative sphere intersections, in units of this small body's radius.
-  // Especially important with a path-traced orbital image already composited.
-  float hit=b-sqrt(h);
+  // Intersect a conservative bounding ellipsoid in body coordinates.
+  vec3 d=local(ray),p=local(perpendicular);
+  float aa=dot(d,d),bb=dot(p,d),outer=(1.+irregular)*(form==1?1.12:1.);
+  float hh=bb*bb-aa*(dot(p,p)-outer*outer);if(hh<0.)discard;
+  float lo=(-bb-sqrt(hh))/aa,hi=(-bb+sqrt(hh))/aa;
+  lo=max(lo,-b);if(hi<=lo)discard;
+  float t=lo;bool found=false;
+  if(observedOn==0&&irregular==0.&&form==0){found=true;}
+  else{
+   float prev=lo;
+   if(field(p+d*lo)<=0.)found=true;
+   int steps=observedOn==1?96:48;
+   for(int i=1;i<=96;i++){
+    if(found||i>steps)break;
+    float next=mix(lo,hi,float(i)/float(steps));
+    if(field(p+d*next)<=0.){
+     float left=prev,right=next;
+     for(int k=0;k<8;k++){float mid=(left+right)*.5;if(field(p+d*mid)>0.)left=mid;else right=mid;}
+     t=(left+right)*.5;found=true;
+    }
+    prev=next;
+   }
+  }
+  if(!found||b+t<=0.)discard;
+  float hit=b+t;
   for(int j=0;j<15;j++){
    if(j>=blockerCount)break;
    vec4 body=opaqueBodies[j];if(body.w<=0.)continue;
@@ -42,14 +79,24 @@ void main(){
    float t=(k-sqrt(h2))*body.w;if(t<=0.)t=(k+sqrt(h2))*body.w;
    if(t>0.&&t<hit)discard;
   }
-  vec3 n=world(normalize(perpendicular-ray*sqrt(h)));
-  vec3 q=n*8.+vec3(seed);
+  vec3 point=p+d*t,dir=normalize(point);
+  float eps=.002;vec3 normal=dir;
+  if(observedOn==1||irregular>0.||form!=0)normal=normalize(vec3(field(point+vec3(eps,0,0))-field(point-vec3(eps,0,0)),field(point+vec3(0,eps,0))-field(point-vec3(0,eps,0)),field(point+vec3(0,0,eps))-field(point-vec3(0,0,eps))));
+  vec3 n=normalize(rotateBody(normal/axes,-spin));
+  vec3 q=dir*8.+vec3(seed);
   float rock=uaFbm(q),fine=uaNoise(q*5.);
-  // Synthetic albedo and microstructure; no fabricated measured shape or map.
   vec3 albedo=tint*(.48+.65*rock+.15*fine);
+  if(mapOn==1){
+   vec2 uv=minorUV(dir);
+   vec3 tex=texture(surfaceMap,uv).rgb;
+   vec3 lin=mix(tex/12.92,pow((tex+.055)/1.055,vec3(2.4)),step(vec3(.04045),tex));
+   if(max(tex.r,max(tex.g,tex.b))>.015)albedo=mapRelative==1?tint*(.35+1.5*tex):lin*.65;
+  }
   float nl=max(0.,dot(n,sun));vec3 v=world(-ray),halfDir=normalize(v+sun+vec3(1e-8));
-  float spec=.025*pow(max(0.,dot(n,halfDir)),22.)*nl;
-  vec3 c=flux*(albedo*nl+vec3(spec));
+  float mu=max(0.,dot(n,v));
+  float diffuse=mix(nl,2.*nl/max(.025,nl+mu),.55);
+  float spec=.008*pow(max(0.,dot(n,halfDir)),16.)*nl;
+  vec3 c=flux*(albedo*diffuse+vec3(spec));
   finalColor=vec4(display(c),1.);return;
  }
  vec3 radiance=vec3(0.);float trans=1.,ds=(e-a)/32.;
@@ -74,32 +121,56 @@ void main(){
 void v(Shader s,const char* n,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};SetShaderValue(s,GetShaderLocation(s,n),a,SHADER_UNIFORM_VEC3);}
 void scalar(Shader s,const char* n,double x){float a=float(x);SetShaderValue(s,GetShaderLocation(s,n),&a,SHADER_UNIFORM_FLOAT);}
 }
-AdditionalGpu::~AdditionalGpu(){if(shader_.id)UnloadShader(shader_);}
-bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev,bool adaptive,std::span<const OpaqueSphere> blockers){
+AdditionalGpu::~AdditionalGpu(){for(auto& [key,texture]:maps_)if(texture.id)UnloadTexture(texture);for(auto& [key,entry]:shapes_)if(entry.texture.id)UnloadTexture(entry.texture);if(shader_.id)UnloadShader(shader_);}
+bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev,bool adaptive,std::span<const OpaqueSphere> blockers,double jd){
  if(failed_)return false;bool minor=isMinor(o.kind);
  double radius=minor?o.radiusKm/(auKm*pcAu):illustrationRadiusPc(o);
  if(radius<=0)return false;
  Vec f=cam.forward(),r=cam.right(),u=cam.up(),d=o.position-cam.position,c{d.dot(r),d.dot(u),d.dot(f)};
  if(minor&&d.length()<=radius)return false;
  if(c.z>0&&radius*h/(2*std::tan(pi/6)*c.z)<3.)return false;
- auto bounds=bodyBounds(c,radius,w,h);if(!bounds)return false;
+ auto profile=minor?minorVisual(o):MinorVisual{};
+ double bound=minor?minorBound(profile):1.;
+ Texture2D observed{};
+ if(minor){unsigned number=minorDesignation(o);if(number&&hasObservedShape(number)){
+  auto [it,inserted]=shapes_.try_emplace(number);auto& entry=it->second;
+  if(inserted){auto root=std::filesystem::path(GetApplicationDirectory())/"data"/"minor-shapes";auto stem=std::to_string(number);std::ifstream header(root/(stem+".txt"));std::string magic;double scale=0.;int width=0,height=0;
+   if(header>>magic>>scale>>width>>height&&magic=="UA-RADIAL-1"&&std::isfinite(scale)&&scale>=1.&&scale<=5.&&width==512&&height==256){
+    entry.texture=LoadTexture((root/(stem+".png")).string().c_str());
+    if(entry.texture.id&&(entry.texture.width!=width||entry.texture.height!=height)){UnloadTexture(entry.texture);entry.texture={};}
+    if(entry.texture.id){entry.bound=scale;SetTextureFilter(entry.texture,TEXTURE_FILTER_BILINEAR);SetTextureWrap(entry.texture,TEXTURE_WRAP_REPEAT);rlTextureParameters(entry.texture.id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);TraceLog(LOG_INFO,"Observed minor-body radial shape: %u",number);}
+   }
+  }
+  if(entry.texture.id){observed=entry.texture;bound=entry.bound;profile.axes={1.,1.,1.};profile.irregular=0.;profile.form=0;}
+ }}
+ if(minor&&d.length()<=radius*bound)return false;
+ auto bounds=bodyBounds(c,radius*bound,w,h);if(!bounds)return false;
  if(!shader_.id){shader_=LoadShaderFromMemory(nullptr,fs);if(!shader_.id||shader_.id==rlGetShaderIdDefault()){shader_={};failed_=true;TraceLog(LOG_WARNING,"Additional body shader unavailable; markers retained");return false;}TraceLog(LOG_INFO,"Additional object volume/surface shader ready");}
  int shape=o.kind==Kind::asteroid?0:o.kind==Kind::dwarf?1:o.kind==Kind::comet?2:o.kind==Kind::cluster?4:o.id=="M57"?5:o.id=="M1"?6:3;
- Vec tint=shape==1?Vec{.57,.47,.35}:shape==2?Vec{.21,.19,.17}:shape==0?Vec{.36,.32,.28}:Vec{1.,.22,.48};
+ Vec tint=minor?profile.tint:Vec{1.,.22,.48};
  float packed[15*4]{};int count=0;
  if(minor)for(const auto& body:blockers){
   if(count==15)break;Vec p=(body.center-cam.position)/radius;
-  packed[count*4]=float(p.dot(r));packed[count*4+1]=float(p.dot(u));packed[count*4+2]=float(p.dot(f));packed[count*4+3]=float(body.radius/radius);++count;
+  packed[count*4]=float(p.dot(r)/bound);packed[count*4+1]=float(p.dot(u)/bound);packed[count*4+2]=float(p.dot(f)/bound);packed[count*4+3]=float(body.radius/(radius*bound));++count;
  }
  SetShaderValue(shader_,GetShaderLocation(shader_,"blockerCount"),&count,SHADER_UNIFORM_INT);
  if(count)SetShaderValueV(shader_,GetShaderLocation(shader_,"opaqueBodies[0]"),packed,SHADER_UNIFORM_VEC4,count);
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};
  SetShaderValue(shader_,GetShaderLocation(shader_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
  SetShaderValue(shader_,GetShaderLocation(shader_,"shape"),&shape,SHADER_UNIFORM_INT);
- v(shader_,"center",c/radius);v(shader_,"axisRight",r);v(shader_,"axisUp",u);v(shader_,"axisForward",f);v(shader_,"sun",(o.position*-1).unit());v(shader_,"tint",tint);
+ v(shader_,"center",c/(radius*bound));v(shader_,"axisRight",r);v(shader_,"axisUp",u);v(shader_,"axisForward",f);v(shader_,"sun",(o.position*-1).unit());v(shader_,"tint",tint);
  double flux=minor?1./std::max(1e-12,std::pow(o.position.length()*pcAu,2)):1.;
  scalar(shader_,"flux",flux);scalar(shader_,"gain",std::exp2(ev)*(minor&&adaptive?1./flux:1.));
  scalar(shader_,"seed",double(deepSeed(o.id)%8192u)*.031);
- BeginShaderMode(shader_);DrawRectangleRec({float(bounds->x0),float(bounds->y0),float(bounds->x1-bounds->x0),float(bounds->y1-bounds->y0)},WHITE);EndShaderMode();return true;
+ v(shader_,"axes",observed.id?Vec{1.,1.,1.}:profile.axes/bound);scalar(shader_,"irregular",profile.irregular);
+ scalar(shader_,"spin",profile.periodHours>0.?std::remainder((jd-2451545.)*24./profile.periodHours,1.)*2*pi:0.);
+ SetShaderValue(shader_,GetShaderLocation(shader_,"form"),&profile.form,SHADER_UNIFORM_INT);
+ Texture2D map{};
+ if(minor&&profile.map){auto [it,inserted]=maps_.try_emplace(profile.map);if(inserted){auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"minor-textures"/(std::string(profile.map)+".jpg");if(std::filesystem::is_regular_file(path)){it->second=LoadTexture(path.string().c_str());if(it->second.id){GenTextureMipmaps(&it->second);SetTextureFilter(it->second,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(it->second,TEXTURE_WRAP_REPEAT);rlTextureParameters(it->second.id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);}}}map=it->second;}
+ int mapOn=map.id?1:0,observedOn=observed.id?1:0;SetShaderValue(shader_,GetShaderLocation(shader_,"mapOn"),&mapOn,SHADER_UNIFORM_INT);
+ int mapRelative=minor&&(minorDesignation(o)==1||minorDesignation(o)==4||minorDesignation(o)==101955)?1:0;
+ SetShaderValue(shader_,GetShaderLocation(shader_,"mapRelative"),&mapRelative,SHADER_UNIFORM_INT);
+ SetShaderValue(shader_,GetShaderLocation(shader_,"observedOn"),&observedOn,SHADER_UNIFORM_INT);
+ BeginShaderMode(shader_);if(map.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"surfaceMap"),map);if(observed.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"observedMap"),observed);DrawRectangleRec({float(bounds->x0),float(bounds->y0),float(bounds->x1-bounds->x0),float(bounds->y1-bounds->y0)},WHITE);EndShaderMode();return true;
 }
 }

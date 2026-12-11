@@ -28,6 +28,35 @@ class SurfacePages(unittest.TestCase):
             for file in files:
                 a=np.frombuffer(file.read_bytes(),dtype=np.uint8).reshape((SIDE,SIDE,4))
                 self.assertTrue(np.all(a==[31,129,211,255]))
+    def test_mirror_urls(self):
+        from scripts.fetch_planet_textures import candidates,validated
+        from io import BytesIO
+        item={"url":"https://www.solarsystemscope.com/textures/download/2k_earth_daymap.jpg"}
+        urls=list(candidates(item))
+        self.assertEqual(urls[0],item["url"])
+        self.assertIn("cloud.solarsystemscope.com",urls[1])
+        self.assertTrue(any("Solarsystemscope_texture_2k_earth_daymap.jpg" in url for url in urls[2:]))
+        self.assertEqual(len(set(urls)),4)
+        with self.assertRaises((ValueError,OSError)):
+            validated(b"<html>not an image</html>")
+        image=BytesIO()
+        Image.new("RGB",(2048,1024)).save(image,format="JPEG")
+        self.assertEqual(validated(image.getvalue()),(2048,1024))
+    def test_bundled_page_sources(self):
+        from scripts.build_surface_pages import MAPS
+        self.assertTrue({"venus_atmosphere","jupiter","saturn","uranus","neptune"}.issubset(MAPS))
+    def test_scientific_region(self):
+        from scripts.import_scientific_planet import regional_tiles
+        full=list(regional_tiles(5))
+        regional=list(regional_tiles(5,(0.,0.,5.)))
+        self.assertEqual(len(regional[4][1]),len(full[4][1]))
+        self.assertGreater(len(regional[5][1]),0)
+        self.assertLess(len(regional[5][1]),len(full[5][1])//8)
+        ids={tile[-1] for tile in regional[5][1]}
+        self.assertTrue(all(tile[0]==0 for tile in regional[5][1]))
+        self.assertEqual(len(ids),len(regional[5][1]))
+        with self.assertRaises(ValueError):
+            list(regional_tiles(1,(0.,100.,1.)))
     def test_cube_seam_direction(self):
         # +X left edge and +Z right edge share the same direction.
         src=np.zeros((256,512,3),dtype=np.uint8)

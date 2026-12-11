@@ -59,6 +59,47 @@ inline double apparentMagnitudeAt(double absolute,double pc){
  return absolute<90?absolute+5*std::log10(std::max(pc,1e-12)/10.):12.;
 }
 inline double visualFluxRatio(double deltaMagnitude){return std::pow(10.,-.4*deltaMagnitude);}
+// Photographic glare uses the existing magnitude reference, not irradiance
+// in watts. The display exposure and resolved-disc fade only affect optics.
+inline double stellarGlareFluxAtOnePc(double absolute){
+ if(!(absolute<90.)||!std::isfinite(absolute))return 0.;
+ return std::min(1e100,160.*visualFluxRatio(absolute-10.));
+}
+inline double stellarGlareStrength(double exposedFlux,double projectedRadius,double scale){
+ auto smooth=[](double x){x=std::clamp(x,0.,1.);return x*x*(3.-2.*x);};
+ // Keep the inverse-square flux across the entire solar-system range.
+ // The display response is compressed, but it does not saturate at 19200.
+ const double reference=stellarGlareFluxAtOnePc(4.83)*pcAu*pcAu;
+ double response=.24+.76*std::pow(std::clamp(exposedFlux/reference,0.,1e12),.25);
+ return smooth((exposedFlux-1200.)/18000.)*std::min(1.5,response)*(1.-smooth((projectedRadius-18.*scale)/(62.*scale)));
+}
+inline double stellarExposedFlux(double onePcFlux,double distance2,double ev){
+ if(!(distance2>0.)||!(onePcFlux>0.))return 0.;
+ return std::clamp(onePcFlux/distance2*std::exp2(ev),0.,1e100);
+}
+// Fraction of the apparent source disc not covered by one nearer opaque body.
+// A small-angle circle overlap is sufficient for photographic-scale sources.
+inline double stellarDiscVisibility(double a,double b,double separation){
+ if(!(a>0.&&b>0.)||separation>=a+b)return 1.;
+ if(separation<=std::abs(a-b))return b>=a?0.:1.-(b/a)*(b/a);
+ double d=separation;
+ double x=std::clamp((d*d+a*a-b*b)/(2*d*a),-1.,1.),y=std::clamp((d*d+b*b-a*a)/(2*d*b),-1.,1.);
+ double area=a*a*std::acos(x)+b*b*std::acos(y)-.5*std::sqrt(std::max(0.,(-d+a+b)*(d+a-b)*(d-a+b)*(d+a+b)));
+ return std::clamp(1.-area/(pi*a*a),0.,1.);
+}
+inline double stellarGlareExtent(double strength,int height){
+ return strength>0.?std::max(0,height)*std::clamp(.15+.65*strength,.15,.98):0.;
+}
+// Compact point PSF has its own display-energy budget. It must not carry
+// the full astronomical flux into a small rectangular raster primitive.
+inline double stellarPointEnergy(double exposedFlux){
+ exposedFlux=std::max(0.,exposedFlux);
+ return exposedFlux<=24.?exposedFlux:std::min(96.,24.+8.*std::log2(exposedFlux/24.));
+}
+inline double stellarPointWindow(double radiusFraction){
+ double x=std::clamp((radiusFraction-.74)/.26,0.,1.);
+ return 1.-x*x*(3.-2.*x);
+}
 inline double stellarIrradiance(double luminosity,double distancePc){
  return luminosity>0?solarIrradiance*luminosity/std::pow(std::max(1e-12,distancePc*pcAu),2):0.;
 }

@@ -9,7 +9,7 @@ struct Preferences {
  double starAnimationRate=1.,starActivity=1.;
  bool solarSystemContrast=true;
  double solarBackgroundDim=2.8;
- bool reflectedLight=true,autoExposure=true,pathTracing=false;
+ bool reflectedLight=true,autoExposure=true,pathTracing=false,nightInspection=true;
  int pathBounces=4;
  double pathScale=.5;
  double sensitivity=1,movement=1,timeRate=30,exposure=0;

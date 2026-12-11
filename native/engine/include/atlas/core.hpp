@@ -27,7 +27,14 @@ struct Object {
  double colorIndex=99; // B-V; 99 means unavailable
  double apparentMagnitude=99,absoluteMagnitude=99,gaiaColor=99;
  double radiusKm=0;
+ double astrometryEpochYear=2000.0,pmraMasYr=0,pmdecMasYr=0,radialVelocityKmS=0;
+ double parallaxMas=0,parallaxErrorMas=0;
+ double redshift=0,redshiftError=0;
+ bool hasProperMotion=false,hasRadialVelocity=false,hasRedshift=false;
 };
+Object propagateAstrometry(const Object& source,double targetEpochYear);
+// Display-only redshift palette for observed galaxy markers (blue = low z, magenta = high z).
+Vec galaxyRedshiftColor(const Object& galaxy);
 Vec cartesian(double ra,double dec,double distance);
 std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t limit=5000000);
 std::string lowercase(std::string s);

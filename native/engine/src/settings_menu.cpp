@@ -1,3 +1,4 @@
+#include "atlas/ui_font.hpp"
 #include "atlas/settings_menu.hpp"
 #include "raylib.h"
 #include <algorithm>
@@ -9,11 +10,11 @@ float zoom=1,font=1;
 Vector2 mouse(){auto p=GetMousePosition();return {p.x/zoom,p.y/zoom};}
 int fontSize(int n){return std::max(10,int(std::round(n*font)));}
 bool click(Rectangle r){return CheckCollisionPointRec(mouse(),r)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT);}
-void text(const char* s,int x,int y,int size=16,Color c=white){DrawText(s,x,y,fontSize(size),c);}
+void text(const char* s,int x,int y,int size=16,Color c=white){ua::drawUiText(s,x,y,fontSize(size),c);}
 bool btn(Rectangle r,const char* s,bool selected=false){
  bool hover=CheckCollisionPointRec(mouse(),r);
  DrawRectangleRounded(r,.18f,8,selected?blue:hover?Color{39,63,88,255}:panel);DrawRectangleLinesEx(r,1,line);
- text(s,int(r.x+(r.width-MeasureText(s,fontSize(15)))*.5f),int(r.y+(r.height-fontSize(15))*.5f),15);
+ text(s,int(r.x+(r.width-ua::measureUiText(s,fontSize(15)))*.5f),int(r.y+(r.height-fontSize(15))*.5f),15);
  return click(r);
 }
 struct Rows{
@@ -78,6 +79,7 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
   double b=p.pathBounces;r.slider("Path vertices",b,2,6,1);p.pathBounces=int(b);
   r.slider("Ray tracing render scale",p.pathScale,.25,1,.05);
   r.toggle("Reflected planetary light",p.reflectedLight);r.toggle("Adapt exposure to distance",p.autoExposure);
+  r.toggle("Night-side inspection (visual)",p.nightInspection);
   text("Globes + terrain; atmospheric volumes remain raster.",x,r.y+3,12,muted);break;
  }
  case 7:r.toggle("HUD / navigation menu",draft_.hud);r.toggle("FPS counter",p.showFps);r.toggle("Catalog provenance",p.showProvenance);r.slider("Interface scale",p.uiScale,.75,2.5,.05);r.slider("Font scale",p.fontScale,.75,1.25,.05);text("F10 opens settings even when HUD is hidden.",x,r.y+3,12,muted);break;

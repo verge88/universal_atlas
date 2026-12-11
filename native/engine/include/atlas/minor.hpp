@@ -2,6 +2,7 @@
 #include "atlas/core.hpp"
 #include "atlas/solar.hpp"
 #include "atlas/universe.hpp"
+#include "atlas/minor_visual.hpp"
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -28,6 +29,8 @@ inline std::vector<MinorOrbit> loadMinor(const std::filesystem::path& path){
  }return out;
 }
 inline Object minorObject(const MinorOrbit& o,double jd){
- Object a;a.id=o.id;a.name=o.name;a.kind=o.kind;a.source="NASA/JPL SBDB";a.note="Osculating two-body orbit; approximate, no perturbations";a.position=minorPosition(o,jd);a.distancePc=a.position.length();a.radiusKm=o.radiusKm;return a;
+ Object a;a.id=o.id;a.name=o.name;a.kind=o.kind;a.source="NASA/JPL SBDB";a.note="Osculating two-body orbit; approximate, no perturbations";a.position=minorPosition(o,jd);a.distancePc=a.position.length();a.radiusKm=o.radiusKm;
+ if(a.kind==Kind::dwarf&&!(a.radiusKm>0.)){a.radiusKm=minorReferenceRadiusKm(minorDesignation(a));if(a.radiusKm>0.)a.note+="; mean radius fallback (SBDB diameter unavailable)";}
+ auto visual=minorVisual(a);a.note+=visual.observedAxes?"; approximate observed-axis shape; surface may be illustrative":"; unmeasured shape and procedural surface";return a;
 }
 }
