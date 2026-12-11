@@ -296,6 +296,25 @@ vec3 opticalColumns(float altitude,float mu){
 vec3 solarTransmission(vec3 columns){
  return exp(-verticalTau()*(extinctionColor()*.85*columns.r+vec3(.15)*columns.g));
 }
+// Atmospheric twilight is bounded by the height of the sunlit tangent
+// point. It is an irradiance approximation, not direct light below ground.
+float twilightSky(float mu,float H,float thickness){
+ if(H<=0.||thickness<=0.)return 0.;
+ if(mu>=0.)return .42+.58*smoothstep(0.,.35,mu);
+ float depression=1./sqrt(max(1e-6,1.-mu*mu))-1.;
+ return .42*exp(-depression/max(H*.85,1e-6))*(1.-smoothstep(thickness*.65,thickness,depression));
+}
+float inspectionNight(float mu){return 1.-smoothstep(-.08,.025,mu);}
+float cityNight(float mu){return 1.-smoothstep(-.10,-.015,mu);}
+vec3 cityRadiance(float peak,float mu){
+ // A photographic brightness composite, not calibrated radiometry.
+ float level=pow(clamp((peak-.025)/.975,0.,1.),1.6);
+ return vec3(1.,.79,.49)*(.12*level*cityNight(mu));
+}
+vec3 inspectionMaterial(vec3 material){
+ // Lift very dark albedo gently without removing its spatial contrast.
+ return mix(material,sqrt(max(material,vec3(0.))),.24)*vec3(.78,.89,1.);
+}
 vec3 surfaceLighting(vec3 p,vec3 n,vec3 viewDir,float shadow){
  float geometric=dot(p,sun);
  float direct=solarIncidence(geometric);
@@ -305,9 +324,9 @@ vec3 surfaceLighting(vec3 p,vec3 n,vec3 viewDir,float shadow){
  vec3 transmission=airDensity>0.?solarTransmission(opticalColumns(altitude,geometric)):vec3(1.);
  vec3 result=vec3(solarFlux*shadow*lunarLambert(mu0,mu,surfaceScatteringWeight()))*transmission;
  // Diffuse sky irradiance fades through the actual optical horizon.
- float skyWidth=sqrt(2.*max(airScale,1e-6));
- float twilight=smoothstep(-skyWidth*1.6,skyWidth*.5,geometric);
- result+=solarFlux*airTint*min(.12,verticalTau()*.8)*twilight*eclipseAt(p)*(.45+.55*shadow);
+ float twilight=airDensity>0.?twilightSky(geometric,airScale,airHeight):0.;
+ vec3 skyTint=mix(airTint,vec3(1.,.64,.35),.24*(1.-smoothstep(-.02,.12,geometric)));
+ result+=solarFlux*skyTint*min(.12,verticalTau()*.8)*twilight*eclipseAt(p)*(.60+.40*shadow);
  for(int i=0;i<4;i++)result+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
  return result;
 }
@@ -386,7 +405,7 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
   // Bounded second-order scattering approximation, proportional to
   // local optical depth and lit sky fraction; no constant night emission.
   if(airExt>0.&&planetQuality>0){
-   float sky=smoothstep(horizon-.10,horizon+.04,lightCos)*eclipseAt(q);
+   float sky=twilightSky(lightCos-horizon,scale,airHeight)*eclipseAt(q);
    airSource+=airTint*solarFlux*sky*columns.b*.28;
   }
   float cloudExt=0.;vec3 cloudSource=vec3(0.);
@@ -415,7 +434,10 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
     sunTrans=exp(-optical);
    }
    cloudSource=vec3(.90,.94,1.)*warm*solarFlux*(lit*(.22+.78*sunTrans)*(.65+.13*cloudPhase));
-   cloudSource+=illumination(n,1.)*.10;
+   // Physical reflected sources remain independent of inspection lighting.
+   for(int j=0;j<4;j++)cloudSource+=extraRgb[j]*max(0.,dot(n,extraDir[j]))*.22;
+   cloudSource+=solarFlux*airTint*min(.10,verticalTau()*.6)*twilightSky(lightCos,scale,airHeight)*eclipseAt(q)*.7;
+   cloudSource+=vec3(.78,.89,1.)*inspectionFill*.75*inspectionNight(lightCos);
   }
   float extinction=airExt+cloudExt;
   float opacity=1.-exp(-extinction*ds);
@@ -510,8 +532,7 @@ void main(){
   if(!gasBody()&&bodyId!=0&&planetQuality>0)color+=rockSpecular(normal,-localVector(ray),shadow)*(1.-water)*smoothstep(0.,.015,day);
   // Inspection fill is a display aid, not incident radiation or thermal emission.
   // Controlled independently of distance-adapted exposure.
-  float night=1.-smoothstep(-.16,.08,dot(p,sun));
-  color+=material*inspectionFill*night;
+  color+=inspectionMaterial(material)*inspectionFill*inspectionNight(dot(p,sun));
   if(water>0.){
    vec3 viewDir=-localVector(ray),halfway=normalize(sun+viewDir+vec3(1e-6));
    float nv=max(0.,dot(p,viewDir)),nh=max(0.,dot(p,halfway));
@@ -528,7 +549,9 @@ void main(){
    float distribution=a2/max(.001,PI*den*den);
    color+=vec3(.85,.94,1.)*solarFlux*shadow*day*water*fresnel*min(distribution,8.)*.7;
   }
-  if(nightOn>.5)color+=srgbLinear(textureGrad(nightMap,tex,du,dv).rgb)*(1.-smoothstep(-.15,.10,dot(p,sun)))*.018;
+  if(nightOn>.5){vec3 city=textureGrad(nightMap,tex,du,dv).rgb;
+   color+=cityRadiance(max(city.r,max(city.g,city.b)),dot(p,sun));
+  }
   if(emissive>.5)color=pow(base,vec3(2.2))*4.*(.65+.35*sqrt(max(0.,-dot(ray,n))));
   alpha=1.;
  }
@@ -670,7 +693,7 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  integer("bodyId",id);integer("planetQuality",quality_);integer("airSamples",planetAtmosphereSamples(quality_));integer("cloudSamples",planetCloudSamples(quality_));
  scalar(shader_,"weatherTime",plasmaTime_);
  scalar(shader_,"sunAngularRadius",std::asin(std::min(1.,695700./auKm/std::max(distanceAu,.0047))));
- scalar(shader_,"inspectionFill",nightInspection_&&id!=0?lights.solar*.035:0.);
+ scalar(shader_,"inspectionFill",nightInspection_&&id!=0?lights.solar*planetInspectionLevel(id):0.);
  scalar(shader_,"spin",bodySpin(id,jd));scalar(shader_,"emissive",id==0?1:0);
  // Constant approximate Saturn pole in ecliptic coordinates (no IAU precession).
  vec(shader_,"ringNormal",Vec{std::sin(26.73*pi/180),std::cos(26.73*pi/180),0});

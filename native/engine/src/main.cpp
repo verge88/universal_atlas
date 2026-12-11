@@ -155,6 +155,17 @@ int main(int argc,char** argv){
      Image im=LoadImageFromTexture(target.texture);
      if(im.data){ImageFlipVertical(&im);ExportImage(im,clouds?"native-smoke-earth-close-clouds.png":"native-smoke-earth-close-clear.png");UnloadImage(im);}
     }
+    // Camera on the anti-solar side, compare inspection and physical modes.
+    camera.position=earth+earth.unit()*(3.0*radius);camera.lookAt(earth);
+    renderer.clouds(true);
+    for(bool inspection:{false,true}){
+     renderer.nightInspection(inspection);
+     BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);renderer.clearHits();
+     renderer.solar(camera,j2000,-1,720,480,true,true,100);
+     EndTextureMode();EndDrawing();
+     Image im=LoadImageFromTexture(target.texture);
+     if(im.data){ImageFlipVertical(&im);ExportImage(im,inspection?"native-smoke-earth-night-inspection.png":"native-smoke-earth-night-physical.png");UnloadImage(im);}
+    }
     UnloadRenderTexture(target);
    }
    CloseWindow();if(!ok)throw std::runtime_error("Orbital occlusion pixel/picking regression");
@@ -707,7 +718,7 @@ int main(int argc,char** argv){
      const double sunRadiusPc=solarRadiusKm/(auKm*pcAu);
       const bool inspectingSun=solar&&(resolvedStellarVisible(cam,{},sunRadiusPc,w,h)||(prefs.starCorona&&prefs.bloom&&cam.position.length()>sunRadiusPc&&cam.position.length()<2.4*sunRadiusPc));
      if(solar&&prefs.pathTracing&&!safeLaunch&&!inspectingSun){
-      try{traced=pathRenderer.draw(cam,jd,prefs.pathBounces,prefs.pathScale,prefs.reflectedLight,prefs.autoExposure,prefs.exposure,selected>=offset?selected-offset:-1,emitters,prefs.virtualTextures&&!safeLaunch,prefs.textureCacheMiB,prefs.atmosphere,quality,prefs.clouds);}catch(const std::exception& e){TraceLog(LOG_WARNING,"Path tracing exception: %s",e.what());}
+      try{traced=pathRenderer.draw(cam,jd,prefs.pathBounces,prefs.pathScale,prefs.reflectedLight,prefs.autoExposure,prefs.exposure,selected>=offset?selected-offset:-1,emitters,prefs.virtualTextures&&!safeLaunch,prefs.textureCacheMiB,prefs.atmosphere,quality,prefs.clouds,prefs.nightInspection);}catch(const std::exception& e){TraceLog(LOG_WARNING,"Path tracing exception: %s",e.what());}
       if(!traced){prefs.pathTracing=false;notice="Path tracing unavailable; raster fallback";}
      }
      if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset),traced,&objects,&extraIds,filter,selected<offset?selected:-1);

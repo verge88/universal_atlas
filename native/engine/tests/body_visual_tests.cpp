@@ -35,6 +35,14 @@ int main(){try{
  std::ofstream(pack/"ready.txt")<<"ready";
  if(scienceData(science,"mars")!=pack/"data"||scienceData(science,"earth_daymap")!=science)throw std::runtime_error("published scientific pack selection");
  std::filesystem::remove_all(science);
+ if(planetInspectionLevel(3)<=planetInspectionLevel(9)||planetInspectionLevel(0)!=0.)throw std::runtime_error("night inspection profile");
+ if(planetNightMask(-1.)!=1.||planetNightMask(.2)!=0.||planetCityRadiance(1.,.1)!=0.||planetCityRadiance(.01,-1.)!=0.||planetCityRadiance(1.,-1.)<.119)throw std::runtime_error("night emission mask");
+ if(planetTwilightSky(-.1,0.,0.)!=0.||planetTwilightSky(-.3,.00133,.016)!=0.||planetTwilightSky(-.01,.00133,.016)>=planetTwilightSky(0.,.00133,.016)||planetTwilightSky(.5,.00133,.016)!=1.)throw std::runtime_error("bounded twilight");
+ double twilightPrev=0.;for(int i=0;i<=300;++i){
+  double mu=-.3+i*.001,q=planetTwilightSky(mu,.00133,.016);
+  if(!std::isfinite(q)||q<twilightPrev-1e-12||q>1.)throw std::runtime_error("twilight monotonicity");
+  twilightPrev=q;
+ }
  constexpr double solarRadius=.003;
  if(planetSolarIncidence(-.1,solarRadius)!=0.||planetSolarIncidence(.5,solarRadius)!=.5||planetSolarIncidence(0.,solarRadius)<=0.)throw std::runtime_error("finite solar disk horizon");
  double prev=0.;for(int i=0;i<=200;++i){

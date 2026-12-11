@@ -25,7 +25,7 @@ uniform vec3 starFlux[8];
 uniform float spins[15];
 uniform vec4 airProfile[15]; // H, outer altitude, density, reserved
 uniform vec3 airTint[15];
-uniform int airQuality,cloudsOn;
+uniform int airQuality,cloudsOn,cityOn,nightInspectionOn;
 uniform int eclipseMask[15],ringMask;
 uniform float cloudPhase;
 uniform vec3 forwardDir,rightDir,upDir;
@@ -413,6 +413,31 @@ vec3 multipleAir(int id,vec3 start,vec3 outDir,vec3 sunCenter,float sunRadius){
 }
 // One nearest visible atmosphere on the primary ray, clipped by the first
 // opaque hit. Use closest-point coordinates for limb precision.
+// Atmospheric twilight is bounded by the height of the sunlit tangent
+// point. It is an irradiance approximation, not direct light below ground.
+float twilightSky(float mu,float H,float thickness){
+ if(H<=0.||thickness<=0.)return 0.;
+ if(mu>=0.)return .42+.58*smoothstep(0.,.35,mu);
+ float depression=1./sqrt(max(1e-6,1.-mu*mu))-1.;
+ return .42*exp(-depression/max(H*.85,1e-6))*(1.-smoothstep(thickness*.65,thickness,depression));
+}
+float inspectionNight(float mu){return 1.-smoothstep(-.08,.025,mu);}
+float cityNight(float mu){return 1.-smoothstep(-.10,-.015,mu);}
+vec3 cityRadiance(float peak,float mu){
+ // A photographic brightness composite, not calibrated radiometry.
+ float level=pow(clamp((peak-.025)/.975,0.,1.),1.6);
+ return vec3(1.,.79,.49)*(.12*level*cityNight(mu));
+}
+vec3 inspectionMaterial(vec3 material){
+ // Lift very dark albedo gently without removing its spatial contrast.
+ return mix(material,sqrt(max(material,vec3(0.))),.24)*vec3(.78,.89,1.);
+}
+float inspectionLevel(int id){return id==3?.045:id==4?.034:id>=2&&id<=8?.032:.018;}
+float cityPeak(vec3 n){
+ vec2 uv=vec2(fract(.5-atan(n.z,n.x)/(2.*PI)+spins[3]),.5-asin(clamp(n.y,-1.,1.))/PI);
+ vec2 local=clamp(uv,vec2(.5/1024.,.5/512.),vec2(1.-.5/1024.,1.-.5/512.));
+ return textureLod(bodyAtlas,(vec2(3.)+local)/4.,0.).g;
+}
 void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
  int id=-1;float best=1e30,begin=0.,end=0.,b=0.;vec3 perp=vec3(0.);
  for(int i=1;i<15;i++){
@@ -470,6 +495,7 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
    visible*=solarClear(id,p,coneSample(toSun,omega));
    if(visible>0.)source=SUN*omega*visible*lightTransmission(id,p,light)*scatteringSource(id,p,mu);
   }
+  if(nightInspectionOn!=0&&cloud>0.&&solid.id==id)source+=vec3(.78,.89,1.)*(SUN.r*omega/PI)*inspectionLevel(id)*.75*inspectionNight(dot(normalize(p),light))*cloud;
   if(airQuality>0&&k==chosen)source+=multipleAir(id,p,ray,sunCenter,sunRadius)*(end-begin)/ds;
   vec3 segment=exp(-sigma*ds);
   scatter+=trans*source*(1.-segment)/max(sigma,vec3(1e-8));
@@ -608,8 +634,19 @@ vec3 transport(vec3 ray,out float coverage){
   // Next-event estimation: uniformly sample the visible solid angle of the Sun.
   vec3 toSun=relativeCenter(0,anchor,offset);
   float omega=solidAngle(spheres[0].w,toSun);
+  float geometric=dot(radial,normalize(toSun));
+  if(id==3&&cityOn!=0)radiance+=throughput*cityRadiance(cityPeak(radial),geometric);
+  if(bounce==0&&nightInspectionOn!=0)radiance+=inspectionMaterial(base)*(SUN.r*omega/PI)*inspectionLevel(id)*inspectionNight(geometric);
   if(omega>0.){
    vec3 light=coneSample(toSun,omega);float nl=max(0.,dot(n,light));
+   // The existing volume pass handles camera rays, not diffuse sky incident
+   // on the ground. Add a bounded irradiance proxy for this missing term.
+   vec4 air=airProfile[id];
+   if(air.z>0.){
+    float twilight=twilightSky(geometric,air.x,air.y);
+    vec3 tint=mix(airTint[id],vec3(1.,.64,.35),.24*(1.-smoothstep(-.02,.12,geometric)));
+    radiance+=throughput*base*tint*(SUN.r*omega/PI)*min(.12,air.z*sqrt(air.x)*.8)*twilight*solarClear(id,radial*h.radial,light);
+   }
    if(nl>0.&&terrainClear(id,offset,light)&&intersectScene(anchor,offset,light).id==0)
     radiance+=throughput*orbitalBRDF(n,v,light,base,rough,f0)*(nl*omega)*SUN*lightTransmission(id,radial*h.radial,light)*saturnShadow(id,radial*h.radial,light);
   }
@@ -739,16 +776,27 @@ bool PathGpu::init(){
   if(!tile.data){Color color=GRAY;if(id>=1&&id<=8){unsigned rgb=planets[std::size_t(id-1)].rgb;color={static_cast<unsigned char>(rgb>>16),static_cast<unsigned char>(rgb>>8),static_cast<unsigned char>(rgb),255};}tile=GenImageColor(1024,512,color);}
   if(tile.data){ImageResize(&tile,1024,512);ImageDraw(&image,tile,{0,0,1024,512},{float(id%4*1024),float(id/4*512),1024,512},WHITE);UnloadImage(tile);}
  }
- // Cell 15 is unused by physical bodies. Pack the observed Earth cloud
- // map here to stay within the existing GPU sampler budget.
- auto cloudPath=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/"earth_clouds.jpg";
- std::error_code ec;
- auto ultra=cloudPath.parent_path()/"ultra"/cloudPath.filename();
- if(std::filesystem::exists(ultra,ec))cloudPath=ultra;
- if(std::filesystem::exists(cloudPath,ec)){
-  Image cloud=LoadImage(cloudPath.string().c_str());
-  if(cloud.data){ImageResize(&cloud,1024,512);ImageDraw(&image,cloud,{0,0,1024,512},{3072,1536,1024,512},WHITE);UnloadImage(cloud);cloudAtlas_=true;}
- }
+ // Cell 15 packs independent cloud density (R) and city brightness (G).
+ // Keep the existing four auxiliary texture slots available for VT and DEM.
+ ImageFormat(&image,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+ auto loadLayer=[&](const char* name,int channel){
+  auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/name;
+  auto ultra=path.parent_path()/"ultra"/path.filename();std::error_code ec;
+  Image layer{};
+  if(std::filesystem::is_regular_file(ultra,ec))layer=LoadImage(ultra.string().c_str());
+  if(!layer.data&&std::filesystem::is_regular_file(path,ec))layer=LoadImage(path.string().c_str());
+  if(!layer.data)return false;
+  ImageResize(&layer,1024,512);ImageFormat(&layer,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+  if(!layer.data||!image.data||layer.width!=1024||layer.height!=512||layer.format!=PIXELFORMAT_UNCOMPRESSED_R8G8B8A8||image.format!=PIXELFORMAT_UNCOMPRESSED_R8G8B8A8){if(layer.data)UnloadImage(layer);return false;}
+  auto* dst=static_cast<Color*>(image.data);auto* src=static_cast<const Color*>(layer.data);
+  for(int y=0;y<512;++y)for(int x=0;x<1024;++x){
+   const auto& c=src[y*1024+x];auto& out=dst[(1536+y)*4096+3072+x];
+   if(channel==0)out.r=c.r;else out.g=std::max({c.r,c.g,c.b});
+  }
+  UnloadImage(layer);return true;
+ };
+ cloudAtlas_=loadLayer("earth_clouds.jpg",0);
+ nightAtlas_=loadLayer("earth_nightmap.jpg",1);
  atlas_=LoadTextureFromImage(image);UnloadImage(image);
  if(!atlas_.id){failed_=true;return false;}SetTextureFilter(atlas_,TEXTURE_FILTER_BILINEAR);SetTextureWrap(atlas_,TEXTURE_WRAP_CLAMP);
  TraceLog(LOG_INFO,"Path tracing initialized: %d bodies, 4096x2048 albedo atlas",N);return true;
@@ -766,15 +814,15 @@ bool PathGpu::resize(int w,int h){
  }
  width_=w;height_=h;front_=0;TraceLog(LOG_INFO,"Path tracing RGBA32F: %dx%d",w,h);return true;
 }
-bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars,bool virtualTextures,int cacheMiB,bool atmosphere,int quality,bool clouds){
+bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars,bool virtualTextures,int cacheMiB,bool atmosphere,int quality,bool clouds,bool nightInspection){
  if(!init())return false;
  scale=std::min(scale,quality==0?.50:quality==1?.75:1.);
  int w=std::max(1,int(GetScreenWidth()*std::clamp(scale,.25,1.))),h=std::max(1,int(GetScreenHeight()*std::clamp(scale,.25,1.)));
  if(!resize(w,h))return false;
  bool guidesOn=guides_.resize(w,h);
  bounces=std::clamp(bounces,1,6);quality=std::clamp(quality,0,2);
- bool historySafe=hasState_&&jd==jd_&&bounces==bounces_&&reflected==reflected_&&atmosphere==atmosphere_&&clouds==clouds_&&quality==atmosphericQuality_;
- if(!hasState_||!sameCamera(cam,previous_)||jd!=jd_||bounces!=bounces_||reflected!=reflected_||atmosphere!=atmosphere_||quality!=atmosphericQuality_||clouds!=clouds_){samples_=0;previous_=cam;jd_=jd;bounces_=bounces;reflected_=reflected;atmosphere_=atmosphere;clouds_=clouds;atmosphericQuality_=quality;hasState_=true;}
+ bool historySafe=hasState_&&jd==jd_&&bounces==bounces_&&reflected==reflected_&&atmosphere==atmosphere_&&clouds==clouds_&&nightInspection==nightInspection_&&quality==atmosphericQuality_;
+ if(!hasState_||!sameCamera(cam,previous_)||jd!=jd_||bounces!=bounces_||reflected!=reflected_||atmosphere!=atmosphere_||quality!=atmosphericQuality_||clouds!=clouds_||nightInspection!=nightInspection_){samples_=0;previous_=cam;jd_=jd;bounces_=bounces;reflected_=reflected;atmosphere_=atmosphere;clouds_=clouds;nightInspection_=nightInspection;atmosphericQuality_=quality;hasState_=true;}
  Vec observer=worldToEcliptic(cam.position);
  float spheres[N*4]{},spins[N]{},centersHigh[N*3]{},centersLow[N*3]{};int nearest=0;double distance=1e30;
  std::array<Vec,N> bodyPositions{};
@@ -856,6 +904,8 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   uniform(trace_,"airProfile[0]",air,SHADER_UNIFORM_VEC4,N);uniform(trace_,"airTint[0]",tints,SHADER_UNIFORM_VEC3,N);
   uniform(trace_,"airQuality",&airQuality,SHADER_UNIFORM_INT);
   int cloudOn=clouds&&atmosphere&&cloudAtlas_?1:0;float phase=float(std::fmod((jd-2451545.)*.037,1.));
+  int cityOn=nightAtlas_?1:0,inspectionOn=nightInspection?1:0;
+  uniform(trace_,"cityOn",&cityOn,SHADER_UNIFORM_INT);uniform(trace_,"nightInspectionOn",&inspectionOn,SHADER_UNIFORM_INT);
   uniform(trace_,"cloudsOn",&cloudOn,SHADER_UNIFORM_INT);uniform(trace_,"cloudPhase",&phase,SHADER_UNIFORM_FLOAT);
   uniform(trace_,"centerHigh[0]",centersHigh,SHADER_UNIFORM_VEC3,N);uniform(trace_,"centerLow[0]",centersLow,SHADER_UNIFORM_VEC3,N);
   uniform(trace_,"spheres[0]",spheres,SHADER_UNIFORM_VEC4,N);uniform(trace_,"spins[0]",spins,SHADER_UNIFORM_FLOAT,N);

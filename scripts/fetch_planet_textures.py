@@ -79,7 +79,7 @@ def main():
         # the multi-gigabyte NASA scientific pack. Preserve 2K fallbacks.
         ultra_dir=args.out/"ultra"
         ultra_dir.mkdir(exist_ok=True)
-        earth=[{**item,"url":item["ultra_url"],"required_width":8192} for item in results if item["file"] in ("earth_daymap.jpg","earth_clouds.jpg") and "ultra_url" in item]
+        earth=[{**item,"url":item["ultra_url"],"required_width":8192} for item in results if item["file"] in ("earth_daymap.jpg","earth_clouds.jpg","earth_nightmap.jpg") and "ultra_url" in item]
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             extras=list(pool.map(lambda item:fetch(item,ultra_dir),earth))
         manifest["earth_ultra"]=extras

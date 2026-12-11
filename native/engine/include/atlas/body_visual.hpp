@@ -35,6 +35,21 @@ inline std::optional<PlanetRayInterval> planetReliefInterval(double b,double imp
  return range;
 }
 inline double planetReliefRoughness(int id){return id==4?.84:id==9?.92:.78;}
+// Shared visual policy. Physical reflected-light transport is independent.
+inline double planetInspectionLevel(int id){return id<=0?0.:id==3?.045:id==4?.034:id>=2&&id<=8?.032:.018;}
+inline double planetNightMask(double mu,double lo=-.08,double hi=.025){
+ double x=std::clamp((mu-lo)/(hi-lo),0.,1.);return 1.-x*x*(3.-2.*x);
+}
+inline double planetCityRadiance(double peak,double mu){
+ return .12*std::pow(std::clamp((peak-.025)/.975,0.,1.),1.6)*planetNightMask(mu,-.10,-.015);
+}
+inline double planetTwilightSky(double mu,double H,double thickness){
+ if(!(H>0.&&thickness>0.))return 0.;
+ auto smooth=[](double x){x=std::clamp(x,0.,1.);return x*x*(3.-2.*x);};
+ if(mu>=0.)return .42+.58*smooth(mu/.35);
+ double h=1./std::sqrt(std::max(1e-6,1.-mu*mu))-1.;
+ return .42*std::exp(-h/std::max(H*.85,1e-6))*(1.-smooth((h-thickness*.65)/(thickness*.35)));
+}
 // Reference orbital photometry equations; GLSL mirrors these functions.
 inline double planetSolarIncidence(double mu,double angularRadius){
  double a=std::max(angularRadius,1e-5),x=std::clamp((mu+a)/(2.*a),0.,1.);
