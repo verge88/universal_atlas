@@ -129,7 +129,7 @@ jobs:
           restore-keys: native-gaia-sample-v1-
       - name: Fetch Gaia DR3 fallback sample
         id: fetch-gaia
-        if: steps.fetch-gaia-dr4.outcome != 'success' && steps.restore-gaia-dr3.outputs.cache-hit != 'true'
+        if: steps.fetch-gaia-dr4.outcome != 'success' && steps['restore-gaia-dr3'].outputs['cache-hit'] != 'true'
         continue-on-error: true
         timeout-minutes: 12
         run: python -m scripts.gaia --limit 50000

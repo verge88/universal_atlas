@@ -66,7 +66,7 @@ def convert(row):
 
 def tap_fetch(adql,limit):
     # Short per-attempt timeout leaves room for progressively smaller TAP queries.
-    return async_csv(adql,limit,timeout=240)
+    return async_csv(adql,limit,timeout=180)
 
 def build(limit,output,csv_output=None,random_window=10_000_000,fetcher=None):
     fetcher=fetcher or tap_fetch
