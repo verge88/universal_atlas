@@ -41,6 +41,9 @@ std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t li
   o.parallaxMas=tag("Parallax=",0.0);o.parallaxErrorMas=tag("ParallaxErr=",0.0);
   o.hasProperMotion=std::isfinite(o.pmraMasYr)&&std::isfinite(o.pmdecMasYr);
   o.hasRadialVelocity=std::isfinite(o.radialVelocityKmS);
+  o.redshift=tag("z=",nan);o.redshiftError=tag("zerr=",nan);
+  o.hasRedshift=o.kind==Kind::galaxy&&std::isfinite(o.redshift)&&o.redshift>=0;
+  if(!std::isfinite(o.redshiftError)||o.redshiftError<0)o.redshiftError=0;
   o.position=cartesian(o.ra,o.dec,o.distancePc);out.push_back(std::move(o));
   if(out.size()>limit)throw std::runtime_error("Catalog safety limit exceeded");
  }
@@ -72,6 +75,13 @@ Object propagateAstrometry(const Object& source,double targetEpochYear){
  out.ra=std::atan2(-position.z,position.x)*180./pi;if(out.ra<0)out.ra+=360.;
  out.dec=std::asin(std::clamp(position.y/distance,-1.,1.))*180./pi;
  return out;
+}
+Vec galaxyRedshiftColor(const Object& galaxy){
+ if(!galaxy.hasRedshift)return {.96,.59,.88};
+ constexpr Vec stops[]={{.20,.48,.96},{.10,.82,.88},{.26,.86,.55},{.98,.70,.25},{.91,.27,.54}};
+ const double t=std::clamp(std::log1p(galaxy.redshift)/std::log1p(2.0),0.,1.);
+ const double scaled=t*4.;const int i=std::min(3,int(scaled));const double u=scaled-i;
+ return stops[i]*(1.-u)+stops[i+1]*u;
 }
 Vec Camera::forward()const{return {std::cos(pitch)*std::sin(yaw),std::sin(pitch),std::cos(pitch)*std::cos(yaw)};}
 Vec Camera::right()const{return forward().cross({0,1,0}).unit();}

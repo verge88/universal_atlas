@@ -17,6 +17,7 @@ on:
       - 'scripts/fetch_satellite_maps.py'
       - 'scripts/catalog.py'
       - 'scripts/galaxies.py'
+      - 'scripts/desi_dr1.py'
       - 'scripts/gaia.py'
       - 'scripts/gaia_dr4.py'
       - 'scripts/import_gaia_dr4.py'
@@ -97,6 +98,21 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         run: python scripts/galaxies.py
+      - uses: actions/cache/restore@v4
+        with:
+          path: site/desi_dr1.json
+          key: native-desi-dr1-v1-${{ github.run_id }}
+          restore-keys: native-desi-dr1-v1-
+      - name: Fetch DESI DR1 galaxy sample
+        id: fetch-desi-dr1
+        continue-on-error: true
+        timeout-minutes: 10
+        run: python -m scripts.desi_dr1 --limit 30000 --output site/desi_dr1.json --credits-output build/native-data/DESI-DR1-ACKNOWLEDGMENTS.txt
+      - uses: actions/cache/save@v4
+        if: steps.fetch-desi-dr1.outcome == 'success'
+        with:
+          path: site/desi_dr1.json
+          key: native-desi-dr1-v1-${{ github.run_id }}
       - name: Fetch JPL minor bodies
         continue-on-error: true
         timeout-minutes: 8
@@ -150,7 +166,13 @@ jobs:
             status='PARTIAL: starter HYG/NASA only'
             args+=(--catalog site/seed.json)
           fi
-          if [ -f site/galaxies.json ]; then args+=(--galaxies site/galaxies.json); fi
+          if [ -f site/desi_dr1.json ]; then
+            args+=(--desi site/desi_dr1.json)
+            if [ "${{ steps.fetch-desi-dr1.outcome }}" = success ]; then status="$status | DESI DR1 fresh"; else status="$status | DESI DR1 cached"; fi
+          else
+            status="$status | no DESI DR1"
+          fi
+          if [ -f site/galaxies.json ]; then args+=(--galaxies site/galaxies.json); status="$status | SDSS DR17"; else status="$status | no SDSS"; fi
           if [ -f build/gaia-dr4.json ] && [ -f build/gaia-dr4.csv ]; then
             args+=(--gaia build/gaia-dr4.json)
             python scripts/import_gaia_dr4.py build/gaia-dr4.csv --out build/native-data/gaia --page-size 5000
