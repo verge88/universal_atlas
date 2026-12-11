@@ -28,7 +28,7 @@ int main(){
   for(auto& planet:planets){auto r=planetPosition(planet,j2000).length();check(r>0&&r<40,"orbital distance");}
   Vec d=Vec{1,2,3}.unit();check(terrainHeight(d,42)==terrainHeight(d,42)&&std::abs(terrainHeight(d,42))<=.006,"terrain bounds");
   check(std::abs(terrainPoint(d,42).length()-1-terrainHeight(d,42))<1e-12,"terrain radial displacement");
-  Object lowZ,highZ;lowZ.kind=highZ.kind=Kind::galaxy;lowZ.hasRedshift=highZ.hasRedshift=true;lowZ.redshift=.02;highZ.redshift=1.5;
+  Object lowZ,highZ;lowZ.kind=highZ.kind=Kind::galaxy;lowZ.hasRedshift=highZ.hasRedshift=true;lowZ.redshift=.02;highZ.redshift=2.0;
   auto lowColor=galaxyRedshiftColor(lowZ),highColor=galaxyRedshiftColor(highZ);
   check(highColor.x>lowColor.x&&highColor.y<lowColor.y&&highColor.z<lowColor.z,"galaxy redshift color gradient");
   auto path=std::filesystem::temp_directory_path()/"ua-core-test.tsv";
