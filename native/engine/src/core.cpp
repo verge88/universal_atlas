@@ -31,7 +31,8 @@ std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t li
   if(f[2]=="star")o.kind=Kind::star;else if(f[2]=="planet")o.kind=Kind::exoplanet;else if(f[2]=="galaxy")o.kind=Kind::galaxy;else if(f[2]=="nebula")o.kind=Kind::nebula;else if(f[2]=="cluster")o.kind=Kind::cluster;else throw std::runtime_error("Unknown object kind");
   o.ra=number(f[3]);o.dec=number(f[4]);o.distancePc=number(f[5]);
   if(o.id.empty()||o.name.empty()||o.ra<0||o.ra>360||o.dec<-90||o.dec>90||o.distancePc<0||!ids.insert(o.id).second)throw std::runtime_error("Invalid or duplicate catalog object");
-  if(o.kind==Kind::star){auto tag=[&](const char* key,double fallback){auto at=o.note.find(key);if(at==std::string::npos)return fallback;at+=std::string(key).size();auto end=o.note.find(';',at);try{return number(o.note.substr(at,end-at));}catch(const std::exception&){return fallback;}};double l=tag("Lsun=",0),bv=tag("B-V=",99);if(l>0&&l<=1e8)o.luminositySolar=l;if(bv>=-.5&&bv<=3)o.colorIndex=bv;
+  auto tag=[&](const char* key,double fallback){auto at=o.note.find(key);if(at==std::string::npos)return fallback;at+=std::string(key).size();auto end=o.note.find(';',at);try{return number(o.note.substr(at,end-at));}catch(const std::exception&){return fallback;}};
+  if(o.kind==Kind::star){double l=tag("Lsun=",0),bv=tag("B-V=",99);if(l>0&&l<=1e8)o.luminositySolar=l;if(bv>=-.5&&bv<=3)o.colorIndex=bv;
    double m=tag("AppMag=",99),a=tag("AbsMag=",99),g=tag("BP-RP=",99);if(m>=-30&&m<=40)o.apparentMagnitude=m;if(a>=-30&&a<=40)o.absoluteMagnitude=a;if(g>=-1&&g<=8)o.gaiaColor=g;}
   const double nan=std::numeric_limits<double>::quiet_NaN();
   o.astrometryEpochYear=tag("Epoch=",2000.0);
@@ -61,7 +62,7 @@ Object propagateAstrometry(const Object& source,double targetEpochYear){
  constexpr double julianYearSeconds=31557600.;
  Vec velocity{};
  if(source.hasProperMotion)
-  velocity=source.distancePc*(east*(source.pmraMasYr*masToRad)+north*(source.pmdecMasYr*masToRad));
+  velocity=(east*(source.pmraMasYr*masToRad)+north*(source.pmdecMasYr*masToRad))*source.distancePc;
  if(source.hasRadialVelocity)
   velocity=velocity+radial*(source.radialVelocityKmS*julianYearSeconds/pcKm);
  const Vec position=source.position+velocity*dt;

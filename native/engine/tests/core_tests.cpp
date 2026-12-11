@@ -27,8 +27,9 @@ int main(){
   Vec d=Vec{1,2,3}.unit();check(terrainHeight(d,42)==terrainHeight(d,42)&&std::abs(terrainHeight(d,42))<=.006,"terrain bounds");
   check(std::abs(terrainPoint(d,42).length()-1-terrainHeight(d,42))<1e-12,"terrain radial displacement");
   auto path=std::filesystem::temp_directory_path()/"ua-core-test.tsv";
-  {std::ofstream f(path);f<<"UA-CATALOG-1\tid\tname\tkind\tra_deg\tdec_deg\tdistance_pc\tsource\tnote\n"<<"id\tTest\tstar\t90\t0\t5\tFixture\t\n";}
+  {std::ofstream f(path);f<<"UA-CATALOG-1\tid\tname\tkind\tra_deg\tdec_deg\tdistance_pc\tsource\tnote\n"<<"id\tTest\tstar\t90\t0\t5\tFixture\tEpoch=2017.5; PMRA=1000; PMDEC=0; RV=1; Parallax=200; ParallaxErr=0.1;\n";}
   auto data=loadCatalog(path);check(data.size()==1&&data[0].id=="id"&&visible(data[0],Mode::local)&&!visible(data[0],Mode::cosmic),"catalog");
+  check(data[0].hasProperMotion&&data[0].hasRadialVelocity&&data[0].astrometryEpochYear==2017.5&&data[0].parallaxMas==200,"parse Gaia astrometry metadata");
   {std::ofstream f(path,std::ios::app);f<<"bad\tTest\tstar\t0\t91\t5\tFixture\t\n";}
   bool rejected=false;try{loadCatalog(path);}catch(...){rejected=true;}std::filesystem::remove(path);check(rejected,"reject invalid catalog");
   std::cout<<"Native core tests passed\n";return 0;
