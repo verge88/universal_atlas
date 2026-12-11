@@ -10,7 +10,7 @@ MINIMUMS = {
     "HYG v4.1 / Astronexus": 10_000,
     "NASA Exoplanet Archive PSCompPars": 1_000,
     "DESI DR1 / stellar_mass_emline": 100,
-    "SDSS DR17 / SpecObjAll": 100,
+    "SDSS DR17 / SpecObj": 100,
 }
 GAIA_MINIMUM = 1_000
 
@@ -52,7 +52,7 @@ def verify(catalog: Path, out_dir: Path | None = None):
         f"HYG/NASA bundled ({counts['HYG v4.1 / Astronexus']} stars, "
         f"{counts['NASA Exoplanet Archive PSCompPars']} exoplanets) | "
         f"DESI DR1 bundled ({counts['DESI DR1 / stellar_mass_emline']} galaxies) | "
-        f"SDSS DR17 bundled ({counts['SDSS DR17 / SpecObjAll']} galaxies) | "
+        f"SDSS DR17 bundled ({counts['SDSS DR17 / SpecObj']} galaxies) | "
         f"{gaia_release} bundled ({gaia} stars)"
     )
     manifest = {

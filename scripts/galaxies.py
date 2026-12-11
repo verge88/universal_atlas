@@ -30,7 +30,7 @@ def query(lo, hi, limit):
     if not (0 <= lo < hi <= 360 and 1 <= limit <= 5000):
         raise ValueError("invalid query bounds")
     return (f"SELECT TOP {limit} specobjid AS sid, ra, dec, z, zerr AS zErr "
-            "FROM sdss_dr17.specobjall "
+            "FROM sdss_dr17.specobj "
             f"WHERE class='GALAXY' AND zwarning=0 AND z BETWEEN 0.005 AND 0.8 "
             f"AND ra >= {lo} AND ra < {hi} ORDER BY specobjid")
 
@@ -60,7 +60,7 @@ def parse(data):
                 continue
             yield dict(id="SDSS " + sid, name="SDSS " + sid, kind="galaxy", ra=ra, dec=dec,
                        z=z, z_error=err, distance=comoving_mpc(z) * 1e6,
-                       source="SDSS DR17 / SpecObjAll", distance_type="comoving_mpc_flat_LCDM")
+                       source="SDSS DR17 / SpecObj", distance_type="comoving_mpc_flat_LCDM")
         except (ValueError, TypeError, KeyError, AttributeError):
             continue
 

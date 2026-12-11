@@ -4,7 +4,7 @@ from scripts.galaxies import query, parse
 class SDSSCatalogTests(unittest.TestCase):
     def test_query_uses_local_tap_and_scientific_filters(self):
         sql = query(0, 60, 500)
-        self.assertIn("sdss_dr17.specobjall", sql)
+        self.assertIn("sdss_dr17.specobj", sql)
         self.assertIn("class='GALAXY'", sql)
         self.assertIn("zwarning=0", sql)
         self.assertIn("ra >= 0", sql)
@@ -15,7 +15,7 @@ class SDSSCatalogTests(unittest.TestCase):
         records = list(parse(payload))
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["id"], "SDSS 12345")
-        self.assertEqual(records[0]["source"], "SDSS DR17 / SpecObjAll")
+        self.assertEqual(records[0]["source"], "SDSS DR17 / SpecObj")
         self.assertGreater(records[0]["distance"], 0)
 
 if __name__ == "__main__":
