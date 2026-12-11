@@ -72,7 +72,8 @@ def parse(data):
         lines.pop(0)
     reader = csv.DictReader(io.StringIO("\n".join(lines)))
     if not set(FIELDS).issubset(reader.fieldnames or []):
-        raise ValueError("DESI TAP did not return the expected DR1 CSV columns")
+        preview = " | ".join(lines[:4])[:700]
+        raise ValueError("DESI TAP did not return the expected DR1 CSV columns; response preview: " + preview)
     for row in reader:
         try:
             targetid = safe(row["targetid"])
@@ -135,15 +136,18 @@ def build(output, limit=30000, random_cut=1.0, credits_output=None, fetcher=down
     for attempt_limit, attempt_cut in attempts:
         sql = query(attempt_limit, attempt_cut)
         try:
-            records = list(parse(fetcher(sql)))
-            if len(records) < min(attempt_limit, 1000):
-                raise RuntimeError(f"DESI sample unexpectedly small: {len(records)}")
+            candidate_records = list(parse(fetcher(sql)))
+            if len(candidate_records) < min(attempt_limit, 1000):
+                raise RuntimeError(f"DESI sample unexpectedly small: {len(candidate_records)}")
+            records = candidate_records
             used_query = sql
             break
         except Exception as exc:
             last_error = exc
+            records = []
             print(f"DESI DR1 TAP attempt TOP {attempt_limit}, random_id<{attempt_cut} failed: {exc}", flush=True)
-            time.sleep(2)
+            if (attempt_limit, attempt_cut) != attempts[-1]:
+                time.sleep(2)
     if not records:
         raise RuntimeError(f"DESI DR1 TAP failed after {len(attempts)} attempts: {last_error}")
     records.sort(key=lambda o: (o["healpix"], int(o["id"].rsplit(" ", 1)[1])))
