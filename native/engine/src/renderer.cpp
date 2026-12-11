@@ -130,7 +130,7 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
  std::stable_sort(bodies.begin(),bodies.end(),[](const auto& a,const auto& b){return a.depth>b.depth;});
  for(auto b:bodies){
   if(b.minorId){
-   additionalBody(extraObjects->at(*b.minorId),*b.minorId,cam,selectedCatalog,w,h,major);
+   additionalBody(extraObjects->at(*b.minorId),*b.minorId,cam,selectedCatalog,w,h,major,jd);
    continue;
   }
   bool detailed=traced;
@@ -224,12 +224,12 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
  }
 
 }
-void Renderer::additionalBody(const Object& o,std::size_t id,const Camera& cam,int selected,int w,int h,std::span<const OpaqueSphere> blockers){
+void Renderer::additionalBody(const Object& o,std::size_t id,const Camera& cam,int selected,int w,int h,std::span<const OpaqueSphere> blockers,double jd){
  bool minor=isMinor(o.kind);
  double physical=minor?o.radiusKm/auKm/pcAu:illustrationRadiusPc(o);
  bool covered=hiddenCenter(cam.position,o.position,blockers,physical);
  Color c=o.kind==Kind::nebula?Color{220,116,181,255}:o.kind==Kind::cluster?Color{255,220,150,255}:o.kind==Kind::dwarf?Color{190,170,152,255}:o.kind==Kind::comet?Color{100,220,230,255}:Color{145,139,130,255};
- bool rendered=additionalGpu_.draw(o,cam,w,h,starExposure_,additionalAdapt_,blockers);
+ bool rendered=additionalGpu_.draw(o,cam,w,h,starExposure_,additionalAdapt_,blockers,jd);
  auto p=cam.project(o.position,w,h);if(!p||!onscreen(*p,w,h))return;
  float radius=float(std::clamp(physical*h/(2*std::tan(pi/6)*p->depth),minor?1.5:5.,1200.));
  // The shader clips resolved bodies per pixel. Markers and labels use center visibility.

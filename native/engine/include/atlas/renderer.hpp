@@ -33,7 +33,7 @@ class Renderer {
  int pickWidth_{},pickHeight_{};
  TerrainGpu terrain_;
  std::size_t candidates_{},tiles_{};
- void additionalBody(const Object& object,std::size_t id,const Camera& cam,int selected,int w,int h,std::span<const OpaqueSphere> blockers={});
+ void additionalBody(const Object& object,std::size_t id,const Camera& cam,int selected,int w,int h,std::span<const OpaqueSphere> blockers={},double jd=2451545.);
  double labelScale_=1;
  public:
  ~Renderer();

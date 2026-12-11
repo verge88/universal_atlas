@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
 # Validate the actual embedded orbital and path shaders as part of the same CI job.
 with tempfile.TemporaryDirectory() as tmp:
-    for filename, names in (("body_gpu.cpp", ("fs",)), ("path_gpu.cpp", ("traceFS", "displayFS"))):
+    for filename, names in (("body_gpu.cpp", ("fs",)), ("path_gpu.cpp", ("traceFS", "displayFS")), ("additional_gpu.cpp", ("fs",))):
         code = (Path(__file__).resolve().parents[1] / "src" / filename).read_text(encoding="utf-8")
         for name in names:
             match = re.search(r'constexpr const char\* ' + name + r'=R"GLSL\((.*?)\)GLSL";', code, re.S)
