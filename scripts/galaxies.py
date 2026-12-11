@@ -3,16 +3,21 @@ import argparse
 import concurrent.futures
 import csv
 import functools
+import gzip
+import http.cookiejar
 import io
 import json
 import math
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 TAP_URL = "https://datalab.noirlab.edu/tap/sync"
+TAP_ASYNC_URL = "https://datalab.noirlab.edu/tap/async"
 SKY_URL = "https://skyserver.sdss.org/dr17/SkyServerWS/SearchTools/SqlSearch"
 H0, OM, C = 70.0, 0.3, 299792.458
 
@@ -70,13 +75,73 @@ def download(sql, timeout=45):
     with urlopen(req, timeout=timeout) as response:
         return response.read()
 
+def download_async(sql, timeout=180):
+    """Run a public NOIRLab TAP query asynchronously (UWS), then fetch its CSV result."""
+    opener = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def request(url, data=None, method=None, request_timeout=45):
+        body = urlencode(data).encode("utf-8") if data is not None else None
+        headers = {"User-Agent": "UniversalAtlas/0.11 (SDSS DR17 catalog)"}
+        if body is not None:
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        req = Request(url, data=body, method=method, headers=headers)
+        return opener.open(req, timeout=request_timeout)
+
+    params = {"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv",
+              "MAXREC": 5000, "QUERY": sql}
+    with request(TAP_ASYNC_URL, params) as response:
+        body = response.read()
+        job_url = response.geturl().rstrip("/")
+    prefix = TAP_ASYNC_URL + "/"
+    if not job_url.startswith(prefix):
+        try:
+            root = ET.fromstring(body)
+            job_id = root.findtext(".//{*}jobId")
+        except ET.ParseError:
+            job_id = None
+        if not job_id or "/" in job_id:
+            raise RuntimeError("NOIRLab TAP async service did not return a UWS job identifier")
+        job_url = prefix + job_id
+
+    deadline = time.monotonic() + timeout
+    try:
+        # NOIRLab's TAP UWS implementation requires an explicit POST to start a job.
+        with request(job_url + "/phase", {"PHASE": "RUN"}):
+            pass
+        while time.monotonic() < deadline:
+            with request(job_url + "/phase", request_timeout=30) as response:
+                phase = response.read().decode("utf-8", "replace").strip().upper()
+            if phase == "COMPLETED":
+                with request(job_url + "/results/result", request_timeout=90) as response:
+                    data = response.read()
+                return gzip.decompress(data) if data.startswith(b"\\x1f\\x8b") else data
+            if phase in ("ERROR", "ABORTED", "UNKNOWN"):
+                try:
+                    with request(job_url + "/error", request_timeout=20) as response:
+                        detail = response.read().decode("utf-8", "replace")[:1000]
+                except (HTTPError, URLError, TimeoutError):
+                    detail = "no TAP error document"
+                raise RuntimeError(f"NOIRLab TAP job ended in {phase}: {detail}")
+            if phase == "PENDING":
+                with request(job_url + "/phase", {"PHASE": "RUN"}):
+                    pass
+            time.sleep(3)
+        raise TimeoutError(f"NOIRLab TAP async job exceeded {timeout} seconds")
+    finally:
+        try:
+            with request(job_url, method="DELETE", request_timeout=15):
+                pass
+        except (HTTPError, URLError, TimeoutError):
+            pass
+
+
 def download_skyserver(sql, timeout=45):
     req = Request(SKY_URL + "?" + urlencode({"cmd": sql, "format": "csv"}),
                   headers={"User-Agent": "UniversalAtlas/0.11 (SDSS DR17 catalog)"})
     with urlopen(req, timeout=timeout) as response:
         return response.read()
 
-def build(output, per_sector=500, fetcher=download, fallback=download_skyserver):
+def build(output, per_sector=500, fetcher=download_async, fallback=download_skyserver):
     objects = {}
     sectors = list(range(0, 360, 60))
     queries = [query(lo, lo + 60, per_sector) for lo in sectors]
@@ -84,17 +149,17 @@ def build(output, per_sector=500, fetcher=download, fallback=download_skyserver)
     def fetch_sector(lo, sql):
         records = None
         last_error = None
-        # Run two bounded Data Lab attempts, then use the independent SkyServer endpoint.
-        for attempt in range(2):
+        # Prefer async TAP to avoid the public synchronous endpoint's short
+        # database timeout. Retain one sync attempt as an independent Data Lab path.
+        fetchers = [fetcher] if fetcher is not download_async else [fetcher, download]
+        for fetch in fetchers:
             try:
-                records = list(parse(fetcher(sql)))
+                records = list(parse(fetch(sql)))
                 if records:
                     return lo, records
-                last_error = RuntimeError("Data Lab returned an empty SDSS sector")
-            except (OSError, ValueError, RuntimeError) as error:
+                last_error = RuntimeError("NOIRLab TAP returned an empty SDSS sector")
+            except (OSError, ValueError, RuntimeError, HTTPError, URLError, TimeoutError) as error:
                 last_error = error
-            if attempt == 0:
-                time.sleep(1)
         try:
             records = list(parse(fallback(skyserver_query(lo, lo + 60, per_sector))))
         except Exception as error:
@@ -106,7 +171,7 @@ def build(output, per_sector=500, fetcher=download, fallback=download_skyserver)
 
     # A small bounded worker pool keeps the six sky sectors from serially consuming
     # the entire release-build timeout when either public service is slow.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         for lo, records in pool.map(lambda args: fetch_sector(*args), zip(sectors, queries)):
             for obj in records:
                 objects[obj["id"]] = obj
