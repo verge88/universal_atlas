@@ -73,6 +73,7 @@ int main(int argc,char** argv){
   std::cout<<"Native catalog: "<<objects.size()<<" records\n";
   if(check)return 0;
   const SpatialIndex spatial(objects);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=gaiaArchive.available()||std::any_of(objects.begin(),objects.end(),isGaia);
+   const std::string gaiaSampleLabel=std::any_of(objects.begin(),objects.end(),[](const Object& o){return o.source=="ESA Gaia DR4";})?"Gaia DR4 sample":"Gaia DR3 sample";
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
   SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.6");if(!IsWindowReady())return 3;
    ua::loadUiFont();
@@ -786,7 +787,7 @@ int main(int argc,char** argv){
      if(hdr)planetHdr.end(prefs.exposure,prefs.bloom);
     }
     else{
-     if(gaia&&gaiaArchive.available()&&gaiaPage.empty()&&!smoke&&!inputTest)gaiaArchive.update(cam,w,h,budget);
+     if(gaia&&gaiaArchive.available()&&gaiaPage.empty()&&!smoke&&!inputTest)gaiaArchive.update(cam,w,h,budget,2000.0+(jd-j2000)/365.25);
      StarGpu::forceCompatibility(safeLaunch||safeStars||prefs.compatibilityStars);
      renderer.stellarSurface(stellarClock,prefs.starSurfaceDetail,prefs.starCorona,prefs.starActivity,quality);
      double contrastWeight=prefs.solarSystemContrast&&solar?solarContrastWeight(cam.position):0.;
@@ -851,8 +852,8 @@ int main(int argc,char** argv){
       uiText(("Sun distance: "+sunDist+" | "+speed+"/s").c_str(),24,183,14,SKYBLUE);
       if(renderer.stellarFallback())uiText(TextFormat("Stars CPU %d px | %zu objects",renderer.stellarFallbackResolution(),renderer.candidates()),24,204,13,ORANGE);
       else uiText(TextFormat("GLSL | obs %d | micro %d",renderer.stellarObservationResolution(),renderer.stellarMicroResolution()),24,204,13,LIGHTGRAY);
-      if(gaia&&gaiaArchive.available())uiText(TextFormat("Gaia: %zu/%zu pages | %zu stars",gaiaArchive.residentPages(),gaiaArchive.pages(),gaiaArchive.objects().size()),24,244,12,SKYBLUE);
-      uiText(TextFormat("G %s | L %zu | %s",gaia?(gaiaArchive.page()>=0?"Gaia archive":"Gaia sample"):gaiaAvailable?"HYG":"HYG (no Gaia)",budget,filter==0?"sky":filter==1?"stars":filter==2?"hosts":filter==3?"galaxies":filter==4?"nebulae":filter==5?"asteroids":filter==6?"dwarfs":filter==7?"comets":"clusters"),24,225,13,LIGHTGRAY);
+      if(gaia&&gaiaArchive.available())uiText(TextFormat("%s: %zu/%zu pages | %zu stars",gaiaArchive.release().c_str(),gaiaArchive.residentPages(),gaiaArchive.pages(),gaiaArchive.objects().size()),24,244,12,SKYBLUE);
+      uiText(TextFormat("G %s | L %zu | %s",gaia?(gaiaArchive.available()?gaiaArchive.release().c_str():gaiaSampleLabel.c_str()):gaiaAvailable?"HYG":"HYG (no Gaia)",budget,filter==0?"sky":filter==1?"stars":filter==2?"hosts":filter==3?"galaxies":filter==4?"nebulae":filter==5?"asteroids":filter==6?"dwarfs":filter==7?"comets":"clusters"),24,225,13,LIGHTGRAY);
       uiText(TextFormat("JD %.2f | %.0f days/sec",jd,rate),24,246,13,LIGHTGRAY);
       uiText(traced?TextFormat("Path tracing | %d spp | %dx%d",pathRenderer.samples(),pathRenderer.width(),pathRenderer.height()):flight.active?"In flight (manual input cancels)":solar?TextFormat("Map %d | Cloud %d | VT %zu",renderer.orbitalMapWidth(),renderer.cloudMapWidth(),renderer.orbitalColorPages()):"Solar detail appears within 500 AU",24,267,13,SKYBLUE);
      }

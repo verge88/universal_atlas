@@ -9,6 +9,14 @@ static void check(bool b,const char* msg){if(!b)throw std::runtime_error(msg);}
 int main(){
  try{
   check(std::abs(cartesian(90,0,10).z+10)<1e-10,"RA transform");
+  Object moving;moving.kind=Kind::star;moving.ra=0;moving.dec=0;moving.distancePc=10;
+  moving.position=cartesian(moving.ra,moving.dec,moving.distancePc);moving.astrometryEpochYear=2017.5;
+  moving.pmraMasYr=1000;moving.pmdecMasYr=0;moving.hasProperMotion=true;
+  auto propagated=propagateAstrometry(moving,2018.5);
+  check(propagated.position.z<0&&std::abs(propagated.position.z+4.848136811e-5)<1e-9,"Gaia proper-motion propagation");
+  moving.hasProperMotion=false;moving.hasRadialVelocity=true;moving.radialVelocityKmS=1;
+  auto radial=propagateAstrometry(moving,2018.5);
+  check(std::abs(radial.distancePc-10.0000010227)<1e-8,"Gaia radial-velocity propagation");
   Camera c;c.position={1e9,0,1e9};c.lookAt({1e9,0,1e9+10});auto p=c.project({1e9,0,1e9+1},800,600);
   check(p&&std::abs(p->x-400)<1e-9&&std::abs(p->depth-1)<1e-9,"camera relative projection");
   check(!c.project({1e9,0,1e9-1},800,600),"behind-camera culling");

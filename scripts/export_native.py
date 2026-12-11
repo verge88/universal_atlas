@@ -28,7 +28,14 @@ def export(inputs, output):
                         if isinstance(value,(int,float)) and math.isfinite(value) and lo<=value<=hi:
                             note+=f" {tag}={value:.12g};"
                 if o.get("distance_type"):note+=" Distance convention: "+o["distance_type"]
-                if o.get("parallax_mas") is not None:note+=f" Parallax: {o['parallax_mas']} mas; S/N: {o.get('parallax_snr')}; epoch J2016.0; distance=1000/parallax."
+                for field,tag in (("epoch_jyear","Epoch"),("parallax_mas","Parallax"),
+                                  ("parallax_error_mas","ParallaxErr"),("parallax_snr","S/N"),
+                                  ("pmra_masyr","PMRA"),("pmdec_masyr","PMDEC"),
+                                  ("radial_velocity_kms","RV")):
+                    value=o.get(field)
+                    if isinstance(value,(int,float)) and math.isfinite(value):note+=f" {tag}={value:.12g};"
+                if o.get("astrometry_origin"):note+=f" AstrometryOrigin={text(o['astrometry_origin'])};"
+                if "unreliable_astrometry" in o:note+=f" UnreliableAstrometry={str(o['unreliable_astrometry']).lower()};"
                 f.write("\t".join(map(text,[id,o["name"],kind,format(ra,".17g"),format(dec,".17g"),format(distance,".17g"),o["source"],note]))+"\n")
                 seen.add(id);counts[kind]+=1
     if not seen:raise ValueError("Empty catalog")

@@ -12,6 +12,7 @@ int main(){
   for(int i=0;i<1024;++i)add({(i%32-16)*.2,(i/32-16)*.2,12},Kind::star,"HYG");
   for(int i=0;i<512;++i)add({(i%32-16)*.2,(i/32-8)*.2,-12},Kind::star,"HYG");
   for(int i=0;i<20;++i)add({double(i)*.01,0,10},Kind::star,"ESA Gaia DR3");
+  for(int i=0;i<20;++i)add({double(i)*.01,0,9.5},Kind::star,"ESA Gaia DR4");
   add({0,0,10},Kind::exoplanet,"NASA");add({0,0,1e6},Kind::galaxy,"SDSS");
   SpatialIndex idx(objects);Camera cam;cam.lookAt({0,0,1});
   auto full=idx.select(cam,Mode::local,false,1,1000,800,8192,0);
@@ -22,7 +23,7 @@ int main(){
   auto limited=idx.select(cam,Mode::local,false,1,1000,800,256,0);
   check(limited.indices.size()<=256,"hard point budget");
   auto gaia=idx.select(cam,Mode::local,true,1,1000,800,8192,0);
-  check(gaia.indices.size()==20,"Gaia is a separate star layer");
+  check(gaia.indices.size()==40,"Gaia DR3 and DR4 are a separate star layer");
   for(auto i:gaia.indices)check(isGaia(objects[i]),"no unmatched HYG in Gaia layer");
   auto planets=idx.select(cam,Mode::local,true,2,1000,800,8192,0);
   check(planets.indices.size()==1&&objects[planets.indices[0]].kind==Kind::exoplanet,"kind filter");

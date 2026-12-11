@@ -11,7 +11,7 @@ constexpr std::size_t leafCapacity=128;
 constexpr int maxDepth=24;
 std::uint64_t mix(std::uint64_t n){n=(n^(n>>30))*0xbf58476d1ce4e5b9ULL;n=(n^(n>>27))*0x94d049bb133111ebULL;return n^(n>>31);}
 }
-bool isGaia(const Object& o){return o.kind==Kind::star&&o.source=="ESA Gaia DR3";}
+bool isGaia(const Object& o){return o.kind==Kind::star&&o.source.rfind("ESA Gaia DR",0)==0;}
 bool inLayer(const Object& o,Mode mode,bool gaia,int filter){
  if(!visible(o,mode)||(filter&&int(o.kind)+1!=filter))return false;
  if(o.kind!=Kind::star)return true;
