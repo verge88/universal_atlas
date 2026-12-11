@@ -31,7 +31,7 @@ vec3 rotateBody(vec3 p,float angle){float c=cos(angle),s=sin(angle);return vec3(
 vec3 local(vec3 p){return rotateBody(world(p),spin)/axes;}
 vec2 minorUV(vec3 n){return vec2(fract(.5-atan(n.z,n.x)/6.2831853),.5-asin(clamp(n.y,-1.,1.))/3.14159265);}
 float shapeRadius(vec3 n){
- if(observedOn==1){vec2 packed=textureLod(observedMap,minorUV(n),0.).rg;return dot(packed,vec2(65280.,255.))/65535.;}
+ if(observedOn==1){vec2 radialBytes=textureLod(observedMap,minorUV(n),0.).rg;return dot(radialBytes,vec2(65280.,255.))/65535.;}
  float r=1.+irregular*(2.*uaFbm(n*3.+vec3(seed))-1.);
  if(form==1)r*=1.+.12*exp(-abs(n.y)*7.);
  if(form==2)r*=1.-.25*exp(-n.x*n.x*18.);
