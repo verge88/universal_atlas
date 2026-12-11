@@ -13,15 +13,33 @@ struct MinorVisual {
  bool observedAxes=false;
 };
 inline unsigned minorDesignation(const Object& o){
- unsigned n=0;bool any=false;
- for(char c:o.name){if(c<'0'||c>'9')break;any=true;n=n*10u+unsigned(c-'0');if(n>10000000u)return 0;}
- if(any)return n;
+ auto parse=[](std::string_view s){
+  while(!s.empty()&&(s.front()==' '||s.front()=='\\t'))s.remove_prefix(1);
+  if(!s.empty()&&s.front()=='(')s.remove_prefix(1);
+  unsigned n=0;bool any=false;
+  for(char c:s){if(c<'0'||c>'9')break;any=true;if(n>100000000u)return 0u;n=n*10u+unsigned(c-'0');}
+  return any?n:0u;
+ };
+ if(unsigned n=parse(o.name);n)return n;
  if(o.id.starts_with("JPL ")){
-  auto s=std::string_view(o.id).substr(4);unsigned q=0;
-  for(char c:s){if(c<'0'||c>'9'||q>10000000u)return 0;q=q*10u+unsigned(c-'0');}
+  unsigned q=parse(std::string_view(o.id).substr(4));
+  if(q>=20000000u&&q<21000000u)return q-20000000u;
   if(q>=2000000u&&q<3000000u)return q-2000000u;
+  if(q>0&&q<=1000000u)return q;
  }
  return 0;
+}
+// Volume-equivalent mean radii used only when SBDB has no measured diameter.
+// The maps and axis ratios remain separate visual data; these values set scale.
+inline double minorReferenceRadiusKm(unsigned designation){
+ switch(designation){
+  case 1:return 469.7;       // Ceres
+  case 134340:return 1188.3; // Pluto
+  case 136108:return 798.0;  // Haumea
+  case 136199:return 1163.0; // Eris
+  case 136472:return 715.0;  // Makemake
+  default:return 0.;
+ }
 }
 inline bool hasObservedShape(unsigned n){switch(n){case 1:case 4:case 21:case 433:case 25143:case 101955:case 162173:case 216:case 1620:case 2063:case 4179:case 4769:case 6489:case 2100:case 4486:case 4660:case 54509:case 341843:return true;default:return false;}}
 inline Vec normalizedAxes(double a,double b,double c){

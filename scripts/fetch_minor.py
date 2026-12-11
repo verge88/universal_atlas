@@ -5,6 +5,9 @@ from pathlib import Path
 API="https://ssd-api.jpl.nasa.gov/sbdb_query.api"
 FIELDS="spkid,pdes,full_name,epoch,a,e,i,om,w,ma,diameter"
 DWARFS={"1","134340","136108","136199","136472"}
+# JPL SBDB does not consistently publish a diameter for trans-Neptunian dwarfs.
+# Use published mean radii as a scale fallback; observed/illustrative maps are separate.
+DWARF_RADII_KM={"1":469.7,"134340":1188.3,"136108":798.0,"136199":1163.0,"136472":715.0}
 TARGETS=DWARFS|{"2","4","21","243","253","433","2867","4179","25143","101955","162173","216","1620","2063","4769","6489","2100","4486","4660","54509","341843"}
 def get(url,params):
     req=urllib.request.Request(url+"?"+urllib.parse.urlencode(params),headers={"User-Agent":"UniversalAtlas/0.10.4"})
@@ -16,7 +19,9 @@ def convert(row,kind):
         radius=float(row.get("diameter") or 0)/2
         if not math.isfinite(radius) or radius<0:radius=0
         clean=lambda s:str(s).strip().replace("\t"," ").replace("\n"," ").replace("\r"," ")
-        return ["JPL "+clean(row["spkid"]),clean(row["full_name"]),"dwarf" if str(row["pdes"]) in DWARFS else kind,*vals,radius]
+        designation=clean(row["pdes"]).strip("() ")
+        if radius<=0 and designation in DWARF_RADII_KM:radius=DWARF_RADII_KM[designation]
+        return ["JPL "+clean(row["spkid"]),clean(row["full_name"]),"dwarf" if designation in DWARFS else kind,*vals,radius]
     except (KeyError,ValueError,TypeError):return None
 def main():
     out=Path("build/native-data");out.mkdir(parents=True,exist_ok=True)

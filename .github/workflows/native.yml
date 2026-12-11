@@ -13,6 +13,7 @@ on:
       - 'scripts/fetch_minor.py'
       - 'scripts/fetch_minor_textures.py'
       - 'scripts/fetch_minor_shapes.py'
+      - 'scripts/verify_minor_bundle.py'
       - 'scripts/import_gaia_archive.py'
       - 'scripts/fetch_satellite_maps.py'
       - 'scripts/catalog.py'
@@ -37,6 +38,7 @@ on:
       - 'scripts/fetch_minor.py'
       - 'scripts/fetch_minor_textures.py'
       - 'scripts/fetch_minor_shapes.py'
+      - 'scripts/verify_minor_bundle.py'
       - 'scripts/import_gaia_archive.py'
       - 'scripts/desi_dr1.py'
       - 'scripts/gaia.py'
@@ -70,6 +72,7 @@ jobs:
         run: |
           python -m pip install Pillow numpy
           python native/engine/tests/test_surface_page_builder.py
+          python native/engine/tests/test_minor_catalog.py
       - name: Validate stellar, terrain and orbital GLSL (no native application build)
         run: |
           sudo apt-get update
@@ -214,6 +217,8 @@ jobs:
           python -m pip install trimesh embreex scipy
           python native/engine/tests/test_minor_shapes.py
           python scripts/fetch_minor_shapes.py
+      - name: Verify offline dwarf planet bundle
+        run: python scripts/verify_minor_bundle.py build/native-data/minor-textures build/native-data/minor-shapes
       - uses: actions/cache/save@v4
         if: steps.planet-cache.outputs.cache-hit != 'true'
         with:
@@ -260,6 +265,8 @@ jobs:
           path: dist/data
       - name: Validate bundled texture checksums on Windows
         run: python scripts/verify_planet_bundle.py dist/data/textures
+      - name: Verify packaged dwarf planet assets
+        run: python scripts/verify_minor_bundle.py dist/data/minor-textures dist/data/minor-shapes
       - name: Validate data on Windows
         run: |
           ./dist/UniversalAtlas.exe --catalog dist/data/catalog.tsv --check-data
