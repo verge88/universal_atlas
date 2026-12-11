@@ -22,10 +22,11 @@ def verify(catalog: Path, out_dir: Path | None = None):
     ids = set()
     rows = 0
     with catalog.open("r", encoding="utf-8", newline="") as stream:
-        reader = csv.DictReader(stream, delimiter="\t")
-        required = {"id", "kind", "ra_deg", "dec_deg", "distance_pc", "source"}
-        if not required.issubset(reader.fieldnames or []):
-            raise ValueError("Native catalog header is incomplete")
+        version_header = stream.readline().rstrip("\r\n").split("\t")
+        expected = ["UA-CATALOG-1", "id", "name", "kind", "ra_deg", "dec_deg", "distance_pc", "source", "note"]
+        if version_header != expected:
+            raise ValueError("Native catalog header or format version is invalid")
+        reader = csv.DictReader(stream, delimiter="\t", fieldnames=expected[1:])
         for row in reader:
             ident = row["id"]
             if not ident or ident in ids:

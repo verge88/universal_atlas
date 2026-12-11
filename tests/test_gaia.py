@@ -12,12 +12,14 @@ def sample(sid, ra, dec, parallax=10, snr=20):
             "phot_g_mean_mag": "12.5", "bp_rp": "0.8"}
 
 class GaiaDR3Tests(unittest.TestCase):
-    def test_query_uses_data_lab_dr3_sample(self):
+    def test_query_uses_data_lab_and_esa_dr3_schemas(self):
         sql = query(1000)
         self.assertIn("gaia_dr3.gaia_source", sql)
         self.assertIn("random_index < 10000000", sql)
         self.assertIn("parallax_over_error >= 10", sql)
         self.assertNotIn("in_galaxy_candidates", sql)
+        esa_sql = query(1000, "gaiadr3.gaia_source")
+        self.assertIn("FROM gaiadr3.gaia_source", esa_sql)
 
     def test_convert_preserves_gaia_astrometry(self):
         obj = convert(sample(123, 270, 20))

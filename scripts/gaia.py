@@ -18,11 +18,13 @@ ESA_TAP = "https://gea.esac.esa.int/tap-server/tap/async"
 SOURCE_URL = "https://gea.esac.esa.int/archive/"
 DATALAB_TABLE_URL = "https://datalab.noirlab.edu/data-explorer?showTable=gaia_dr3.gaia_source"
 
-def query(limit):
+def query(limit, table="gaia_dr3.gaia_source"):
     if not 1 <= limit <= 100000:
         raise ValueError("limit must be 1..100000")
+    if table not in ("gaia_dr3.gaia_source", "gaiadr3.gaia_source"):
+        raise ValueError("unsupported Gaia DR3 table")
     return (f"SELECT TOP {limit} source_id,ra,dec,parallax,parallax_over_error,phot_g_mean_mag,bp_rp "
-            "FROM gaia_dr3.gaia_source WHERE random_index < 10000000 "
+            f"FROM {table} WHERE random_index < 10000000 "
             "AND parallax >= 1 AND parallax_over_error >= 10 "
             "AND phot_g_mean_mag IS NOT NULL ORDER BY random_index")
 
@@ -102,15 +104,16 @@ def async_csv(adql, limit, timeout=600):
 
 def build(limit, output, fetcher=None):
     adql = query(limit)
-    sources = ([(fetcher, "injected test source")] if fetcher else
-               [(datalab_csv, "NOIRLab Astro Data Lab"), (async_csv, "ESA Gaia Archive")])
+    sources = ([(fetcher, "injected test source", adql)] if fetcher else
+               [(datalab_csv, "NOIRLab Astro Data Lab", adql),
+                (async_csv, "ESA Gaia Archive", query(limit, "gaiadr3.gaia_source"))])
     objects = {}
     errors = []
     used_source = ""
-    for fetch, label in sources:
+    for fetch, label, source_query in sources:
         try:
             objects = {}
-            for row in rows(fetch(adql, limit)):
+            for row in rows(fetch(source_query, limit)):
                 obj = convert(row)
                 if obj:
                     objects[obj["id"]] = obj

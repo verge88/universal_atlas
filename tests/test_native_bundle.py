@@ -17,9 +17,10 @@ class NativeBundleTests(unittest.TestCase):
                 ("star", "ESA Gaia DR3", 1_000),
             ]
             with catalog.open("w", newline="", encoding="utf-8") as stream:
+                stream.write("UA-CATALOG-1\tid\tname\tkind\tra_deg\tdec_deg\tdistance_pc\tsource\tnote\n")
                 writer = csv.writer(stream, delimiter="\t")
-                writer.writerow(["id","name","kind","ra_deg","dec_deg","distance_pc","source","note"])
                 i = 0
+                # The format version is part of the first header field, not a record.
                 for kind, source, count in sources:
                     for _ in range(count):
                         i += 1

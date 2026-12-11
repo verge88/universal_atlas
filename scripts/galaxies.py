@@ -86,8 +86,6 @@ def build(output, per_sector=500, fetcher=download, fallback=download_skyserver)
         for attempt in range(3):
             try:
                 records = list(parse(fetcher(sql)))
-                if not records:
-                    raise RuntimeError("SDSS TAP returned an empty sector")
                 break
             except (OSError, ValueError, RuntimeError) as error:
                 last_error = error
