@@ -13,7 +13,7 @@ class StarGpu {
  Texture2D observedDetail_{},plasmaVolume_{},particleAtlas_{},microDetail_{};
  std::vector<std::size_t> resident_;
  std::array<float,4> surface_{0,1,1,1};
- bool ready_{},residentModel_{},fallback_{};
+ bool ready_{},residentModel_{},fallback_{},glareActive_{};
  inline static bool forceCompatibility_=false;
  struct FallbackSurface {
   Texture2D texture{};
@@ -45,6 +45,7 @@ class StarGpu {
  void plasmaQuality(int quality){plasmaQuality_=quality<0?0:quality>2?2:quality;}
  static void forceCompatibility(bool enabled){forceCompatibility_=enabled;}
  bool usingFallback()const{return forceCompatibility_||fallback_;}
+ bool glareActive()const{return glareActive_;}
  int fallbackResolution()const{return lastFallbackResolution_;}
  int observationResolution()const{return observedDetail_.width;}
  int microResolution()const{return microDetail_.width;}

@@ -50,11 +50,12 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  // Forced compatibility uses an RGBA8 cached photosphere, so avoid a second
  // tone map and loss of highlight range in that path.
  const bool hdr=starHdr_&&!stars_.usingFallback()&&stellarHdr_.begin(w,h);
+ bool archiveGlare=false;
  if(archive&&archiveIds&&archivePage>=0&&(filter==0||filter==1)){
   if(archivePage_!=archivePage){archivePage_=archivePage;archiveStars_.invalidate();}
   // Bound GPU work by the chosen quality budget, while retaining the whole disk page.
   std::vector<std::size_t> drawIds(archiveIds->begin(),archiveIds->begin()+std::min(budget>selection.indices.size()?budget-selection.indices.size():std::size_t(0),archiveIds->size()));
-  archiveStars_.draw(*archive,drawIds,cam,w,h,false,hdr,catalogHalos,catalogExposure);candidates_+=drawIds.size();
+  archiveStars_.draw(*archive,drawIds,cam,w,h,false,hdr,catalogHalos,catalogExposure);archiveGlare=archiveStars_.glareActive();candidates_+=drawIds.size();
  }
  // Exoplanet entries are positions of their host systems, not emitters.
  // Keep selected annotations pickable but never feed them into stellar HDR.
@@ -64,7 +65,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   for(auto id:selection.indices)if(objects[id].kind!=Kind::exoplanet)luminous.push_back(id);
   stars_.draw(objects,luminous,cam,w,h,false,hdr,catalogHalos,catalogExposure);
  }else stars_.draw(objects,selection.indices,cam,w,h,false,hdr,catalogHalos,catalogExposure);
- if(hdr)stellarHdr_.end(catalogExposure,catalogHalos&&inspection&&!hideSun,.65);
+ if(hdr)stellarHdr_.end(catalogExposure,catalogHalos&&((inspection&&!hideSun)||stars_.glareActive()||archiveGlare),.65);
  // The explicit host layer uses neutral hollow symbols after tone mapping.
  // No emission, bloom or additive overlap for multi-planet systems.
  if(hasHosts)for(auto id:selection.indices){

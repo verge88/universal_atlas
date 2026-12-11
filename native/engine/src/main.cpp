@@ -335,6 +335,35 @@ int main(int argc,char** argv){
      TraceLog(LOG_INFO,"Hot star photographic regression: safe=%d disk=%.2f halo=%.2f blue span=%d",int(safe),disk,halo,maxBlue-minBlue);
      ok=ok&&disk>110.&&halo>0.1&&halo<disk*.65&&maxBlue-minBlue<130;
     }
+    // Wide photographic glare regression, independent of coronal animation.
+    if(!safe){
+     StarGpu glowProbe;Object source;source.id="bright-optics-regression";source.kind=Kind::star;
+     source.position={0,0,10};source.absoluteMagnitude=-2.;source.colorIndex=.05;
+     std::vector<Object> scene{source};ua::Camera view;view.lookAt(source.position);
+     auto glareFrame=[&](bool enabled,const char* name){
+      BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);
+      glowProbe.draw(scene,{0},view,720,480,false,false,enabled,0);
+      EndTextureMode();EndDrawing();
+      Image im=LoadImageFromTexture(target.texture);
+      if(!im.data)throw std::runtime_error("Glare readback unavailable");
+      ImageFlipVertical(&im);
+      if(name&&!ExportImage(im,name)){UnloadImage(im);throw std::runtime_error("Glare capture failed");}
+      std::vector<Color> colors;colors.reserve(720*480);
+      for(int y=0;y<480;++y)for(int x=0;x<720;++x)colors.push_back(GetImageColor(im,x,y));
+      UnloadImage(im);return colors;
+     };
+     auto enabled=glareFrame(true,"native-smoke-photographic-glare.png");bool active=glowProbe.glareActive();
+     auto disabled=glareFrame(false,"native-smoke-photographic-glare-off.png");
+     double horizontal=0.,vertical=0.,background=0.;int count=0;
+     for(int k=100;k<=150;++k)for(int j=-1;j<=1;++j){
+      horizontal+=enabled[(240+j)*720+360+k].b;
+      vertical+=enabled[(240+k)*720+360+j].b;
+      background+=disabled[(240+j)*720+360+k].b;++count;
+     }
+     horizontal/=count;vertical/=count;background/=count;
+     TraceLog(LOG_INFO,"Photographic glare: active=%d horizontal=%.2f vertical=%.2f disabled=%.2f",int(active),horizontal,vertical,background);
+     ok=ok&&active&&!glowProbe.glareActive()&&horizontal>background+10.&&horizontal>vertical+3.&&background<3.;
+    }
     // Close-up preview and actual compatibility-cache size regression.
     {
      StarGpu closeProbe;closeProbe.plasmaQuality(2);

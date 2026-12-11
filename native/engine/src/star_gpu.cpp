@@ -627,8 +627,9 @@ vec3 photographicGlare(vec2 px){
  float off=length(source),ghostWeight=smoothstep(.06,.22,off)*(1.-smoothstep(.70,1.05,off));
  vec2 g1=p+1.40*source,g2=p+1.95*source;
  float a=length(g1)/.022,b=length(g2)/.037;
- float ghost1=exp(-a*a*2.5)*.8+exp(-pow((a-.78)*5.,2.))*.2;
- float ghost2=exp(-b*b*3.)*.8+exp(-pow((b-.75)*5.,2.))*.2;
+ float ringA=(a-.78)*5.,ringB=(b-.75)*5.;
+ float ghost1=exp(-a*a*2.5)*.8+exp(-ringA*ringA)*.2;
+ float ghost2=exp(-b*b*3.)*.8+exp(-ringB*ringB)*.2;
  light+=ghostWeight*(vec3(.20,.80,.52)*ghost1*.018+vec3(.35,.52,1.)*ghost2*.013);
  // Shape is authored in exposed radiance; convert back for the HDR buffer.
  // The existing core photometry remains independent.
@@ -771,6 +772,7 @@ void StarGpu::release() noexcept{
  vao_=quad_=instances_=shader_=0;ready_=false;resident_.clear();glareFluxAtOnePc_.clear();
 }
 void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int w,int h,bool model,bool linear,bool halos,double exposure){
+ glareActive_=false;
  if(ids.empty()||w<=0||h<=0)return;
  if(forceCompatibility_){drawFallback(objects,ids,cam,w,h,model,linear,halos,exposure);return;}
  init();if(fallback_||ids.size()>capacity){drawFallback(objects,ids,cam,w,h,model,linear,halos,exposure);return;}
@@ -861,7 +863,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
   rlEnableVertexArray(vao_);rlDrawVertexArrayInstanced(0,6,int(ids.size()));rlDisableVertexArray();rlDisableShader();
   for(int i=1;i<=4;++i){rlActiveTextureSlot(i);rlDisableTexture();}rlActiveTextureSlot(0);
  };
- if(hasDisc)pass(0);pass(1);if(glareIds[0]>=0.f)pass(2);
+ if(hasDisc)pass(0);pass(1);if(glareIds[0]>=0.f){pass(2);glareActive_=true;}
  rlEnableColorBlend();rlSetBlendMode(BLEND_ALPHA);rlEnableDepthMask();rlDisableDepthTest();
 }
 bool StarGpu::drawFallbackSurface(const Object& star,const Camera& cam,int w,int h,bool linear,double exposure){
