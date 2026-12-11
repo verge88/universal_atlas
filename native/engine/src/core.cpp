@@ -56,7 +56,7 @@ Object propagateAstrometry(const Object& source,double targetEpochYear){
  const double ra=source.ra*pi/180.,dec=source.dec*pi/180.;
  const Vec radial=source.position.unit();
  const Vec east{-std::sin(ra),0.,-std::cos(ra)};
- const Vec north{-std::cos(ra)*std::sin(dec),std::cos(dec),-std::sin(ra)*std::sin(dec)};
+ const Vec north{-std::cos(ra)*std::sin(dec),std::cos(dec),std::sin(ra)*std::sin(dec)};
  constexpr double masToRad=pi/(180.*3600.*1000.);
  constexpr double pcKm=3.0856775814913673e13;
  constexpr double julianYearSeconds=31557600.;

@@ -14,6 +14,8 @@ int main(){
   moving.pmraMasYr=1000;moving.pmdecMasYr=0;moving.hasProperMotion=true;
   auto propagated=propagateAstrometry(moving,2018.5);
   check(propagated.position.z<0&&std::abs(propagated.position.z+4.848136811e-5)<1e-9,"Gaia proper-motion propagation");
+  moving.pmraMasYr=0;moving.pmdecMasYr=1000;auto northward=propagateAstrometry(moving,2018.5);
+  check(northward.position.y>0&&std::abs(northward.position.y-4.848136811e-5)<1e-9,"Gaia declination proper motion");
   moving.hasProperMotion=false;moving.hasRadialVelocity=true;moving.radialVelocityKmS=1;
   auto radial=propagateAstrometry(moving,2018.5);
   check(std::abs(radial.distancePc-10.0000010227)<1e-8,"Gaia radial-velocity propagation");
