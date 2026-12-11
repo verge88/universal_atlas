@@ -18,7 +18,7 @@ class GaiaDR4Tests(unittest.TestCase):
         sql=query(1234,1000000)
         self.assertIn("gaiadr4.gaia_source",sql)
         self.assertIn("random_index < 1000000",sql)
-        self.assertIn("parallax / parallax_error >= 10",sql)
+        self.assertIn("parallax_over_error >= 10",sql)
         self.assertIn("ref_epoch",sql)
         self.assertNotIn("gaiadr3",sql)
         with self.assertRaises(ValueError): query(0)

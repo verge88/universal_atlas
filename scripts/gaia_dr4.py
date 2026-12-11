@@ -26,12 +26,12 @@ def finite(value):
     except (TypeError,ValueError):
         return None
 
-def query(limit,random_window=100_000_000):
+def query(limit,random_window=10_000_000):
     if not 1<=limit<=500_000: raise ValueError("limit must be 1..500000")
     if not limit<=random_window<=2_800_000_000: raise ValueError("random_window must be between limit and 2.8 billion")
     return (f"SELECT TOP {limit} {', '.join(FIELDS)} FROM gaiadr4.gaia_source "
-            f"WHERE random_index < {random_window} AND parallax > 0 AND parallax_error > 0 "
-            "AND parallax / parallax_error >= 10 AND phot_g_mean_mag IS NOT NULL "
+            f"WHERE random_index < {random_window} AND parallax >= 1 "
+            "AND parallax_over_error >= 10 AND phot_g_mean_mag IS NOT NULL "
             "ORDER BY random_index")
 
 def convert(row):
@@ -64,21 +64,41 @@ def convert(row):
     if unreliable in ("true","false"): obj["unreliable_astrometry"]=unreliable=="true"
     return obj
 
-def build(limit,output,csv_output=None,random_window=100_000_000,fetcher=async_csv):
-    adql=query(limit,random_window)
-    data=fetcher(adql,limit)
-    if isinstance(data,str): data=data.encode("utf-8")
-    reader=csv.DictReader(io.StringIO(data.decode("utf-8-sig")))
-    rows=[]
-    for row in reader:
-        obj=convert(row)
-        if obj: rows.append((int(row["source_id"]),obj,{k:row.get(k,"") for k in FIELDS}))
-    if len(rows)<min(limit,1000): raise RuntimeError(f"Gaia DR4 result unexpectedly small: {len(rows)}")
+def tap_fetch(adql,limit):
+    # Short per-attempt timeout leaves room for progressively smaller TAP queries.
+    return async_csv(adql,limit,timeout=240)
+
+def build(limit,output,csv_output=None,random_window=10_000_000,fetcher=None):
+    fetcher=fetcher or tap_fetch
+    attempts=[(limit,random_window)]
+    if limit>5_000: attempts.append((5_000,min(random_window,5_000_000)))
+    if limit>1_000: attempts.append((1_000,min(random_window,1_000_000)))
+    rows=[];adql="";used_limit=0
+    last_error=None
+    for candidate_limit,candidate_window in attempts:
+        adql=query(candidate_limit,candidate_window)
+        try:
+            data=fetcher(adql,candidate_limit)
+            if isinstance(data,str): data=data.encode("utf-8")
+            reader=csv.DictReader(io.StringIO(data.decode("utf-8-sig")))
+            candidate_rows=[]
+            for row in reader:
+                obj=convert(row)
+                if obj: candidate_rows.append((int(row["source_id"]),obj,{k:row.get(k,"") for k in FIELDS}))
+            if len(candidate_rows)<min(candidate_limit,1_000):
+                raise RuntimeError(f"Gaia DR4 result unexpectedly small: {len(candidate_rows)}")
+            rows=candidate_rows;used_limit=candidate_limit
+            break
+        except Exception as exc:
+            last_error=exc
+            print(f"Gaia DR4 TAP attempt TOP {candidate_limit}, random_index<{candidate_window} failed: {exc}",flush=True)
+    if not rows:
+        raise RuntimeError(f"Gaia DR4 TAP failed after {len(attempts)} attempts: {last_error}")
     # source_id encodes nested HEALPix; adjacent page chunks are spatially coherent.
     rows.sort(key=lambda item:item[0])
     payload={"label":"Gaia DR4 high-S/N parallax sample","release":"Gaia DR4",
-             "source_url":SOURCE_URL,"query":adql,
-             "distance_method":"inverse parallax; parallax/error >= 10; distance <= 100 kpc",
+             "source_url":SOURCE_URL,"query":adql,"requested_limit":limit,"returned_limit":used_limit,
+             "distance_method":"inverse parallax; parallax/error >= 10; parallax >= 1 mas; distance <= 100 kpc",
              "reference_epoch_jyear":2017.5,"objects":[item[1] for item in rows]}
     output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
     temp=output.with_suffix(output.suffix+".tmp")
@@ -97,7 +117,7 @@ def build(limit,output,csv_output=None,random_window=100_000_000,fetcher=async_c
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--limit",type=int,default=50_000)
-    p.add_argument("--random-window",type=int,default=100_000_000)
+    p.add_argument("--random-window",type=int,default=10_000_000)
     p.add_argument("--output",type=Path,default=ROOT/"build/gaia-dr4.json")
     p.add_argument("--csv",type=Path,default=ROOT/"build/gaia-dr4.csv")
     a=p.parse_args()

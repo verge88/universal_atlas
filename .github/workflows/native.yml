@@ -106,13 +106,13 @@ jobs:
           path: |
             build/gaia-dr4.json
             build/gaia-dr4.csv
-          key: native-gaia-dr4-sample-v1-${{ github.run_id }}
+          key: native-gaia-dr4-sample-v2-${{ github.run_id }}
           restore-keys: native-gaia-dr4-sample-v1-
       - name: Fetch Gaia DR4 sample
         id: fetch-gaia-dr4
         continue-on-error: true
         timeout-minutes: 12
-        run: python -m scripts.gaia_dr4 --limit 50000 --output build/gaia-dr4.json --csv build/gaia-dr4.csv
+        run: python -m scripts.gaia_dr4 --limit 10000 --random-window 10000000 --output build/gaia-dr4.json --csv build/gaia-dr4.csv
       - uses: actions/cache/save@v4
         if: steps.fetch-gaia-dr4.outcome == 'success'
         with:
@@ -121,6 +121,7 @@ jobs:
             build/gaia-dr4.csv
           key: native-gaia-dr4-sample-v1-${{ github.run_id }}
       - uses: actions/cache/restore@v4
+        id: restore-gaia-dr3
         if: steps.fetch-gaia-dr4.outcome != 'success'
         with:
           path: build/gaia.json
@@ -128,7 +129,7 @@ jobs:
           restore-keys: native-gaia-sample-v1-
       - name: Fetch Gaia DR3 fallback sample
         id: fetch-gaia
-        if: steps.fetch-gaia-dr4.outcome != 'success'
+        if: steps.fetch-gaia-dr4.outcome != 'success' && steps.restore-gaia-dr3.outputs.cache-hit != 'true'
         continue-on-error: true
         timeout-minutes: 12
         run: python -m scripts.gaia --limit 50000
@@ -152,7 +153,7 @@ jobs:
           if [ -f site/galaxies.json ]; then args+=(--galaxies site/galaxies.json); fi
           if [ -f build/gaia-dr4.json ] && [ -f build/gaia-dr4.csv ]; then
             args+=(--gaia build/gaia-dr4.json)
-            python scripts/import_gaia_dr4.py build/gaia-dr4.csv --out build/native-data/gaia
+            python scripts/import_gaia_dr4.py build/gaia-dr4.csv --out build/native-data/gaia --page-size 5000
             if [ "${{ steps.fetch-gaia-dr4.outcome }}" = success ]; then status="$status | Gaia DR4 fresh"; else status="$status | Gaia DR4 cached"; fi
           elif [ -f build/gaia.json ]; then
             args+=(--gaia build/gaia.json)
