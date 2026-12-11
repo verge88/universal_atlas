@@ -35,6 +35,8 @@ int main(){try{
  std::ofstream(pack/"ready.txt")<<"ready";
  if(scienceData(science,"mars")!=pack/"data"||scienceData(science,"earth_daymap")!=science)throw std::runtime_error("published scientific pack selection");
  std::filesystem::remove_all(science);
+ if(planetNightMask(0.)!=0.||planetCityRadiance(1.,-.035)!=0.||planetCityRadiance(1.,-.18)<.119)throw std::runtime_error("night and twilight separation");
+ if(std::abs(planetSolarIncidence(0.,.00465)-2.*.00465/(3.*pi))>1e-12)throw std::runtime_error("uniform solar disk mean incidence");
  if(planetInspectionLevel(3)<=planetInspectionLevel(9)||planetInspectionLevel(0)!=0.)throw std::runtime_error("night inspection profile");
  if(planetNightMask(-1.)!=1.||planetNightMask(.2)!=0.||planetCityRadiance(1.,.1)!=0.||planetCityRadiance(.01,-1.)!=0.||planetCityRadiance(1.,-1.)<.119)throw std::runtime_error("night emission mask");
  if(planetTwilightSky(-.1,0.,0.)!=0.||planetTwilightSky(-.3,.00133,.016)!=0.||planetTwilightSky(-.01,.00133,.016)>=planetTwilightSky(0.,.00133,.016)||planetTwilightSky(.5,.00133,.016)!=1.)throw std::runtime_error("bounded twilight");

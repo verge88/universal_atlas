@@ -36,4 +36,15 @@ with tempfile.TemporaryDirectory() as tmp:
         path = root / (name + ".frag")
         path.write_text(code, encoding="utf-8")
         subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
-print("Terrain displacement and aurora sky GLSL validation passed")
+# Validate the actual embedded orbital and path shaders as part of the same CI job.
+with tempfile.TemporaryDirectory() as tmp:
+    for filename, names in (("body_gpu.cpp", ("fs",)), ("path_gpu.cpp", ("traceFS", "displayFS"))):
+        code = (Path(__file__).resolve().parents[1] / "src" / filename).read_text(encoding="utf-8")
+        for name in names:
+            match = re.search(r'constexpr const char\* ' + name + r'=R"GLSL\((.*?)\)GLSL";', code, re.S)
+            if not match:
+                raise RuntimeError(f"Missing orbital shader {filename}:{name}")
+            frag = Path(tmp) / (filename + "-" + name + ".frag")
+            frag.write_text(match.group(1), encoding="utf-8")
+            subprocess.run(["glslangValidator", "-S", "frag", str(frag)], check=True)
+print("Terrain, orbital, path and aurora GLSL validation passed")

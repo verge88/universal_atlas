@@ -23,8 +23,10 @@ ScienceInstaller::ScienceInstaller(std::filesystem::path root,bool enabled):root
  }
  enabled_=true;
  std::ifstream config(work_/"choice.txt");
- if(!(config>>choice_)||(choice_!=0&&choice_!=32768&&choice_!=65536)){choice_=0;prompt_=true;return;}
- if(choice_>0)launch();else status_="Scientific maps paused";
+ if(!(config>>choice_)||(choice_!=0&&choice_!=32768&&choice_!=65536))choice_=0;
+ // A saved choice must not start network activity on application launch.
+ prompt_=false;
+ status_="Bundled maps ready; F8 for optional scientific maps";
 #else
  (void)enabled;
  status_="Automatic scientific map installation is Windows-only; manual import is supported.";

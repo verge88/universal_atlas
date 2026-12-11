@@ -258,8 +258,11 @@ vec3 illumination(vec3 n,float shadow){
 // using a smooth approximation, without leaking light deep into the night.
 float solarIncidence(float mu){
  float a=max(sunAngularRadius,1e-5);
- float x=clamp((mu+a)/(2.*a),0.,1.);
- return mu>=a?mu:mu<=-a?0.:a*x*x;
+ if(mu>=a)return mu;
+ if(mu<=-a)return 0.;
+ float x=clamp(mu/a,-1.,1.),s=sqrt(max(0.,1.-x*x));
+ // Mean positive incidence over a uniformly bright small solar disk.
+ return max(0.,a*(x*(acos(-x)+x*s)+(2./3.)*s*s*s)/PI);
 }
 float lunarLambert(float mu0,float mu,float weight){
  return mix(mu0,2.*mu0/max(.015,mu0+max(mu,0.)),weight);
@@ -304,8 +307,8 @@ float twilightSky(float mu,float H,float thickness){
  float depression=1./sqrt(max(1e-6,1.-mu*mu))-1.;
  return .42*exp(-depression/max(H*.85,1e-6))*(1.-smoothstep(thickness*.65,thickness,depression));
 }
-float inspectionNight(float mu){return 1.-smoothstep(-.08,.025,mu);}
-float cityNight(float mu){return 1.-smoothstep(-.10,-.015,mu);}
+float inspectionNight(float mu){return 1.-smoothstep(-.16,0.,mu);}
+float cityNight(float mu){return 1.-smoothstep(-.18,-.035,mu);}
 vec3 cityRadiance(float peak,float mu){
  // A photographic brightness composite, not calibrated radiometry.
  float level=pow(clamp((peak-.025)/.975,0.,1.),1.6);
@@ -431,7 +434,7 @@ vec3 cityAt(vec3 n,float lod){
  return cityRadiance(max(c.r,max(c.g,c.b)),dot(n,sun));
 }
 vec3 cityDiffuse(vec3 n,float altitude){
- if(nightOn<.5||dot(n,sun)>-.015)return vec3(0.);
+ if(nightOn<.5||dot(n,sun)>-.035)return vec3(0.);
  vec3 east=normalize(cross(abs(n.y)>.95?vec3(1,0,0):vec3(0,1,0),n)),north=cross(n,east);
  float spread=max(.001,altitude*1.6);
  float lod=max(0.,log2(float(textureSize(nightMap,0).x)*spread/(2.*PI)));
@@ -461,7 +464,8 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
   if(r>=1.+airHeight&&!cloudBand){vec3 e=trans*emission*ds;light+=e;emitted+=e;continue;}
   float lightCos=dot(n,sun);
   float horizon=-sqrt(max(0.,1.-1./max(1.,r*r)));
-  float lit=smoothstep(horizon-sunAngularRadius,horizon+sunAngularRadius,lightCos)*eclipseAt(q);
+  float diskX=clamp((lightCos-horizon)/max(sunAngularRadius,1e-5),-1.,1.);
+  float lit=(acos(-diskX)+diskX*sqrt(max(0.,1.-diskX*diskX)))/PI*eclipseAt(q);
   float scale=max(airScale,1e-6);
   float dens=airDensity>0.&&r<1.+airHeight?exp(-alt/scale)/sqrt(scale):0.;
   float aerosol=exp(-alt/(scale*.45))/sqrt(scale);
@@ -506,7 +510,7 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
    cloudSource+=solarFlux*airTint*min(.10,verticalTau()*.6)*twilightSky(lightCos,scale,airHeight)*eclipseAt(q)*.7;
    cloudSource+=vec3(.78,.89,1.)*inspectionFill*.75*inspectionNight(lightCos);
   }
-  if(bodyId==3&&nightOn>.5&&lightCos<-.015&&alt<.008){
+  if(bodyId==3&&nightOn>.5&&lightCos<-.035&&alt<.008){
    vec3 city=cityDiffuse(n,alt);
    airSource+=city*.06*(1.-smoothstep(.003,.008,alt));
    cloudSource+=city*.22;
@@ -574,7 +578,7 @@ void main(){
   vec2 dv=uvDelta(uvMap(mapPoint(normalize(p+localVector(dy)))),tex);
   vec3 base=textureGrad(texture0,tex,du,dv).rgb;
   base=orbitalMaterial(spinPoint(texPoint),base,resolution);
-  float day=max(0.,dot(p,sun)),shadow=eclipseAt(p);
+  float day=solarIncidence(dot(p,sun)),shadow=eclipseAt(p);
   if(ringOn>.5){float k=dot(sun,ringNormal);if(abs(k)>1e-5){float rs=-dot(p,ringNormal)/k;if(rs>0.)shadow*=pow(max(.01,1.-ringOpacity(length(p+sun*rs),1./max(resolution,1.))),1./max(.025,abs(k)));}}
   if(cloudOn>.5)shadow*=cloudShadow(p,resolution);
   vec3 material=srgbLinear(base);
@@ -601,7 +605,7 @@ void main(){
    normal=normalize(normal-(bodyId==3?.08:.20)*(gx*tangent+gy*bitangent)*land);
   }
   color=material*surfaceLighting(p,normal,-localVector(ray),shadow);
-  if(!gasBody()&&bodyId!=0&&planetQuality>0)color+=rockSpecular(normal,-localVector(ray),shadow)*(1.-water)*smoothstep(0.,.015,day);
+  if(!gasBody()&&bodyId!=0&&planetQuality>0)color+=rockSpecular(normal,-localVector(ray),shadow)*(1.-water)*smoothstep(0.,max(sunAngularRadius,.002),day);
   // Inspection fill is a display aid, not incident radiation or thermal emission.
   // Controlled independently of distance-adapted exposure.
   color+=inspectionMaterial(material)*inspectionFill*inspectionNight(dot(p,sun));

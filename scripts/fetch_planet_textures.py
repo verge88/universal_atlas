@@ -64,7 +64,7 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "build/native-data/textures")
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--ultra", action="store_true", help="fetch optional 8K maps")
-    parser.add_argument("--no-earth-ultra", action="store_true", help="skip the default optional 8K Earth day/cloud maps")
+    parser.add_argument("--no-earth-ultra", action="store_true", help="legacy switch: omit high-resolution Earth layers from the bundled tier")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -74,22 +74,30 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(max_workers=2 if args.ultra else 4) as pool:
         results = list(pool.map(lambda item: fetch(item, args.out), manifest["maps"]))
     manifest["maps"] = results
-    if not args.ultra and not args.no_earth_ultra:
-        # Ship a small immediate Earth upgrade even before the user installs
-        # the multi-gigabyte NASA scientific pack. Preserve 2K fallbacks.
-        ultra_dir=args.out/"ultra"
+    extras = []
+    if not args.ultra:
+        # The release ZIP includes both the lightweight LOD and the best
+        # published original maps. The executable never fetches these files.
+        ultra_dir = args.out / "ultra"
         ultra_dir.mkdir(exist_ok=True)
-        earth=[{**item,"url":item["ultra_url"],"required_width":8192} for item in results if item["file"] in ("earth_daymap.jpg","earth_clouds.jpg","earth_nightmap.jpg") and "ultra_url" in item]
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            extras=list(pool.map(lambda item:fetch(item,ultra_dir),earth))
-        manifest["earth_ultra"]=extras
-        (ultra_dir/"manifest.json").write_text(json.dumps({"source":manifest["source"],"license":manifest["license"],"maps":extras},indent=2),encoding="utf-8")
-        print(f"Earth 8K maps: {sum(not r.get('missing') for r in extras)}/{len(extras)} validated",flush=True)
+        requested = [{**item, "url": item["ultra_url"],
+                      "required_width": item.get("ultra_min_width", 8192)}
+                     for item in json.loads(MANIFEST.read_text(encoding="utf-8"))["maps"]
+                     if "ultra_url" in item and not
+                     (args.no_earth_ultra and item["file"].startswith("earth_"))]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            extras = list(pool.map(lambda item: fetch(item, ultra_dir), requested))
+        manifest["bundled_ultra"] = extras
+        (ultra_dir / "manifest.json").write_text(json.dumps(
+            {"source": manifest["source"], "license": manifest["license"], "maps": extras},
+            indent=2), encoding="utf-8")
+        for item in extras:
+            print(f"Bundled ultra: {item['file']} {item.get('size', 'MISSING')}", flush=True)
     (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (args.out / "CREDITS.txt").write_text("Planet textures: Solar System Scope (https://www.solarsystemscope.com/textures/). CC BY 4.0: https://creativecommons.org/licenses/by/4.0/. Based on NASA imagery and elevation data; adjusted colors and fictional gap filling. Original JPEGs preserved.\n", encoding="utf-8")
     count = sum(not r.get("missing") for r in results)
     print(f"Planet maps: {count}/{len(results)} validated")
-    if args.strict and count != len(results):
+    if args.strict and (count != len(results) or any(r.get("missing") for r in extras)):
         raise SystemExit(1)
 
 if __name__ == "__main__":

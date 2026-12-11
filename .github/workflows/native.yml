@@ -42,7 +42,7 @@ concurrency:
 jobs:
   data:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -122,15 +122,15 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: build/native-data/textures
-          key: native-planet-maps-v2-${{ hashFiles('native/engine/assets/planet-textures.json') }}
-      - name: Fetch and validate planet maps
-        timeout-minutes: 5
+          key: native-planet-maps-v3-${{ hashFiles('native/engine/assets/planet-textures.json') }}
+      - name: Fetch and validate bundled planet maps
+        timeout-minutes: 12
         run: |
           python -m pip install Pillow numpy
           python scripts/fetch_planet_textures.py --strict
           python scripts/fetch_satellite_maps.py
       - name: Build bordered surface texture pages
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: |
           python native/engine/tests/test_surface_page_builder.py
           python scripts/build_surface_pages.py --max-depth 4

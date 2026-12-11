@@ -133,3 +133,7 @@ Both stellar paths now distinguish penumbra from darker umbra with continuous ma
 ### Photographic sky and exoplanet annotations
 
 The default `sky` filter excludes exoplanet host-position annotations from the photographic star field. Press Tab twice from `sky` to open `hosts` (via `stars`); host markers appear as muted hollow circles, not cyan luminous stars. Searching for an individual exoplanet still selects its catalog host position and displays its selection label. Survey footprints remain meaningful in the explicit host layer; no observed coordinates or catalog records are modified.
+
+## Bundled high-resolution planets (offline launch)
+
+The Windows Actions ZIP includes validated original Solar System Scope maps in `data/textures/ultra`, alongside lightweight fallback LODs. The build downloads them, not the simulator. The manifest records actual pixel sizes and SHA-256; 8K is requested where offered, Venus cloud tops use 4K, Uranus and Neptune retain the published 2K originals, and Jupiter/Saturn may be 4K if the upstream ultra file is that size. No interpolation is claimed as observational detail. Optional 32K/64K scientific maps are still accessible through F8, but opening the simulator never resumes their download automatically. Keep the complete ZIP contents together. Raster uses the existing bounded two-map GPU cache; the path renderer uses its compact atlas plus bundled virtual surface pages for close views when enabled. The finite solar disk, atmosphere and city emissions are kept separate from optional inspection fill.

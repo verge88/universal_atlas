@@ -9,7 +9,7 @@ from PIL import Image
 
 RES=128
 SIDE=RES+2
-MAPS=("mercury","venus_surface","earth_daymap","mars","moon","io","europa","ganymede","callisto","enceladus")
+MAPS=("mercury","venus_surface","venus_atmosphere","earth_daymap","mars","jupiter","saturn","uranus","neptune","moon","io","europa","ganymede","callisto","enceladus")
 NORMAL=np.array([(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)],dtype=np.float64)
 U=np.array([(0,0,-1),(0,0,1),(1,0,0),(1,0,0),(1,0,0),(-1,0,0)],dtype=np.float64)
 V=np.array([(0,1,0),(0,1,0),(0,0,-1),(0,0,1),(0,1,0),(0,1,0)],dtype=np.float64)

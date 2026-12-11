@@ -53,11 +53,11 @@ inline double planetEmissionTop(int id,bool atmosphere,double auroraStrength){
 inline double planetEmissionBand(double altitude,double center,double width){double x=(altitude-center)/width;return std::exp(-x*x);}
 // Shared visual policy. Physical reflected-light transport is independent.
 inline double planetInspectionLevel(int id){return id<=0?0.:id==3?.045:id==4?.034:id>=2&&id<=8?.032:.018;}
-inline double planetNightMask(double mu,double lo=-.08,double hi=.025){
+inline double planetNightMask(double mu,double lo=-.16,double hi=0.){
  double x=std::clamp((mu-lo)/(hi-lo),0.,1.);return 1.-x*x*(3.-2.*x);
 }
 inline double planetCityRadiance(double peak,double mu){
- return .12*std::pow(std::clamp((peak-.025)/.975,0.,1.),1.6)*planetNightMask(mu,-.10,-.015);
+ return .12*std::pow(std::clamp((peak-.025)/.975,0.,1.),1.6)*planetNightMask(mu,-.18,-.035);
 }
 inline double planetTwilightSky(double mu,double H,double thickness){
  if(!(H>0.&&thickness>0.))return 0.;
@@ -68,8 +68,11 @@ inline double planetTwilightSky(double mu,double H,double thickness){
 }
 // Reference orbital photometry equations; GLSL mirrors these functions.
 inline double planetSolarIncidence(double mu,double angularRadius){
- double a=std::max(angularRadius,1e-5),x=std::clamp((mu+a)/(2.*a),0.,1.);
- return mu>=a?mu:mu<=-a?0.:a*x*x;
+ double a=std::max(angularRadius,1e-5);
+ if(mu>=a)return mu;
+ if(mu<=-a)return 0.;
+ double x=std::clamp(mu/a,-1.,1.),s=std::sqrt(std::max(0.,1.-x*x));
+ return std::max(0.,a*(x*(std::acos(-x)+x*s)+(2./3.)*s*s*s)/pi);
 }
 inline double planetLunarLambert(double mu0,double mu,double weight){
  mu0=std::max(0.,mu0);

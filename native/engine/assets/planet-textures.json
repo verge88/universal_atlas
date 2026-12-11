@@ -3,13 +3,14 @@
   "homepage": "https://www.solarsystemscope.com/textures/",
   "license": "CC BY 4.0",
   "license_url": "https://creativecommons.org/licenses/by/4.0/",
-  "notes": "Derived from NASA imagery/elevation data; color adjustments and fictional gap filling. Venus atmosphere and giant planet maps depict cloud tops; Venus surface is separate radar-derived visualization. Not calibrated albedo or elevation.",
+  "notes": "Derived from NASA imagery/elevation data; color adjustments and fictional gap filling. Venus atmosphere and giant planet maps depict cloud tops; Venus surface is separate radar-derived visualization. Not calibrated albedo or elevation. Bundled ultra tier uses the highest published source resolution; actual validated dimensions are recorded, not upscaled. Uranus and Neptune have no advertised ultra map in this collection.",
   "maps": [
     {
       "file": "sun.jpg",
       "url": "https://www.solarsystemscope.com/textures/download/2k_sun.jpg",
       "projection": "equirectangular",
-      "kind": "illustrative solar photosphere"
+      "kind": "illustrative solar photosphere",
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/8k_sun.jpg"
     },
     {
       "file": "mercury.jpg",
@@ -22,7 +23,9 @@
       "file": "venus_atmosphere.jpg",
       "url": "https://www.solarsystemscope.com/textures/download/2k_venus_atmosphere.jpg",
       "projection": "equirectangular",
-      "kind": "cloud tops"
+      "kind": "cloud tops",
+      "ultra_url": "https://www.solarsystemscope.com/textures/download/4k_venus_atmosphere.jpg",
+      "ultra_min_width": 4096
     },
     {
       "file": "earth_daymap.jpg",

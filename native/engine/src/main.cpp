@@ -604,7 +604,7 @@ int main(int argc,char** argv){
      int x=24,y=28;
      DrawText("Scientific surface maps",x,y,26,RAYWHITE);
      DrawText("NASA / USGS: Earth, Mars, Moon and Mercury",x,y+40,18,LIGHTGRAY);
-     DrawText("Automatic download, GDAL setup and installation",x,y+68,16,LIGHTGRAY);
+     DrawText("Optional manual download, GDAL setup and installation",x,y+68,16,LIGHTGRAY);
      DrawText("Large downloads and disk usage. Existing maps remain available.",x,y+96,15,ORANGE);
      DrawText("32K: allow 45+ GiB; 64K: allow 75+ GiB (estimate).",x,y+122,15,LIGHTGRAY);
      DrawText(science.status().substr(0,80).c_str(),x,y+152,15,SKYBLUE);
@@ -613,7 +613,7 @@ int main(int argc,char** argv){
       if(button({float(x),float(y+208),300,32},"Install 32K / resume")){science.choose(32768);sciencePanel=false;}
       if(button({float(x),float(y+248),300,32},"Install 64K / resume")){science.choose(65536);sciencePanel=false;}
      }
-     if(science.available()&&button({float(x),float(y+288),300,32},"Pause automatic downloads")){science.choose(0);sciencePanel=false;}
+     if(science.available()&&button({float(x),float(y+288),300,32},"Pause scientific downloads")){science.choose(0);sciencePanel=false;}
      if(!science.available())DrawText("Use the full Windows package, not just the EXE.",x,y+232,16,ORANGE);
      if(button({float(x),float(y+328),300,32},"Continue to simulator (F8)")){if(science.prompt())science.choose(0);sciencePanel=false;}
      if(IsKeyPressed(KEY_ESCAPE)){if(science.prompt())science.choose(0);sciencePanel=false;}

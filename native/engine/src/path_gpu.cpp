@@ -425,8 +425,8 @@ float twilightSky(float mu,float H,float thickness){
  float depression=1./sqrt(max(1e-6,1.-mu*mu))-1.;
  return .42*exp(-depression/max(H*.85,1e-6))*(1.-smoothstep(thickness*.65,thickness,depression));
 }
-float inspectionNight(float mu){return 1.-smoothstep(-.08,.025,mu);}
-float cityNight(float mu){return 1.-smoothstep(-.10,-.015,mu);}
+float inspectionNight(float mu){return 1.-smoothstep(-.16,0.,mu);}
+float cityNight(float mu){return 1.-smoothstep(-.18,-.035,mu);}
 vec3 cityRadiance(float peak,float mu){
  // A photographic brightness composite, not calibrated radiometry.
  float level=pow(clamp((peak-.025)/.975,0.,1.),1.6);
@@ -572,7 +572,7 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
    if(visible>0.)source=SUN*omega*visible*lightTransmission(id,p,light)*scatteringSource(id,p,mu);
   }
   if(nightInspectionOn!=0&&cloud>0.&&solid.id==id)source+=vec3(.78,.89,1.)*(SUN.r*omega/PI)*inspectionLevel(id)*.75*inspectionNight(dot(normalize(p),light))*cloud;
-  if(id==3&&cityOn!=0&&altitude<.008&&dot(normalize(p),light)<-.015){
+  if(id==3&&cityOn!=0&&altitude<.008&&dot(normalize(p),light)<-.035){
    vec3 city=cityDiffuse(normalize(p),altitude,light);
    source+=city*(mol*.06*(1.-smoothstep(.003,.008,altitude))+vec3(cloud*.22));
   }
@@ -731,7 +731,7 @@ vec3 transport(vec3 ray,out float coverage){
     vec3 tint=mix(airTint[id],vec3(1.,.64,.35),.24*(1.-smoothstep(-.02,.12,geometric)));
     radiance+=throughput*base*tint*(SUN.r*omega/PI)*min(.12,air.z*sqrt(air.x)*.8)*twilight*solarClear(id,radial*h.radial,light);
    }
-   if(nl>0.&&terrainClear(id,offset,light)&&intersectScene(anchor,offset,light).id==0)
+   if(nl>0.&&(id==reliefBody||dot(radial,light)>0.)&&terrainClear(id,offset,light)&&intersectScene(anchor,offset,light).id==0)
     radiance+=throughput*orbitalBRDF(n,v,light,base,rough,f0)*(nl*omega)*SUN*lightTransmission(id,radial*h.radial,light)*saturnShadow(id,radial*h.radial,light);
   }
   // Other catalogued stars are directional, irradiance weighted by known luminosity.
