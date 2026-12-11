@@ -112,7 +112,7 @@ jobs:
         if: steps.restore-sdss.outputs.cache-hit != 'true'
         continue-on-error: true
         timeout-minutes: 12
-        run: python scripts/galaxies.py --per-sector 500
+        run: python scripts/galaxies.py --per-sector 2000
       - uses: actions/cache/save@v4
         if: steps.fetch-sdss.outcome == 'success'
         with:

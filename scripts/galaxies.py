@@ -141,7 +141,7 @@ def download_skyserver(sql, timeout=30):
     with urlopen(req, timeout=timeout) as response:
         return response.read()
 
-def build(output, per_sector=500, fetcher=download_async, fallback=download_skyserver):
+def build(output, per_sector=2000, fetcher=download_async, fallback=download_skyserver):
     objects = {}
     sectors = list(range(0, 360, 60))
     queries = [query(lo, lo + 60, per_sector) for lo in sectors]
@@ -149,25 +149,27 @@ def build(output, per_sector=500, fetcher=download_async, fallback=download_skys
     def fetch_sector(lo, sql):
         records = None
         last_error = None
-        # Prefer async TAP to avoid the public synchronous endpoint's short
-        # database timeout. Retain one sync attempt as an independent Data Lab path.
-        fetchers = [fetcher] if fetcher is not download_async else [fetcher, download]
-        for fetch in fetchers:
+        # SkyServer has returned the quickest public DR17 slices in prior CI runs.
+        # Try it first, then NOIRLab's asynchronous TAP and its sync endpoint.
+        sources = [
+            (fallback, skyserver_query(lo, lo + 60, per_sector), "SDSS SkyServer"),
+            (fetcher, sql, "NOIRLab TAP async"),
+        ]
+        if fetcher is download_async:
+            sources.append((download, sql, "NOIRLab TAP sync"))
+        for fetch, source_query, source_name in sources:
             try:
-                records = list(parse(fetch(sql)))
+                records = list(parse(fetch(source_query)))
                 if records:
+                    print(f"SDSS sector {lo}: {len(records)} spectra via {source_name}", flush=True)
                     return lo, records
-                last_error = RuntimeError("NOIRLab TAP returned an empty SDSS sector")
+                last_error = RuntimeError(f"{source_name} returned an empty sector")
             except (OSError, ValueError, RuntimeError, HTTPError, URLError, TimeoutError) as error:
                 last_error = error
-        try:
-            records = list(parse(fallback(skyserver_query(lo, lo + 60, per_sector))))
-        except Exception as error:
-            # One unavailable sky sector must not discard valid spectra from the
-            # other sectors. The final minimum below still prevents empty bundles.
-            print(f"SDSS sector {lo}: Data Lab and SkyServer unavailable ({last_error}; {error}); continuing", flush=True)
-            return lo, []
-        return lo, records
+        # One unavailable sky sector must not discard valid spectra from the
+        # other sectors. The final minimum below still prevents empty bundles.
+        print(f"SDSS sector {lo}: all public endpoints unavailable ({last_error}); continuing", flush=True)
+        return lo, []
 
     # A small bounded worker pool keeps the six sky sectors from serially consuming
     # the entire release-build timeout when either public service is slow.
@@ -193,6 +195,6 @@ def build(output, per_sector=500, fetcher=download_async, fallback=download_skys
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "site/galaxies.json")
-    parser.add_argument("--per-sector", type=int, default=500)
+    parser.add_argument("--per-sector", type=int, default=2000)
     args = parser.parse_args()
     build(args.output, args.per_sector)
