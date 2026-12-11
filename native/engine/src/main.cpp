@@ -749,7 +749,7 @@ int main(int argc,char** argv){
       if(gaia&&gaiaArchive.available())uiText(TextFormat("Gaia: %zu/%zu pages | %zu stars",gaiaArchive.residentPages(),gaiaArchive.pages(),gaiaArchive.objects().size()),24,244,12,SKYBLUE);
       uiText(TextFormat("G %s | L %zu | %s",gaia?(gaiaArchive.page()>=0?"Gaia archive":"Gaia sample"):gaiaAvailable?"HYG":"HYG (no Gaia)",budget,filter==0?"all":filter==1?"stars":filter==2?"hosts":filter==3?"galaxies":filter==4?"nebulae":filter==5?"asteroids":filter==6?"dwarfs":filter==7?"comets":"clusters"),24,225,13,LIGHTGRAY);
       uiText(TextFormat("JD %.2f | %.0f days/sec",jd,rate),24,246,13,LIGHTGRAY);
-      uiText(traced?TextFormat("Path tracing | %d spp | %dx%d",pathRenderer.samples(),pathRenderer.width(),pathRenderer.height()):flight.active?"In flight (manual input cancels)":solar?TextFormat("Globes | VT %zu pages | R markers",renderer.orbitalColorPages()):"Solar detail appears within 500 AU",24,267,13,SKYBLUE);
+      uiText(traced?TextFormat("Path tracing | %d spp | %dx%d",pathRenderer.samples(),pathRenderer.width(),pathRenderer.height()):flight.active?"In flight (manual input cancels)":solar?TextFormat("Map %d | Cloud %d | VT %zu",renderer.orbitalMapWidth(),renderer.cloudMapWidth(),renderer.orbitalColorPages()):"Solar detail appears within 500 AU",24,267,13,SKYBLUE);
      }
      if(prefs.showFps)uiText(TextFormat("%d FPS",GetFPS()),uw-95,12,16,LIME);if(prefs.showProvenance)uiText(dataStatus.c_str(),24,uh-16,12,LIGHTGRAY);
      if(deep&&!evolution){uiText(modelLabel.c_str(),24,uh-42,14,SKYBLUE);}

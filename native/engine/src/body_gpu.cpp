@@ -43,7 +43,7 @@ float hashP(vec3 p){
  h=(h^(h>>16u))*0x7feb352du;h=(h^(h>>15u))*0x846ca68bu;return float(h^(h>>16u))/4294967295.;
 }
 float noiseP(vec3 p){
- vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ vec3 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);
  return mix(mix(mix(hashP(i),hashP(i+vec3(1,0,0)),f.x),mix(hashP(i+vec3(0,1,0)),hashP(i+vec3(1,1,0)),f.x),f.y),
  mix(mix(hashP(i+vec3(0,0,1)),hashP(i+vec3(1,0,1)),f.x),mix(hashP(i+vec3(0,1,1)),hashP(i+vec3(1,1,1)),f.x),f.y),f.z);
 }
@@ -182,7 +182,8 @@ float reliefSun(vec3 p,float surfaceHeight,float resolution){
  }
  return visibility;
 }
-float detailWeight(float res,float f){return smoothstep(1.6,4.,res/f);}
+float detailWeight(float res,float f){return smoothstep(2.5,5.,res/f);}
+vec3 noiseRotate(vec3 p){return mat3(.36,.48,-.80,-.80,.60,0.,.48,.64,.60)*p;}
 float surfaceDetail(vec3 p,float resolution){
  float sum=0.,freq=48.;
  int levels=planetQuality==0?2:planetQuality==1?4:7;
@@ -190,6 +191,7 @@ float surfaceDetail(vec3 p,float resolution){
   if(k>=levels)break;
   float weight=detailWeight(resolution,freq);if(weight<=0.)break;
   vec3 q=p*freq+vec3(float(bodyId)*7.3,float(k)*11.3,3.);
+  p=noiseRotate(p);
   sum+=(noiseP(q)-.5)*weight*(.22/(1.+.22*float(k)));
   freq*=2.;
  }
@@ -202,8 +204,9 @@ float cloudCoverage(vec3 p,float resolution){
  vec2 uv=uvMap(q);
  float lod=max(0.,log2(float(textureSize(cloudMap,0).x)/max(1.,resolution*5.)));
  float map=textureLod(cloudMap,uv,lod).r;
- float detail=surfaceDetail(spinPoint(q),resolution);
- return smoothstep(.12,.78,map+detail*.55);
+ float edge=smoothstep(.16,.36,map)*(1.-smoothstep(.68,.92,map));
+ float detail=edge>0.001?surfaceDetail(noiseRotate(spinPoint(q)),resolution):0.;
+ return smoothstep(.15,.80,map+detail*.23*edge);
 }
 const float CLOUD_BASE=1.00035,CLOUD_TOP=1.0028;
 float cloudVertical(float altitude){
@@ -383,10 +386,10 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
    float fine=0.;
    if(planetQuality>0&&resolution>200.){
     vec3 advect=spinPoint(n)*160.+vec3(alt*2700.,weatherTime*.035,bodyId);
-    fine=(noiseP(advect)-.5)*smoothstep(200.,650.,resolution);
+    fine=(noiseP(noiseRotate(advect))-.5)*detailWeight(resolution,160.)*smoothstep(.10,.45,mask)*(1.-smoothstep(.7,1.,mask));
    }
    float vertical=cloudVertical(alt);
-   cloudExt=max(0.,mask+fine*.36)*vertical*1050.;
+   cloudExt=clamp(mask+fine*.12,0.,1.)*vertical*1050.;
    float above=clamp((CLOUD_TOP-r)/(CLOUD_TOP-CLOUD_BASE),0.,1.);
    float sunTrans=exp(-mask*above*1.1/max(.18,lightCos+.2));
    if(planetQuality==2&&lit>.001){
@@ -472,25 +475,26 @@ void main(){
   if(cloudOn>.5)shadow*=cloudShadow(p,resolution);
   vec3 material=srgbLinear(base);
   vec3 local=spinPoint(texPoint);
-  float fine=surfaceDetail(local,resolution);
-  // Ocean mask from the color map is conservative; not a calibrated land mask.
-  float water=bodyId==3?smoothstep(.04,.18,base.b-max(base.r,base.g))*(1.-smoothstep(.25,.55,base.r)):0.;
-  float strength=gasBody()?.65:1.;
-  material*=1.+fine*strength*(1.-water*.9);
+  // Blue/cyan ocean proxy: suppress synthetic land detail on water entirely.
+  float water=bodyId==3?smoothstep(.018,.075,base.b-base.r)*smoothstep(-.025,.035,base.g-base.r)*(1.-smoothstep(.35,.65,base.r)):0.;
+  float land=1.-water;
+  float fine=land>.02?surfaceDetail(local,resolution):0.;
+  float strength=gasBody()?.45:bodyId==3?.32:.75;
+  material*=1.+fine*strength*land;
   vec3 normal=p;
   if(reliefOn==1){
    float terrainHeight=heightAt(p,0.);
    normal=reliefNormal(p,resolution);
    shadow*=reliefSun(p,terrainHeight,resolution);
   }
-  if(!gasBody()&&bodyId!=0&&planetQuality>0){
+  if(!gasBody()&&bodyId!=0&&planetQuality>0&&land>.02){
    // Analytic local bump detail, no change to physical body radius or terrain.
    vec3 tangent=normalize(cross(abs(p.y)>.95?vec3(1,0,0):vec3(0,1,0),p));
    vec3 bitangent=cross(p,tangent);
    float e=max(.0005,1.5/max(resolution,1.));
    float gx=surfaceDetail(spinPoint(normalize(mapPoint(p+tangent*e))),resolution)-fine;
    float gy=surfaceDetail(spinPoint(normalize(mapPoint(p+bitangent*e))),resolution)-fine;
-   normal=normalize(normal-.32*(gx*tangent+gy*bitangent)*(1.-water));
+   normal=normalize(normal-(bodyId==3?.08:.20)*(gx*tangent+gy*bitangent)*land);
   }
   color=material*surfaceLighting(p,normal,-localVector(ray),shadow);
   if(!gasBody()&&bodyId!=0&&planetQuality>0)color+=rockSpecular(normal,-localVector(ray),shadow)*(1.-water)*smoothstep(0.,.015,day);
@@ -594,7 +598,7 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  if(!attempted_[id]){
   attempted_[id]=true;
   auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/(std::string(names[id])+".jpg");
-  if(std::filesystem::exists(path)){maps_[id]=LoadTexture(path.string().c_str());if(maps_[id].id){GenTextureMipmaps(&maps_[id]);SetTextureFilter(maps_[id],TEXTURE_FILTER_TRILINEAR);SetTextureWrap(maps_[id],TEXTURE_WRAP_REPEAT);TraceLog(LOG_INFO,"Planet map loaded: %s (%dx%d)",names[id],maps_[id].width,maps_[id].height);}}
+  if(std::filesystem::exists(path)){maps_[id]=LoadTexture(path.string().c_str());if(maps_[id].id){GenTextureMipmaps(&maps_[id]);SetTextureFilter(maps_[id],TEXTURE_FILTER_TRILINEAR);SetTextureWrap(maps_[id],TEXTURE_WRAP_REPEAT);rlTextureParameters(maps_[id].id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);SetTextureFilter(maps_[id],TEXTURE_FILTER_ANISOTROPIC_8X);TraceLog(LOG_INFO,"Planet map loaded: %s (%dx%d)",names[id],maps_[id].width,maps_[id].height);}}
   if(!maps_[id].id)TraceLog(LOG_WARNING,"Planet map missing: %s",names[id]);
  }
  auto t=maps_[id];
@@ -603,7 +607,7 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  if(ultraRoot_[id]!=data){if(ultra_[id].id)UnloadTexture(ultra_[id]);ultra_[id]={};ultraAttempted_[id]=false;ultraRoot_[id]=data;}
  // Prefer high-resolution maps for nearby planets only. Keep at most two
  // resident to bound memory, and preserve the ordinary map as fallback.
- double projected=h/(2*std::tan(pi/6))*radius/std::max(radius,c.length()-radius);
+ double projected=h/(2*std::tan(pi/6))*radius/std::max(radius*.001,c.length()-radius);
  if(!t.id||planetUltraMap(projected,quality_)){
   if(!ultra_[id].id&&!ultraAttempted_[id]){
    ultraAttempted_[id]=true;
@@ -613,13 +617,14 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
     for(int k=0;k<int(ultra_.size());++k)if(ultra_[k].id){++count;if(victim<0||ultraUsed_[k]<ultraUsed_[victim])victim=k;}
     if(count>=2&&victim>=0){UnloadTexture(ultra_[victim]);ultra_[victim]={};ultraAttempted_[victim]=false;}
     ultra_[id]=LoadTexture(path.string().c_str());
-    if(ultra_[id].id){GenTextureMipmaps(&ultra_[id]);SetTextureFilter(ultra_[id],TEXTURE_FILTER_TRILINEAR);SetTextureWrap(ultra_[id],TEXTURE_WRAP_REPEAT);TraceLog(LOG_INFO,"Ultra planet map: %s (%dx%d)",names[id],ultra_[id].width,ultra_[id].height);}
+    if(ultra_[id].id){GenTextureMipmaps(&ultra_[id]);SetTextureFilter(ultra_[id],TEXTURE_FILTER_TRILINEAR);SetTextureWrap(ultra_[id],TEXTURE_WRAP_REPEAT);rlTextureParameters(ultra_[id].id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);SetTextureFilter(ultra_[id],TEXTURE_FILTER_ANISOTROPIC_8X);TraceLog(LOG_INFO,"Ultra planet map: %s (%dx%d)",names[id],ultra_[id].width,ultra_[id].height);}
    }
   }
   if(ultra_[id].id){t=ultra_[id];ultraUsed_[id]=++mapTick_;}
  }
  if(!t.id)return false;
- if(id==3&&!earthExtrasAttempted_){earthExtrasAttempted_=true;auto load=[](const char* name){auto p=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/name;Texture2D t{};auto ultra=p.parent_path()/"ultra"/p.filename();if(std::filesystem::exists(ultra))t=LoadTexture(ultra.string().c_str());if(!t.id&&std::filesystem::exists(p))t=LoadTexture(p.string().c_str());if(t.id){GenTextureMipmaps(&t);SetTextureFilter(t,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(t,TEXTURE_WRAP_REPEAT);TraceLog(LOG_INFO,"Earth layer loaded: %s (%dx%d)",name,t.width,t.height);}return t;};night_=load("earth_nightmap.jpg");cloudMap_=load("earth_clouds.jpg");}
+ if(id==virtualBody_)activeMapWidth_=t.width;
+ if(id==3&&!earthExtrasAttempted_){earthExtrasAttempted_=true;auto load=[](const char* name){auto p=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/name;Texture2D t{};auto ultra=p.parent_path()/"ultra"/p.filename();if(std::filesystem::exists(ultra))t=LoadTexture(ultra.string().c_str());if(!t.id&&std::filesystem::exists(p))t=LoadTexture(p.string().c_str());if(t.id){GenTextureMipmaps(&t);SetTextureFilter(t,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(t,TEXTURE_WRAP_REPEAT);rlTextureParameters(t.id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);SetTextureFilter(t,TEXTURE_FILTER_ANISOTROPIC_8X);TraceLog(LOG_INFO,"Earth layer loaded: %s (%dx%d)",name,t.width,t.height);}return t;};night_=load("earth_nightmap.jpg");cloudMap_=load("earth_clouds.jpg");}
  if(!shader_.id){shader_=LoadShaderFromMemory(nullptr,fs);if(!shader_.id||shader_.id==rlGetShaderIdDefault()){shader_={};shaderFailed_=true;TraceLog(LOG_WARNING,"Globe shader unavailable; using body markers");return false;}}
  auto axis=[&](Vec p){return world?worldToEcliptic(p).unit():p.unit();};
  vec(shader_,"center",c/radius);vec(shader_,"axisRight",axis(r));vec(shader_,"axisUp",axis(u));vec(shader_,"axisForward",axis(f));vec(shader_,"sun",axis(position*-1));

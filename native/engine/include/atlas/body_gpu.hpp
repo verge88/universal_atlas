@@ -19,6 +19,7 @@ class BodyGpu {
  bool virtualColor_=true;
  int colorBudget_=16,virtualBody_=-1;
  std::size_t activeOrbitalPages_=0;
+ int activeMapWidth_=0;
  bool shaderFailed_{};
  bool atmosphere_=true,clouds_=true,earthExtrasAttempted_=false;
  Texture2D night_{},cloudMap_{},relief_{};
@@ -33,8 +34,10 @@ class BodyGpu {
  void clouds(bool on){clouds_=on;}
  void quality(int value){quality_=value<0?0:value>2?2:value;}
  void virtualColor(bool on,int mib){if(virtualColor_&&!on)orbitalColor_.reset();virtualColor_=on;colorBudget_=mib;}
- void virtualBody(int id){virtualBody_=id;activeOrbitalPages_=0;}
+ void virtualBody(int id){virtualBody_=id;activeOrbitalPages_=0;activeMapWidth_=0;}
  std::size_t orbitalPages()const{return activeOrbitalPages_;}
+ int orbitalMapWidth()const{return activeMapWidth_;}
+ int cloudMapWidth()const{return cloudMap_.width;}
  void spaceWeather(double time,bool enabled,double activity){plasmaTime_=time;aurora_=enabled;plasmaActivity_=activity;}
  void lighting(bool reflected,bool adapt,double ev,const std::vector<StellarEmitter>& stars){reflected_=reflected;adapt_=adapt;exposure_=ev;emitters_=&stars;}
  void nightInspection(bool on){nightInspection_=on;}

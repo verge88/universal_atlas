@@ -46,6 +46,8 @@ class Renderer {
  void nightInspection(bool on){globes_.nightInspection(on);}
  void virtualPlanetColor(bool on,int mib){globes_.virtualColor(on,mib);}
  std::size_t orbitalColorPages()const{return globes_.orbitalPages();}
+ int orbitalMapWidth()const{return globes_.orbitalMapWidth();}
+ int cloudMapWidth()const{return globes_.cloudMapWidth();}
  Renderer()=default;
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;

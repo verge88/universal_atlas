@@ -8,7 +8,7 @@ std::optional<BodyBounds> bodyBounds(Vec center,double radius,double w,double h)
 double bodyFocusDistance(double radiusKm);
 // Projected surface footprint controls synthetic detail and texture selection.
 inline double planetDetailWeight(double pixelsPerRadius,double frequency){
- double x=std::clamp((pixelsPerRadius/frequency-1.6)/2.4,0.,1.);return x*x*(3.-2.*x);
+ double x=std::clamp((pixelsPerRadius/frequency-2.5)/2.5,0.,1.);return x*x*(3.-2.*x);
 }
 inline int planetAtmosphereSamples(int quality){return quality<=0?8:quality==1?16:24;}
 inline int planetCloudSamples(int quality){return quality<=0?3:quality==1?5:8;}
