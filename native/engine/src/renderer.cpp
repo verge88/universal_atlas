@@ -153,10 +153,16 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
      double separation=std::atan2(direction.unit().cross(q.unit()).length(),direction.unit().dot(q.unit()));
      visibility=std::min(visibility,stellarDiscVisibility(angular,std::asin(std::clamp(other.worldRadius/length,0.,1.)),separation));
     }
+    // Preserve the actual geometric disc at intermediate scales (2–24px).
+    // Only the photographic wings are added to this disc; the stellar
+    // point-spread core must not replace its physical angular diameter.
+    bool baseReady=traced;
+    if(!traced&&!resolved&&!inside&&b.actual>=2.)
+     baseReady=globes_.draw(b.i,b.position,b.worldRadius,cam,w,h,jd,world);
     // Render additive optics directly into the current destination. The
     // existing HDR resolve is opaque and would erase the already drawn sky.
     // In a successful orbital path pass add only optics, never a second Sun.
-    localSun_.draw(solarEmitter,{0},cam,w,h,false,false,starHalos_,starExposure_+starAdaptation_,traced,visibility);
+    localSun_.draw(solarEmitter,{0},cam,w,h,false,false,starHalos_,starExposure_+starAdaptation_,baseReady,visibility);
     solarGlareActive_=localSun_.glareActive();
     detailed=true;
    }
