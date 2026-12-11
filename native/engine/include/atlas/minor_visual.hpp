@@ -14,7 +14,7 @@ struct MinorVisual {
 };
 inline unsigned minorDesignation(const Object& o){
  auto parse=[](std::string_view s){
-  while(!s.empty()&&(s.front()==' '||s.front()=='\\t'))s.remove_prefix(1);
+  while(!s.empty()&&s.front()==' ')s.remove_prefix(1);
   if(!s.empty()&&s.front()=='(')s.remove_prefix(1);
   unsigned n=0;bool any=false;
   for(char c:s){if(c<'0'||c>'9')break;any=true;if(n>100000000u)return 0u;n=n*10u+unsigned(c-'0');}
