@@ -13,7 +13,7 @@ class NativeBundleTests(unittest.TestCase):
                 ("star", "HYG v4.1 / Astronexus", 10_000),
                 ("planet", "NASA Exoplanet Archive PSCompPars", 1_000),
                 ("galaxy", "DESI DR1 / stellar_mass_emline", 100),
-                ("galaxy", "SDSS DR17 / SpecObjAll", 100),
+                ("galaxy", "SDSS DR17 / SpecObj", 100),
                 ("star", "ESA Gaia DR3", 1_000),
             ]
             with catalog.open("w", newline="", encoding="utf-8") as stream:
