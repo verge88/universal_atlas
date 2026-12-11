@@ -7,6 +7,8 @@ namespace ua {
 class AdditionalGpu {
  Shader shader_{};
  std::map<std::string,Texture2D> maps_;
+ struct ShapeEntry {Texture2D texture{};double bound=1.;};
+ std::map<unsigned,ShapeEntry> shapes_;
  bool failed_{};
  public:
  AdditionalGpu()=default;

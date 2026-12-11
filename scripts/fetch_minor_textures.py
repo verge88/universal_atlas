@@ -20,6 +20,37 @@ SOURCES["pluto"] = (
     "NASA/JHUAPL/SwRI", "NASA imagery; credit required",
     "New Horizons color mosaic; incomplete coverage")
 
+OBSERVED = {
+    "ceres": ("https://dawngis.dlr.de/data/Ceres/mosaics/HAMO/clear/Ceres_HAMO_mosaic_global.png", "NASA/JPL-Caltech/UCLA/MPS/DLR/IDA", "Dawn HAMO clear-filter mosaic"),
+    "vesta": ("https://dawngis.dlr.de/data/Vesta/mosaics/HAMO/truecolor/Vesta_true_color_HAMO-1-2_global.png", "NASA/JPL-Caltech/UCLA/MPS/DLR/IDA", "Dawn HAMO true-color mosaic"),
+    "bennu": ("https://svs.gsfc.nasa.gov/vis/a000000/a005000/a005069/Bennu_global_ShapeV20_GndControl_ROLOphase_ALBEDO_8bit_v6_print.jpg", "NASA/University of Arizona/CSA/York University/MDA; NASA SVS", "OSIRIS-REx albedo map, incomplete polar coverage"),
+}
+
+def fetch_observed(entry):
+    name,(url,credit,kind)=entry
+    target=ROOT/(name+".jpg")
+    try:
+        req=urllib.request.Request(url,headers={"User-Agent":"UniversalAtlas scientific maps"})
+        with urllib.request.urlopen(req,timeout=40) as response:
+            data=response.read(192*1024*1024+1)
+        if len(data)>192*1024*1024:
+            raise ValueError("map exceeds size budget")
+        Image.MAX_IMAGE_PIXELS=400_000_000
+        with Image.open(io.BytesIO(data)) as im:
+            w,h=im.size
+            if w<512 or abs(w/h-2.)>.02 or w>40000:
+                raise ValueError(f"not a 2:1 full globe: {w}x{h}")
+            width=min(8192,w)
+            im=im.convert("RGB").resize((width,width//2),Image.Resampling.LANCZOS)
+            tmp=target.with_suffix(".tmp")
+            im.save(tmp,format="JPEG",quality=94,subsampling=0)
+            tmp.replace(target)
+        print(f"Observed map {name}: {width}x{width//2}",flush=True)
+        return dict(name=name,url=url,credit=credit,kind=kind,license="mission imagery; attribution retained",size=[width,width//2],source_size=[w,h],source_sha256=hashlib.sha256(data).hexdigest(),sha256=hashlib.sha256(target.read_bytes()).hexdigest())
+    except (OSError,ValueError,Image.DecompressionBombError) as exc:
+        print(f"Observed map {name} unavailable: {exc}",flush=True)
+        return None
+
 def fetch(entry):
     name, (urls, credit, license_, kind) = entry
     rec = dict(name=name, credit=credit, license=license_, kind=kind)
@@ -53,7 +84,15 @@ def main():
     ROOT.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=3) as pool:
         records=list(pool.map(fetch,SOURCES.items()))
+    # Sequential decoding bounds peak RAM for very large original mosaics.
+    for entry in OBSERVED.items():
+        record=fetch_observed(entry)
+        if record:
+            records=[r for r in records if r["name"]!=record["name"]]
+            records.append(record)
+        elif entry[0] not in SOURCES:
+            records.append(dict(name=entry[0],url=entry[1][0],missing=True,fallback="procedural"))
     (ROOT/"manifest.json").write_text(json.dumps(records,indent=2),encoding="utf-8")
-    (ROOT/"CREDITS.txt").write_text("Solar System Scope fictional dwarf maps: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ https://www.solarsystemscope.com/textures/\nPluto: NASA/JHUAPL/SwRI PIA11707 https://science.nasa.gov/photojournal/pluto-color-map/\n",encoding="utf-8")
+    (ROOT/"CREDITS.txt").write_text("\n".join(f"{name}: {credit}; {url}" for name,(url,credit,kind) in OBSERVED.items())+"\n"+"Solar System Scope fictional dwarf maps: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ https://www.solarsystemscope.com/textures/\nPluto: NASA/JHUAPL/SwRI PIA11707 https://science.nasa.gov/photojournal/pluto-color-map/\n",encoding="utf-8")
 if __name__=="__main__":
     main()

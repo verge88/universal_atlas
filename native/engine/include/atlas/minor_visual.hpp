@@ -23,6 +23,7 @@ inline unsigned minorDesignation(const Object& o){
  }
  return 0;
 }
+inline bool hasObservedShape(unsigned n){return n==1||n==4||n==21||n==433||n==25143||n==101955;}
 inline Vec normalizedAxes(double a,double b,double c){
  double r=std::cbrt(a*b*c);return {a/r,c/r,b/r};
 }
@@ -37,7 +38,7 @@ inline MinorVisual minorVisual(const Object& o){
   case 136199:return known(2326,2326,2326,{.80,.82,.84},0.,0.,"eris");
   case 136472:return known(1430,1430,1430,{.60,.36,.25},0.,0.,"makemake");
   case 2:return known(582,556,500,{.12,.13,.14},.025,7.813);
-  case 4:return known(569,555,453,{.32,.30,.27},.04,5.342);
+  case 4:return known(569,555,453,{.32,.30,.27},.04,5.342,"vesta");
   case 21:return known(124,101,80,{.19,.17,.15},.10,8.168);
   case 243:return known(58,23,23,{.24,.21,.17},.10,4.633);
   case 253:return known(66,48,46,{.055,.052,.049},.13,417.7);
@@ -45,7 +46,7 @@ inline MinorVisual minorVisual(const Object& o){
   case 2867:return known(6.8,5.7,4.4,{.40,.38,.34},.07,6.049);
   case 4179:return known(4.6,2.4,1.9,{.23,.20,.17},.12,0.,nullptr,2);
   case 25143:return known(.5,.3,.2,{.25,.22,.18},.10,12.13,nullptr,2);
-  case 101955:return known(1.,1.,.8874,{.045,.044,.043},.05,4.276,nullptr,1);
+  case 101955:return known(1.,1.,.8874,{.045,.044,.043},.05,4.276,"bennu",1);
   case 162173:return known(1.,1.,.9317,{.043,.042,.041},.05,7.63,nullptr,1);
  }
  if(o.kind==Kind::dwarf)return {{1,1,1},{.45,.42,.38},.005,0.,nullptr,0,false};

@@ -14,8 +14,8 @@ uniform vec3 center,axisRight,axisUp,axisForward,sun,tint;
 uniform vec2 viewport;
 uniform float seed,flux,gain,irregular,spin;
 uniform vec3 axes;
-uniform int form,mapOn;
-uniform sampler2D surfaceMap;
+uniform int form,mapOn,observedOn,mapRelative;
+uniform sampler2D surfaceMap,observedMap;
 uniform int shape,blockerCount;
 uniform vec4 opaqueBodies[15];
 out vec4 finalColor;
@@ -29,7 +29,9 @@ float uaFbm(vec3 p){return .55*uaNoise(p)+.28*uaNoise(p*2.03)+.12*uaNoise(p*4.07
 vec3 world(vec3 v){return axisRight*v.x+axisUp*v.y+axisForward*v.z;}
 vec3 rotateBody(vec3 p,float angle){float c=cos(angle),s=sin(angle);return vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z);}
 vec3 local(vec3 p){return rotateBody(world(p),spin)/axes;}
+vec2 minorUV(vec3 n){return vec2(fract(.5-atan(n.z,n.x)/6.2831853),.5-asin(clamp(n.y,-1.,1.))/3.14159265);}
 float shapeRadius(vec3 n){
+ if(observedOn==1){vec2 packed=textureLod(observedMap,minorUV(n),0.).rg;return dot(packed,vec2(65280.,255.))/65535.;}
  float r=1.+irregular*(2.*uaFbm(n*3.+vec3(seed))-1.);
  if(form==1)r*=1.+.12*exp(-abs(n.y)*7.);
  if(form==2)r*=1.-.25*exp(-n.x*n.x*18.);
@@ -50,13 +52,14 @@ void main(){
   float lo=(-bb-sqrt(hh))/aa,hi=(-bb+sqrt(hh))/aa;
   lo=max(lo,-b);if(hi<=lo)discard;
   float t=lo;bool found=false;
-  if(irregular==0.&&form==0){found=true;}
+  if(observedOn==0&&irregular==0.&&form==0){found=true;}
   else{
    float prev=lo;
    if(field(p+d*lo)<=0.)found=true;
-   for(int i=1;i<=48;i++){
-    if(found)break;
-    float next=mix(lo,hi,float(i)/48.);
+   int steps=observedOn==1?96:48;
+   for(int i=1;i<=96;i++){
+    if(found||i>steps)break;
+    float next=mix(lo,hi,float(i)/float(steps));
     if(field(p+d*next)<=0.){
      float left=prev,right=next;
      for(int k=0;k<8;k++){float mid=(left+right)*.5;if(field(p+d*mid)>0.)left=mid;else right=mid;}
@@ -78,20 +81,22 @@ void main(){
   }
   vec3 point=p+d*t,dir=normalize(point);
   float eps=.002;vec3 normal=dir;
-  if(irregular>0.||form!=0)normal=normalize(vec3(field(point+vec3(eps,0,0))-field(point-vec3(eps,0,0)),field(point+vec3(0,eps,0))-field(point-vec3(0,eps,0)),field(point+vec3(0,0,eps))-field(point-vec3(0,0,eps))));
+  if(observedOn==1||irregular>0.||form!=0)normal=normalize(vec3(field(point+vec3(eps,0,0))-field(point-vec3(eps,0,0)),field(point+vec3(0,eps,0))-field(point-vec3(0,eps,0)),field(point+vec3(0,0,eps))-field(point-vec3(0,0,eps))));
   vec3 n=normalize(rotateBody(normal/axes,-spin));
   vec3 q=dir*8.+vec3(seed);
   float rock=uaFbm(q),fine=uaNoise(q*5.);
   vec3 albedo=tint*(.48+.65*rock+.15*fine);
   if(mapOn==1){
-   vec2 uv=vec2(fract(.5-atan(dir.z,dir.x)/6.2831853),.5-asin(clamp(dir.y,-1.,1.))/3.14159265);
+   vec2 uv=minorUV(dir);
    vec3 tex=texture(surfaceMap,uv).rgb;
    vec3 lin=mix(tex/12.92,pow((tex+.055)/1.055,vec3(2.4)),step(vec3(.04045),tex));
-   if(max(tex.r,max(tex.g,tex.b))>.015)albedo=lin*.65;
+   if(max(tex.r,max(tex.g,tex.b))>.015)albedo=mapRelative==1?tint*(.35+1.5*tex):lin*.65;
   }
   float nl=max(0.,dot(n,sun));vec3 v=world(-ray),halfDir=normalize(v+sun+vec3(1e-8));
-  float spec=.025*pow(max(0.,dot(n,halfDir)),22.)*nl;
-  vec3 c=flux*(albedo*nl+vec3(spec));
+  float mu=max(0.,dot(n,v));
+  float diffuse=mix(nl,2.*nl/max(.025,nl+mu),.55);
+  float spec=.008*pow(max(0.,dot(n,halfDir)),16.)*nl;
+  vec3 c=flux*(albedo*diffuse+vec3(spec));
   finalColor=vec4(display(c),1.);return;
  }
  vec3 radiance=vec3(0.);float trans=1.,ds=(e-a)/32.;
@@ -116,7 +121,7 @@ void main(){
 void v(Shader s,const char* n,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};SetShaderValue(s,GetShaderLocation(s,n),a,SHADER_UNIFORM_VEC3);}
 void scalar(Shader s,const char* n,double x){float a=float(x);SetShaderValue(s,GetShaderLocation(s,n),&a,SHADER_UNIFORM_FLOAT);}
 }
-AdditionalGpu::~AdditionalGpu(){for(auto& [key,texture]:maps_)if(texture.id)UnloadTexture(texture);if(shader_.id)UnloadShader(shader_);}
+AdditionalGpu::~AdditionalGpu(){for(auto& [key,texture]:maps_)if(texture.id)UnloadTexture(texture);for(auto& [key,entry]:shapes_)if(entry.texture.id)UnloadTexture(entry.texture);if(shader_.id)UnloadShader(shader_);}
 bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev,bool adaptive,std::span<const OpaqueSphere> blockers,double jd){
  if(failed_)return false;bool minor=isMinor(o.kind);
  double radius=minor?o.radiusKm/(auKm*pcAu):illustrationRadiusPc(o);
@@ -126,6 +131,18 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  if(c.z>0&&radius*h/(2*std::tan(pi/6)*c.z)<3.)return false;
  auto profile=minor?minorVisual(o):MinorVisual{};
  double bound=minor?minorBound(profile):1.;
+ Texture2D observed{};
+ if(minor){unsigned number=minorDesignation(o);if(number&&hasObservedShape(number)){
+  auto [it,inserted]=shapes_.try_emplace(number);auto& entry=it->second;
+  if(inserted){auto root=std::filesystem::path(GetApplicationDirectory())/"data"/"minor-shapes";auto stem=std::to_string(number);std::ifstream header(root/(stem+".txt"));std::string magic;double scale=0.;int width=0,height=0;
+   if(header>>magic>>scale>>width>>height&&magic=="UA-RADIAL-1"&&std::isfinite(scale)&&scale>=1.&&scale<=5.&&width==512&&height==256){
+    entry.texture=LoadTexture((root/(stem+".png")).string().c_str());
+    if(entry.texture.id&&(entry.texture.width!=width||entry.texture.height!=height)){UnloadTexture(entry.texture);entry.texture={};}
+    if(entry.texture.id){entry.bound=scale;SetTextureFilter(entry.texture,TEXTURE_FILTER_BILINEAR);SetTextureWrap(entry.texture,TEXTURE_WRAP_REPEAT);rlTextureParameters(entry.texture.id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);TraceLog(LOG_INFO,"Observed minor-body radial shape: %u",number);}
+   }
+  }
+  if(entry.texture.id){observed=entry.texture;bound=entry.bound;profile.axes={1.,1.,1.};profile.irregular=0.;profile.form=0;}
+ }}
  if(minor&&d.length()<=radius*bound)return false;
  auto bounds=bodyBounds(c,radius*bound,w,h);if(!bounds)return false;
  if(!shader_.id){shader_=LoadShaderFromMemory(nullptr,fs);if(!shader_.id||shader_.id==rlGetShaderIdDefault()){shader_={};failed_=true;TraceLog(LOG_WARNING,"Additional body shader unavailable; markers retained");return false;}TraceLog(LOG_INFO,"Additional object volume/surface shader ready");}
@@ -145,12 +162,15 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  double flux=minor?1./std::max(1e-12,std::pow(o.position.length()*pcAu,2)):1.;
  scalar(shader_,"flux",flux);scalar(shader_,"gain",std::exp2(ev)*(minor&&adaptive?1./flux:1.));
  scalar(shader_,"seed",double(deepSeed(o.id)%8192u)*.031);
- v(shader_,"axes",profile.axes/bound);scalar(shader_,"irregular",profile.irregular);
+ v(shader_,"axes",observed.id?Vec{1.,1.,1.}:profile.axes/bound);scalar(shader_,"irregular",profile.irregular);
  scalar(shader_,"spin",profile.periodHours>0.?std::remainder((jd-2451545.)*24./profile.periodHours,1.)*2*pi:0.);
  SetShaderValue(shader_,GetShaderLocation(shader_,"form"),&profile.form,SHADER_UNIFORM_INT);
  Texture2D map{};
  if(minor&&profile.map){auto [it,inserted]=maps_.try_emplace(profile.map);if(inserted){auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"minor-textures"/(std::string(profile.map)+".jpg");if(std::filesystem::is_regular_file(path)){it->second=LoadTexture(path.string().c_str());if(it->second.id){GenTextureMipmaps(&it->second);SetTextureFilter(it->second,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(it->second,TEXTURE_WRAP_REPEAT);rlTextureParameters(it->second.id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);}}}map=it->second;}
- int mapOn=map.id?1:0;SetShaderValue(shader_,GetShaderLocation(shader_,"mapOn"),&mapOn,SHADER_UNIFORM_INT);
- BeginShaderMode(shader_);if(map.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"surfaceMap"),map);DrawRectangleRec({float(bounds->x0),float(bounds->y0),float(bounds->x1-bounds->x0),float(bounds->y1-bounds->y0)},WHITE);EndShaderMode();return true;
+ int mapOn=map.id?1:0,observedOn=observed.id?1:0;SetShaderValue(shader_,GetShaderLocation(shader_,"mapOn"),&mapOn,SHADER_UNIFORM_INT);
+ int mapRelative=minor&&(minorDesignation(o)==1||minorDesignation(o)==4||minorDesignation(o)==101955)?1:0;
+ SetShaderValue(shader_,GetShaderLocation(shader_,"mapRelative"),&mapRelative,SHADER_UNIFORM_INT);
+ SetShaderValue(shader_,GetShaderLocation(shader_,"observedOn"),&observedOn,SHADER_UNIFORM_INT);
+ BeginShaderMode(shader_);if(map.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"surfaceMap"),map);if(observed.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"observedMap"),observed);DrawRectangleRec({float(bounds->x0),float(bounds->y0),float(bounds->x1-bounds->x0),float(bounds->y1-bounds->y0)},WHITE);EndShaderMode();return true;
 }
 }
