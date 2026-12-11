@@ -14,6 +14,7 @@ on:
       - 'scripts/fetch_minor_textures.py'
       - 'scripts/fetch_minor_shapes.py'
       - 'scripts/verify_minor_bundle.py'
+      - 'scripts/verify_native_bundle.py'
       - 'scripts/import_gaia_archive.py'
       - 'scripts/fetch_satellite_maps.py'
       - 'scripts/catalog.py'
@@ -39,6 +40,7 @@ on:
       - 'scripts/fetch_minor_textures.py'
       - 'scripts/fetch_minor_shapes.py'
       - 'scripts/verify_minor_bundle.py'
+      - 'scripts/verify_native_bundle.py'
       - 'scripts/import_gaia_archive.py'
       - 'scripts/desi_dr1.py'
       - 'scripts/gaia.py'
@@ -98,10 +100,22 @@ jobs:
         with:
           path: site/catalog.json
           key: native-catalog-v3-${{ github.run_id }}
+      - uses: actions/cache/restore@v4
+        id: restore-sdss
+        with:
+          path: site/galaxies.json
+          key: native-sdss-dr17-v1-${{ github.run_id }}
+          restore-keys: native-sdss-dr17-v1-
       - name: Fetch SDSS galaxy catalog
+        id: fetch-sdss
         continue-on-error: true
-        timeout-minutes: 5
-        run: python scripts/galaxies.py
+        timeout-minutes: 12
+        run: python scripts/galaxies.py --per-sector 500
+      - uses: actions/cache/save@v4
+        if: steps.fetch-sdss.outcome == 'success'
+        with:
+          path: site/galaxies.json
+          key: native-sdss-dr17-v1-${{ github.run_id }}
       - uses: actions/cache/restore@v4
         with:
           path: site/desi_dr1.json
@@ -111,7 +125,7 @@ jobs:
         id: fetch-desi-dr1
         continue-on-error: true
         timeout-minutes: 10
-        run: python -m scripts.desi_dr1 --limit 30000 --output site/desi_dr1.json --credits-output build/native-data/DESI-DR1-ACKNOWLEDGMENTS.txt
+        run: python -m scripts.desi_dr1 --limit 10000 --output site/desi_dr1.json --credits-output build/native-data/DESI-DR1-ACKNOWLEDGMENTS.txt
       - uses: actions/cache/save@v4
         if: steps.fetch-desi-dr1.outcome == 'success'
         with:
@@ -152,7 +166,7 @@ jobs:
         if: steps.fetch-gaia-dr4.outcome != 'success' && steps['restore-gaia-dr3'].outputs['cache-hit'] != 'true'
         continue-on-error: true
         timeout-minutes: 12
-        run: python -m scripts.gaia --limit 50000
+        run: python -m scripts.gaia --limit 10000
       - uses: actions/cache/save@v4
         if: steps.fetch-gaia.outcome == 'success'
         with:
@@ -162,38 +176,22 @@ jobs:
         run: |
           args=()
           mkdir -p build/native-data
-          if [ "${{ steps.fetch-core.outcome }}" = success ]; then
-            status='HYG/NASA fresh'
-          elif [ -f site/catalog.json ]; then
-            status='HYG/NASA cached (source unavailable)'
+          if [ -f site/catalog.json ]; then
+            args+=(--catalog site/catalog.json)
           else
-            status='PARTIAL: starter HYG/NASA only'
             args+=(--catalog site/seed.json)
           fi
-          if [ -f site/desi_dr1.json ]; then
-            args+=(--desi site/desi_dr1.json)
-            if [ "${{ steps.fetch-desi-dr1.outcome }}" = success ]; then status="$status | DESI DR1 fresh"; else status="$status | DESI DR1 cached"; fi
-          else
-            status="$status | no DESI DR1"
-          fi
-          if [ -f site/galaxies.json ]; then args+=(--galaxies site/galaxies.json); status="$status | SDSS DR17"; else status="$status | no SDSS"; fi
+          if [ -f site/desi_dr1.json ]; then args+=(--desi site/desi_dr1.json); fi
+          if [ -f site/galaxies.json ]; then args+=(--galaxies site/galaxies.json); fi
           if [ -f build/gaia-dr4.json ] && [ -f build/gaia-dr4.csv ]; then
             args+=(--gaia build/gaia-dr4.json)
             python scripts/import_gaia_dr4.py build/gaia-dr4.csv --out build/native-data/gaia --page-size 5000
-            if [ "${{ steps.fetch-gaia-dr4.outcome }}" = success ]; then status="$status | Gaia DR4 fresh"; else status="$status | Gaia DR4 cached"; fi
           elif [ -f build/gaia.json ]; then
             args+=(--gaia build/gaia.json)
-            status="$status | Gaia DR3 fallback"
-          else
-            status="$status | no Gaia"
           fi
           python scripts/export_native.py "${args[@]}"
           cp native/engine/assets/deep-objects.tsv build/native-data/deep-objects.tsv
-          if [ -f site/galaxies.json ]; then status="$status | SDSS"; else status="$status | no SDSS"; fi
-          printf '%s\n' "$status" > build/native-data/catalog-status.txt
-          echo "$status" >> "$GITHUB_STEP_SUMMARY"
-          printf 'Gaia data included: ' >> "$GITHUB_STEP_SUMMARY"
-          if [ -f build/gaia-dr4.json ] || [ -f build/gaia.json ]; then echo yes >> "$GITHUB_STEP_SUMMARY"; else echo no >> "$GITHUB_STEP_SUMMARY"; fi
+          python scripts/verify_native_bundle.py build/native-data/catalog.tsv --out-dir build/native-data | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/cache/restore@v4
         id: planet-cache
         with:
@@ -267,6 +265,8 @@ jobs:
         run: python scripts/verify_planet_bundle.py dist/data/textures
       - name: Verify packaged dwarf planet assets
         run: python scripts/verify_minor_bundle.py dist/data/minor-textures dist/data/minor-shapes
+      - name: Verify all bundled astronomical catalogs
+        run: python scripts/verify_native_bundle.py dist/data/catalog.tsv --out-dir dist/data
       - name: Validate data on Windows
         run: |
           ./dist/UniversalAtlas.exe --catalog dist/data/catalog.tsv --check-data

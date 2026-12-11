@@ -52,7 +52,7 @@ def query(limit=30000, random_cut=1.0):
     return (
         f"SELECT TOP {limit} {', '.join(FIELDS)} "
         "FROM desi_dr1.stellar_mass_emline "
-        "WHERE survey = 'main' AND zcat_primary = true "
+        "WHERE survey = 'main' AND zcat_primary "
         "AND z >= 0.005 AND z <= 1.6 "
         f"AND random_id < {random_cut:.8g} "
         "ORDER BY random_id"

@@ -16,7 +16,8 @@ class DESIDR1Tests(unittest.TestCase):
         sql = query(30000, 1.0)
         self.assertIn("desi_dr1.stellar_mass_emline", sql)
         self.assertIn("survey = 'main'", sql)
-        self.assertIn("zcat_primary = true", sql)
+        self.assertIn("AND zcat_primary", sql)
+        self.assertNotIn("zcat_primary = true", sql)
         self.assertIn("random_id < 1", sql)
         self.assertIn("z <= 1.6", sql)
         with self.assertRaises(ValueError):
