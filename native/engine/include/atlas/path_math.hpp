@@ -96,5 +96,16 @@ inline std::optional<Vec> pathReproject(Vec ray,double depth,Vec delta,Vec f,Vec
  if(uv.x<=0.||uv.x>=1.||uv.y<=0.||uv.y>=1.)return {};
  return uv;
 }
+inline double mediumHg(double mu,double g){
+ return (1-g*g)/(4*pi*std::pow(std::max(1e-5,1+g*g-2*g*std::clamp(mu,-1.,1.)),1.5));
+}
+inline double mediumHgCosine(double u,double g){
+ double q=(1-g*g)/(1-g+2*g*u);
+ return std::clamp((1+g*g-q*q)/(2*g),-1.,1.);
+}
+inline double mediumDistancePdf(double span,double cloudLength,bool inCloud){
+ double chance=cloudLength>1e-8?.5:0.;
+ return (1-chance)/span+(inCloud?chance/std::max(cloudLength,1e-8):0.);
+}
 inline Vec averageSample(Vec previous,Vec sample,unsigned count){return previous+(sample-previous)/double(count+1);}
 }

@@ -63,5 +63,14 @@ int main(){try{
  check(shifted&&std::abs(shifted->x-(.5+1./(10.*1.154700538*1.6)))<1e-12&&std::abs(shifted->z-std::sqrt(101.))<1e-12,"translated temporal projection");
  check(!pathReproject({0,0,1},10.,{3,0,0},{0,0,1},{1,0,0},{0,1,0},1.6),"reject excessive parallax");
  check(!pathReproject({0,0,-1},10.,{},{0,0,1},{1,0,0},{0,1,0},1.6),"reject behind camera");
+ double integral=0.,meanCos=0.;
+ for(int i=0;i<16384;++i){
+  double mu=-1.+2.*(i+.5)/16384.;
+  integral+=mediumHg(mu,.72)*4*pi/16384.;
+  meanCos+=mediumHgCosine((i+.5)/16384.,.72)/16384.;
+ }
+ check(std::abs(integral-1.)<1e-5&&std::abs(meanCos-.72)<1e-6,"normalized HG phase and sampler");
+ check(std::abs(mediumDistancePdf(10.,2.,true)*2.+mediumDistancePdf(10.,2.,false)*8.-1.)<1e-12,"cloud distance proposal normalized");
+ check(std::abs(mediumDistancePdf(10.,0.,false)-.1)<1e-12,"clear air distance proposal");
  std::cout<<"Path transport math passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

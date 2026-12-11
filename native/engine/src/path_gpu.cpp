@@ -243,24 +243,37 @@ float cloudDensity(int id,vec3 p){
  float vertical=smoothstep(.00035,.00090,r-1.)*(1.-smoothstep(.0017,.0028,r-1.));
  return 1050.*vertical*smoothstep(.12,.78,map+erosion);
 }
-float cloudOptical(int id,vec3 p,vec3 direction){
- if(id!=3||cloudsOn==0)return 0.;
+// Two disjoint forward cloud segments, clipped to a finite ray interval.
+// A ray missing the inner sphere keeps the whole outer chord.
+vec4 cloudIntervals(int id,vec3 p,vec3 direction,float limit){
+ if(id!=3||cloudsOn==0||limit<=0.)return vec4(0.);
  float b=dot(p,direction),r2=dot(p,p),h=b*b+CLOUD_TOP*CLOUD_TOP-r2;
- if(h<=0.)return 0.;
- float lo=max(0.,-b-sqrt(h)),hi=-b+sqrt(h);
- if(hi<=lo)return 0.;
+ if(h<=0.)return vec4(0.);
+ float lo=max(0.,-b-sqrt(h)),hi=min(limit,-b+sqrt(h));
+ if(hi<=lo)return vec4(0.);
  float inner=b*b+CLOUD_BASE*CLOUD_BASE-r2;
- float cuts[4];cuts[0]=lo;cuts[3]=hi;
- cuts[1]=clamp(-b-sqrt(max(0.,inner)),lo,hi);
- cuts[2]=clamp(-b+sqrt(max(0.,inner)),cuts[1],hi);
+ if(inner>0.){
+  float a=clamp(-b-sqrt(inner),lo,hi),z=clamp(-b+sqrt(inner),a,hi);
+  if(z>a)return vec4(lo,a,z,hi);
+ }
+ return vec4(lo,hi,0.,0.);
+}
+float cloudOpticalSegment(int id,vec3 p,vec3 direction,float limit){
+ vec4 cuts=cloudIntervals(id,p,direction,limit);
  float tau=0.;
- for(int j=0;j<3;j++){
-  float a=cuts[j],z=cuts[j+1];if(z<=a)continue;
-  if(length(p+direction*(.5*(a+z)))<CLOUD_BASE)continue;
-  float ds=(z-a)/3.;
-  for(int k=0;k<3;k++)tau+=cloudDensity(id,p+direction*(a+(float(k)+.5)*ds))*ds;
+ for(int j=0;j<2;j++){
+  float a=cuts[j*2],z=cuts[j*2+1];if(z<=a)continue;
+  int count=airQuality>=2?6:3;
+  float ds=(z-a)/float(count);
+  for(int k=0;k<6;k++){
+   if(k>=count)break;
+   tau+=cloudDensity(id,p+direction*(a+(float(k)+.5)*ds))*ds;
+  }
  }
  return tau;
+}
+float cloudOptical(int id,vec3 p,vec3 direction){
+ return cloudOpticalSegment(id,p,direction,1e8);
 }
 // Radius-normalized optical coefficients; match the raster profile scale.
 vec3 airExtinction(int id){
@@ -312,46 +325,80 @@ float sunVisibility(vec3 p,vec3 direction,float angularRadius){
  float mu=dot(normalize(p),direction);
  return smoothstep(horizon-max(1e-5,angularRadius),horizon+max(1e-5,angularRadius),mu);
 }
-// Monte Carlo higher scattering orders. Uniform angular and distance
-// proposals integrate the next volume interaction; the weight contains
-// transmittance, scattering coefficient, phase and inverse proposal PDF.
-// Only one primary quadrature point per sample evaluates this expensive term.
+float hgPhase(float mu,float g){
+ return (1.-g*g)/(4.*PI*pow(max(1e-5,1.+g*g-2.*g*clamp(mu,-1.,1.)),1.5));
+}
+float hgCosine(float u,float g){
+ float ratio=(1.-g*g)/(1.-g+2.*g*u);
+ return clamp((1.+g*g-ratio*ratio)/(2.*g),-1.,1.);
+}
+// Differential scattering coefficient in inverse-radius per steradian.
+vec3 scatteringSource(int id,vec3 p,float mu){
+ vec3 mol,aer;airCoefficients(id,length(p)-1.,mol,aer);
+ float rayleigh=3./(16.*PI)*(1.+mu*mu);
+ float cloud=cloudDensity(id,p);
+ return mol*clamp(airTint[id],vec3(0.),vec3(1.))*rayleigh+aer*.8*hgPhase(mu,.72)
+       +vec3(cloud*.94*(.65*hgPhase(mu,.80)+.35/(4.*PI)));
+}
+// Mixture distance proposal: half the samples target cloud intervals when
+// present, the other half cover the entire segment. Evaluate the full PDF.
+float mediumDistance(int id,vec3 p,vec3 dir,float span,out float pdf){
+ vec4 cuts=cloudIntervals(id,p,dir,span);
+ float a=max(0.,cuts.y-cuts.x),b=max(0.,cuts.w-cuts.z),total=a+b;
+ float chance=total>1e-8?.5:0.;
+ float distance;
+ if(chance>0.&&rnd()<chance){
+  float t=rnd()*total;
+  distance=t<a?cuts.x+t:cuts.z+(t-a);
+ }else distance=span*rnd();
+ bool inCloud=(a>0.&&distance>=cuts.x&&distance<cuts.y)||(b>0.&&distance>=cuts.z&&distance<cuts.w);
+ pdf=(1.-chance)/span+(inCloud?chance/max(total,1e-8):0.);
+ return distance;
+}
+// Higher scattering orders of the same medium (including clouds). The
+// angular mixture samples isotropic and forward-peaked scattering. Each
+// segment uses a separate cloud integral to avoid skipping the thin layer.
 vec3 multipleAir(int id,vec3 start,vec3 outDir,vec3 sunCenter,float sunRadius){
  vec3 p=start,result=vec3(0.),weight=vec3(1.);
  float outer=1.+airProfile[id].y;
- for(int order=0;order<3;order++){
-  if(order>= (airQuality>=2?3:1))break;
-  vec3 mol,aer;airCoefficients(id,length(p)-1.,mol,aer);
-  // Molecular and aerosol scattering albedos are bounded below extinction.
-  vec3 sca=mol*clamp(airTint[id],vec3(0.),vec3(1.))+aer*.8;
-  float u=2.*rnd()-1.,phi=2.*PI*rnd();
-  vec3 dir=vec3(sqrt(max(0.,1.-u*u))*cos(phi),u,sqrt(max(0.,1.-u*u))*sin(phi));
+ int maxOrder=airQuality>=2?7:2;
+ for(int order=0;order<7;order++){
+  if(order>=maxOrder)break;
+  float g=.72;
+  float mu=rnd()<.5?2.*rnd()-1.:hgCosine(rnd(),g);
+  vec3 dir=directionAround(outDir,sqrt(max(0.,1.-mu*mu)),mu,2.*PI*rnd());
+  float dirPdf=.5/(4.*PI)+.5*hgPhase(mu,g);
   float b=dot(p,dir),r2=dot(p,p);
   float span=max(0.,-b+sqrt(max(0.,b*b+outer*outer-r2)));
   float ground=b*b+1.-r2;
   if(b<0.&&ground>0.)span=min(span,max(0.,-b-sqrt(ground)));
-  if(span<=0.)break;
-  float distance=span*rnd();
+  if(span<=1e-8)break;
+  float distancePdf;
+  float distance=mediumDistance(id,p,dir,span,distancePdf);
   vec3 optical=vec3(0.);
   for(int k=0;k<6;k++){
    vec3 q=p+dir*((float(k)+.5)*distance/6.);
    vec3 rm,ra;
-   optical+=(airCoefficients(id,length(q)-1.,rm,ra)+vec3(cloudDensity(id,q)))*(distance/6.);
+   optical+=airCoefficients(id,length(q)-1.,rm,ra)*(distance/6.);
   }
-  float mu=dot(dir,outDir);
-  float phaseR=.75*(1.+mu*mu); // phase multiplied by 4pi
-  float g=.72,phaseM=(1.-g*g)/pow(max(.025,1.+g*g-2.*g*mu),1.5);
-  weight*=exp(-optical)*(mol*clamp(airTint[id],vec3(0.),vec3(1.))*phaseR+aer*.8*phaseM)*span;
+  optical+=vec3(cloudOpticalSegment(id,p,dir,distance));
+  weight*=exp(-optical)*scatteringSource(id,p,mu)/max(1e-12,dirPdf*distancePdf);
   p+=dir*distance;outDir=dir;
-  vec3 toSun=sunCenter-p,light=normalize(toSun);
-  float omega=solidAngle(sunRadius,toSun),angle=asin(clamp(sunRadius/length(toSun),0.,1.));
-  float visible=sunVisibility(p,light,angle)*solarClear(id,p,coneSample(toSun,omega));
-  vec3 rm,ra;airCoefficients(id,length(p)-1.,rm,ra);
-  float cosTheta=dot(dir,light),pr=3./(16.*PI)*(1.+cosTheta*cosTheta);
-  float pm=(1.-g*g)/(4.*PI*pow(max(.025,1.+g*g-2.*g*cosTheta),1.5));
-  // The next point contributes single scattering into the previous segment.
-  if(visible>0.)result+=weight*SUN*omega*visible*lightTransmission(id,p,light)*(rm*pr*clamp(airTint[id],vec3(0.),vec3(1.))+ra*.8*pm);
-  if(max(weight.r,max(weight.g,weight.b))<1e-7)break;
+  vec3 toSun=sunCenter-p;
+  float omega=solidAngle(sunRadius,toSun);
+  if(omega>0.){
+   vec3 light=coneSample(toSun,omega);
+   float radius=max(1.,length(p)),horizon=-sqrt(max(0.,1.-1./(radius*radius)));
+   float visible=dot(normalize(p),light)>horizon?solarClear(id,p,light):0.;
+   if(visible>0.)result+=weight*SUN*omega*visible*lightTransmission(id,p,light)*scatteringSource(id,p,dot(dir,light));
+  }
+  // Roulette limits expected work after the second extra interaction.
+  // Its survival correction retains the weight of the finite-order estimator.
+  if(order>=1){
+   float survive=clamp(max(weight.r,max(weight.g,weight.b)),.05,.90);
+   if(rnd()>survive)break;
+   weight/=survive;
+  }
  }
  return result;
 }
@@ -407,14 +454,12 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
   vec3 sigma=airCoefficients(id,altitude,mol,aer)+vec3(cloud);
   // Incoming light travels opposite light; outgoing travels opposite ray.
   float mu=clamp(dot(ray,light),-1.,1.);
-  float phaseR=3./(16.*PI)*(1.+mu*mu);
-  float g=.72,phaseM=(1.-g*g)/(4.*PI*pow(max(.025,1.+g*g-2.*g*mu),1.5));
+  // Shared phase law for single and higher scattering orders.
   // Profile tint is a bounded scattering-albedo proxy, not a spectral fit.
   vec3 source=vec3(0.);
   if(visible>0.){
    visible*=solarClear(id,p,coneSample(toSun,omega));
-   vec3 tint=clamp(airTint[id],vec3(0.),vec3(1.));
-   source=SUN*omega*visible*lightTransmission(id,p,light)*(mol*phaseR*tint+aer*phaseM*.8+vec3(cloud*.94*(.65*phaseM+.35/(4.*PI))));
+   if(visible>0.)source=SUN*omega*visible*lightTransmission(id,p,light)*scatteringSource(id,p,mu);
   }
   if(airQuality>0&&k==chosen)source+=multipleAir(id,p,ray,sunCenter,sunRadius)*(end-begin)/ds;
   vec3 segment=exp(-sigma*ds);
