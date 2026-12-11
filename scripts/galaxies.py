@@ -1,5 +1,6 @@
 """Fetch a bounded, observed SDSS DR17 spectroscopic galaxy sample."""
 import argparse
+import concurrent.futures
 import csv
 import functools
 import io
@@ -63,13 +64,13 @@ def parse(data):
         except (ValueError, TypeError, KeyError, AttributeError):
             continue
 
-def download(sql, timeout=90):
+def download(sql, timeout=45):
     params = urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": sql})
     req = Request(TAP_URL + "?" + params, headers={"User-Agent": "UniversalAtlas/0.11 (SDSS DR17 catalog)"})
     with urlopen(req, timeout=timeout) as response:
         return response.read()
 
-def download_skyserver(sql, timeout=60):
+def download_skyserver(sql, timeout=45):
     req = Request(SKY_URL + "?" + urlencode({"cmd": sql, "format": "csv"}),
                   headers={"User-Agent": "UniversalAtlas/0.11 (SDSS DR17 catalog)"})
     with urlopen(req, timeout=timeout) as response:
@@ -77,28 +78,36 @@ def download_skyserver(sql, timeout=60):
 
 def build(output, per_sector=500, fetcher=download, fallback=download_skyserver):
     objects = {}
-    queries = []
-    for lo in range(0, 360, 60):
-        sql = query(lo, lo + 60, per_sector)
-        queries.append(sql)
+    sectors = list(range(0, 360, 60))
+    queries = [query(lo, lo + 60, per_sector) for lo in sectors]
+
+    def fetch_sector(lo, sql):
         records = None
         last_error = None
-        for attempt in range(3):
+        # Run two bounded Data Lab attempts, then use the independent SkyServer endpoint.
+        for attempt in range(2):
             try:
                 records = list(parse(fetcher(sql)))
-                break
+                if records:
+                    return lo, records
+                last_error = RuntimeError("Data Lab returned an empty SDSS sector")
             except (OSError, ValueError, RuntimeError) as error:
                 last_error = error
-                if attempt < 2:
-                    time.sleep(2 ** attempt)
-        if records is None:
-            try:
-                records = list(parse(fallback(skyserver_query(lo, lo + 60, per_sector))))
-            except Exception as error:
-                raise RuntimeError(f"SDSS sector {lo} failed through Data Lab and SkyServer: {last_error}; {error}") from error
-        for obj in records:
-            objects[obj["id"]] = obj
-        print(f"SDSS sector {lo}: {len(records)} spectra", flush=True)
+            if attempt == 0:
+                time.sleep(1)
+        try:
+            records = list(parse(fallback(skyserver_query(lo, lo + 60, per_sector))))
+        except Exception as error:
+            raise RuntimeError(f"SDSS sector {lo} failed through Data Lab and SkyServer: {last_error}; {error}") from error
+        return lo, records
+
+    # A small bounded worker pool keeps the six sky sectors from serially consuming
+    # the entire release-build timeout when either public service is slow.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        for lo, records in pool.map(lambda args: fetch_sector(*args), zip(sectors, queries)):
+            for obj in records:
+                objects[obj["id"]] = obj
+            print(f"SDSS sector {lo}: {len(records)} spectra", flush=True)
     if len(objects) < 100:
         raise RuntimeError(f"SDSS sample unexpectedly small: {len(objects)}")
     payload = {"label": "SDSS DR17 spectroscopic sample", "release": "SDSS DR17",
