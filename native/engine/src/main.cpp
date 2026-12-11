@@ -144,6 +144,17 @@ int main(int argc,char** argv){
     double hiddenDiff=difference(earthOnly,behind),frontDiff=difference(behind,foreground);
     TraceLog(LOG_INFO,"Orbital occlusion: sky=%.2f Earth=%.2f hidden difference=%.3f foreground difference=%.3f",energy(sky),energy(earthOnly),hiddenDiff,frontDiff);
     ok=energy(sky)>5&&energy(earthOnly)>10&&hiddenDiff<2&&frontDiff>5&&pick&&*pick==103&&frontPick&&*frontPick==2;
+    // Close-up Earth captures are separate from the occlusion assertions.
+    // The pair isolates cloud volume artifacts from the base surface map.
+    camera.position=earth-earth.unit()*(1.45*radius);camera.lookAt(earth);
+    for(bool clouds:{false,true}){
+     renderer.clouds(clouds);renderer.stellarSurface(0.,true,false,1.,2);
+     BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);renderer.clearHits();
+     renderer.solar(camera,j2000,-1,720,480,true,true,100);
+     EndTextureMode();EndDrawing();
+     Image im=LoadImageFromTexture(target.texture);
+     if(im.data){ImageFlipVertical(&im);ExportImage(im,clouds?"native-smoke-earth-close-clouds.png":"native-smoke-earth-close-clear.png");UnloadImage(im);}
+    }
     UnloadRenderTexture(target);
    }
    CloseWindow();if(!ok)throw std::runtime_error("Orbital occlusion pixel/picking regression");
