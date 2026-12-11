@@ -7,7 +7,8 @@
 namespace ua {
 class StarGpu {
  unsigned vao_{},quad_{},instances_{},shader_{};
- std::array<int,13> uniforms_{};
+ std::array<int,14> uniforms_{};
+ std::vector<double> glareFluxAtOnePc_;
  int plasmaQuality_=2,lastFallbackResolution_=0;
  Texture2D observedDetail_{},plasmaVolume_{},particleAtlas_{},microDetail_{};
  std::vector<std::size_t> resident_;

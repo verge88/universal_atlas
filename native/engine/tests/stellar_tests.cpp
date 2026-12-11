@@ -27,6 +27,12 @@ int main(){try{
  check(estimatedRadiusPc(o)>1.9*estimatedRadiusPc(sun)&&estimatedRadiusPc(o)<2.1*estimatedRadiusPc(sun),"estimated radius");
  check(std::abs(apparentMagnitudeAt(5,100)-10)<1e-12,"distance modulus");
  check(std::abs(visualFluxRatio(5)-.01)<1e-12,"magnitude flux");
+ check(std::abs(stellarGlareFluxAtOnePc(4.)/100.-1.6*visualFluxRatio(-6.))<1e-10,"glare magnitude reference");
+ check(stellarGlareFluxAtOnePc(99.)==0.,"unknown magnitude cannot cause large glare");
+ check(stellarGlareStrength(2999.,0.,1.)==0.&&stellarGlareStrength(35000.,0.,1.)==1.,"glare threshold");
+ check(stellarGlareStrength(20000.,0.,1.)>0.&&stellarGlareStrength(20000.,0.,1.)<1.,"continuous glare transition");
+ check(stellarGlareStrength(100000.,24.,1.)==0.&&stellarGlareStrength(100000.,17.,1.)>.49&&stellarGlareStrength(100000.,17.,1.)<.51,"resolved photosphere glare fade");
+ check(std::abs(stellarGlareExtent(1.,1080)-993.6)<1e-9&&stellarGlareExtent(.25,1080)<stellarGlareExtent(1.,1080),"bounded screen glare footprint");
  check(std::abs(stellarIrradiance(1,1/pcAu)-1361)<1e-9,"solar flux reference");
  check(std::abs(stellarIrradiance(1,2/pcAu)-340.25)<1e-9,"inverse square");
  Object unknown;unknown.gaiaColor=1.;check(estimatedRadiusPc(unknown)==0&&stellarTemperature(unknown)==0,"no invented radius");

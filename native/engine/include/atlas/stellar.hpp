@@ -59,6 +59,19 @@ inline double apparentMagnitudeAt(double absolute,double pc){
  return absolute<90?absolute+5*std::log10(std::max(pc,1e-12)/10.):12.;
 }
 inline double visualFluxRatio(double deltaMagnitude){return std::pow(10.,-.4*deltaMagnitude);}
+// Photographic glare uses the existing magnitude reference, not irradiance
+// in watts. The display exposure and resolved-disc fade only affect optics.
+inline double stellarGlareFluxAtOnePc(double absolute){
+ if(!(absolute<90.)||!std::isfinite(absolute))return 0.;
+ return std::min(1e100,160.*visualFluxRatio(absolute-10.));
+}
+inline double stellarGlareStrength(double exposedFlux,double projectedRadius,double scale){
+ auto smooth=[](double x){x=std::clamp(x,0.,1.);return x*x*(3.-2.*x);};
+ return smooth((exposedFlux-3000.)/32000.)*(1.-smooth((projectedRadius-10.*scale)/(24.-10.*scale)));
+}
+inline double stellarGlareExtent(double strength,int height){
+ return std::max(0,height)*(.26+.66*std::sqrt(std::clamp(strength,0.,1.)));
+}
 inline double stellarIrradiance(double luminosity,double distancePc){
  return luminosity>0?solarIrradiance*luminosity/std::pow(std::max(1e-12,distancePc*pcAu),2):0.;
 }

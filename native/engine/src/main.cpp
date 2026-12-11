@@ -724,9 +724,9 @@ int main(int argc,char** argv){
      if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset),traced,&objects,&extraIds,filter,selected<offset?selected:-1);
     }
     if(smoke&&frames/smoke==43){
-     static const std::vector<Object> probe=[](){std::vector<Object> a(2);for(int i=0;i<2;++i){a[i].id="optics fixture";a[i].kind=Kind::star;a[i].position={i==0?-2.:2.,0,10};a[i].absoluteMagnitude=i==0?4.:13.;a[i].colorIndex=i==0?.1:1.4;}return a;}();
+     static const std::vector<Object> probe=[](){std::vector<Object> a(2);for(int i=0;i<2;++i){a[i].id="optics fixture";a[i].kind=Kind::star;a[i].position={i==0?-1.5:2.,0,10};a[i].absoluteMagnitude=i==0?-2.:13.;a[i].colorIndex=i==0?.1:1.4;}return a;}();
      ua::Camera testCam;testCam.lookAt({0,0,1});ClearBackground(BLACK);bool hdr=opticsHdr.begin(w,h);
-     opticsProbe.draw(probe,{0,1},testCam,w,h,false,hdr,true,0);if(hdr)opticsHdr.end(0,false);
+     opticsProbe.draw(probe,{0,1},testCam,w,h,false,hdr,true,0);if(hdr)opticsHdr.end(0,true,.65);
     }
     Camera2D uiCamera{};uiCamera.zoom=uiZoom;BeginMode2D(uiCamera);
     if(hud){
