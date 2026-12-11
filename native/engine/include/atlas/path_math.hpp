@@ -107,5 +107,18 @@ inline double mediumDistancePdf(double span,double cloudLength,bool inCloud){
  double chance=cloudLength>1e-8?.5:0.;
  return (1-chance)/span+(inCloud?chance/std::max(cloudLength,1e-8):0.);
 }
+// GPU-compatible two-float representation of a heliocentric position.
+struct SplitPathPosition {std::array<float,3> high,low;};
+inline SplitPathPosition splitPathPosition(Vec p){
+ SplitPathPosition result{};
+ std::array<double,3> values{p.x,p.y,p.z};
+ for(int i=0;i<3;++i){result.high[i]=float(values[i]);result.low[i]=float(values[i]-double(result.high[i]));}
+ return result;
+}
+inline Vec splitPathDelta(SplitPathPosition a,SplitPathPosition b){
+ std::array<float,3> r{};
+ for(int i=0;i<3;++i)r[i]=(a.high[i]-b.high[i])+(a.low[i]-b.low[i]);
+ return {r[0],r[1],r[2]};
+}
 inline Vec averageSample(Vec previous,Vec sample,unsigned count){return previous+(sample-previous)/double(count+1);}
 }

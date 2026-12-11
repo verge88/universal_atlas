@@ -1,4 +1,5 @@
 #include "atlas/path_gpu.hpp"
+#include "atlas/path_math.hpp"
 #include "atlas/body_visual.hpp"
 #include "atlas/orbital_relief.hpp"
 #include "atlas/scientific_maps.hpp"
@@ -18,6 +19,7 @@ uniform float reliefMin,reliefMax;
 uniform int orbitalOn,orbitalDepth,orbitalColumns,orbitalBody;
 uniform float orbitalBaseDepth;
 uniform vec4 spheres[15];
+uniform vec3 centerHigh[15],centerLow[15];
 uniform vec4 starDirections[8];
 uniform vec3 starFlux[8];
 uniform float spins[15];
@@ -34,8 +36,15 @@ const float PI=3.141592653589793;
 const vec3 SUN=vec3(1.,.96,.90)*14722.;
 uint state;
 float rnd(){state=state*747796405u+2891336453u;uint w=((state>>((state>>28u)+4u))^state)*277803737u;w=(w>>22u)^w;return float(w>>8u)/16777216.;}
+// Primary origins are subtracted on the CPU in double precision.
+// Secondary rays use split heliocentric coordinates independent of camera
+// distance. Subtract high and low parts separately before adding local offset.
+vec3 bodyDelta(int id,int anchor){
+ return (centerHigh[id]-centerHigh[anchor])+(centerLow[id]-centerLow[anchor]);
+}
 vec3 relativeCenter(int id,int anchor,vec3 offset){
- return (anchor<0?spheres[id].xyz:spheres[id].xyz-spheres[anchor].xyz)-offset;
+ if(anchor<0)return spheres[id].xyz-offset;
+ return (centerHigh[id]-centerHigh[anchor])+((centerLow[id]-centerLow[anchor])-offset);
 }
 float heightAt(vec3 p,float lod){
  vec3 n=normalize(p);float a=spins[reliefBody]*2.*PI,c=cos(a),s=sin(a);
@@ -210,7 +219,7 @@ float ringTransmission(vec3 p,vec3 direction){
 }
 float saturnShadow(int id,vec3 p,vec3 light){
  if((ringMask&(1<<id))==0)return 1.;
- vec3 q=(spheres[id].xyz-spheres[6].xyz+p*spheres[id].w)/spheres[6].w;
+ vec3 q=(bodyDelta(id,6)+p*spheres[id].w)/spheres[6].w;
  return ringTransmission(q,light);
 }
 // A sampled finite solar disk also produces moving eclipse umbra/penumbra
@@ -420,7 +429,7 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
  }
  if(id<0)return;
  float radius=spheres[id].w;
- vec3 sunCenter=(spheres[0].xyz-spheres[id].xyz)/radius;
+ vec3 sunCenter=bodyDelta(0,id)/radius;
  vec3 trans=vec3(1.),scatter=vec3(0.);
  int steps=airQuality>=2?24:12;
  // Split at cloud boundaries so thin clouds cannot fall between air samples.
@@ -477,7 +486,7 @@ void primaryRings(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
  float r=spheres[6].w;vec3 origin=-spheres[6].xyz/r;
  vec4 cuts=ringIntervals(origin,ray,solid.t/r);
  if(cuts.y<=cuts.x&&cuts.w<=cuts.z)return;
- vec3 sunCenter=(spheres[0].xyz-spheres[6].xyz)/r;
+ vec3 sunCenter=bodyDelta(0,6)/r;
  vec3 lightSum=vec3(0.);float trans=1.;
  for(int j=0;j<2;j++){
   float lo=cuts[j*2],hi=cuts[j*2+1];if(hi<=lo)continue;
@@ -767,9 +776,13 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
  bool historySafe=hasState_&&jd==jd_&&bounces==bounces_&&reflected==reflected_&&atmosphere==atmosphere_&&clouds==clouds_&&quality==atmosphericQuality_;
  if(!hasState_||!sameCamera(cam,previous_)||jd!=jd_||bounces!=bounces_||reflected!=reflected_||atmosphere!=atmosphere_||quality!=atmosphericQuality_||clouds!=clouds_){samples_=0;previous_=cam;jd_=jd;bounces_=bounces;reflected_=reflected;atmosphere_=atmosphere;clouds_=clouds;atmosphericQuality_=quality;hasState_=true;}
  Vec observer=worldToEcliptic(cam.position);
- float spheres[N*4]{},spins[N]{};int nearest=0;double distance=1e30;
+ float spheres[N*4]{},spins[N]{},centersHigh[N*3]{},centersLow[N*3]{};int nearest=0;double distance=1e30;
+ std::array<Vec,N> bodyPositions{};
  for(int i=0;i<N;++i){
-  Vec p=solarBodyPosition(i,jd)-observer;double radius=solarBodyRadius(i)/auKm;
+  bodyPositions[i]=solarBodyPosition(i,jd);
+  Vec p=bodyPositions[i]-observer;double radius=solarBodyRadius(i)/auKm;
+  auto parts=splitPathPosition(bodyPositions[i]);
+  for(int j=0;j<3;++j){centersHigh[i*3+j]=parts.high[j];centersLow[i*3+j]=parts.low[j];}
   spheres[4*i]=float(p.x);spheres[4*i+1]=float(p.y);spheres[4*i+2]=float(p.z);spheres[4*i+3]=float(radius);spins[i]=float(bodySpin(i,jd));
   if(p.length()-radius<distance){distance=p.length()-radius;nearest=i;}
  }
@@ -823,15 +836,15 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   // Broad phase in double precision; masks are conservative across the
   // atmosphere and ring extent. Most bodies have no possible eclipse.
   for(int id=1;id<N;++id){
-   Vec here=solarBodyPosition(id,jd),sun=(here*-1).unit();double distance=here.length(),bodyR=solarBodyRadius(id)/auKm;
+   Vec here=bodyPositions[id],sun=(here*-1).unit();double distance=here.length(),bodyR=solarBodyRadius(id)/auKm;
    double angular=std::asin(std::min(1.,solarBodyRadius(0)/auKm/std::max(distance,1e-9)));
    for(int j=1;j<N;++j)if(j!=id){
-    Vec delta=solarBodyPosition(j,jd)-here;double along=delta.dot(sun),r=solarBodyRadius(j)/auKm;
+    Vec delta=bodyPositions[j]-here;double along=delta.dot(sun),r=solarBodyRadius(j)/auKm;
     if(along<=-bodyR*3||along>=distance+bodyR*3)continue;
     double reach=bodyR*3+r+std::max(0.,along)*std::tan(angular);
     if((delta-sun*along).length()<=reach)masks[id]|=1<<j;
    }
-   Vec saturn=solarBodyPosition(6,jd)-here;double along=saturn.dot(sun),ringR=solarBodyRadius(6)/auKm*2.42;
+   Vec saturn=bodyPositions[6]-here;double along=saturn.dot(sun),ringR=solarBodyRadius(6)/auKm*2.42;
    if(id==6||(along>-bodyR*3&&along<distance+bodyR*3&&(saturn-sun*along).length()<=bodyR*3+ringR+std::max(0.,along)*std::tan(angular)))ringMask|=1<<id;
   }
   uniform(trace_,"eclipseMask[0]",masks,SHADER_UNIFORM_INT,N);uniform(trace_,"ringMask",&ringMask,SHADER_UNIFORM_INT);
@@ -844,6 +857,7 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   uniform(trace_,"airQuality",&airQuality,SHADER_UNIFORM_INT);
   int cloudOn=clouds&&atmosphere&&cloudAtlas_?1:0;float phase=float(std::fmod((jd-2451545.)*.037,1.));
   uniform(trace_,"cloudsOn",&cloudOn,SHADER_UNIFORM_INT);uniform(trace_,"cloudPhase",&phase,SHADER_UNIFORM_FLOAT);
+  uniform(trace_,"centerHigh[0]",centersHigh,SHADER_UNIFORM_VEC3,N);uniform(trace_,"centerLow[0]",centersLow,SHADER_UNIFORM_VEC3,N);
   uniform(trace_,"spheres[0]",spheres,SHADER_UNIFORM_VEC4,N);uniform(trace_,"spins[0]",spins,SHADER_UNIFORM_FLOAT,N);
   uniform(trace_,"starDirections[0]",dirs,SHADER_UNIFORM_VEC4,8);uniform(trace_,"starFlux[0]",flux,SHADER_UNIFORM_VEC3,8);
   uniform(trace_,"viewport",viewport,SHADER_UNIFORM_VEC2);uniform(trace_,"sampleCount",&samples_,SHADER_UNIFORM_INT);uniform(trace_,"maxBounces",&bounces,SHADER_UNIFORM_INT);uniform(trace_,"reflectedOn",&reflect,SHADER_UNIFORM_INT);

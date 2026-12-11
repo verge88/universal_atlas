@@ -72,5 +72,9 @@ int main(){try{
  check(std::abs(integral-1.)<1e-5&&std::abs(meanCos-.72)<1e-6,"normalized HG phase and sampler");
  check(std::abs(mediumDistancePdf(10.,2.,true)*2.+mediumDistancePdf(10.,2.,false)*8.-1.)<1e-12,"cloud distance proposal normalized");
  check(std::abs(mediumDistancePdf(10.,0.,false)-.1)<1e-12,"clear air distance proposal");
+ Vec a{30.123456789,12.987654321,-8.123456789},b=a+Vec{2e-8,-4e-8,3e-8};
+ auto delta=splitPathDelta(splitPathPosition(b),splitPathPosition(a));
+ check((delta-(b-a)).length()<1e-12,"split heliocentric relative precision");
+ check(splitPathDelta(splitPathPosition(a),splitPathPosition(a)).length()==0.,"split identical coordinates");
  std::cout<<"Path transport math passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
