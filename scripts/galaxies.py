@@ -69,13 +69,13 @@ def parse(data):
         except (ValueError, TypeError, KeyError, AttributeError):
             continue
 
-def download(sql, timeout=45):
+def download(sql, timeout=30):
     params = urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": sql})
     req = Request(TAP_URL + "?" + params, headers={"User-Agent": "UniversalAtlas/0.11 (SDSS DR17 catalog)"})
     with urlopen(req, timeout=timeout) as response:
         return response.read()
 
-def download_async(sql, timeout=180):
+def download_async(sql, timeout=120):
     """Run a public NOIRLab TAP query asynchronously (UWS), then fetch its CSV result."""
     opener = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
@@ -114,7 +114,7 @@ def download_async(sql, timeout=180):
             if phase == "COMPLETED":
                 with request(job_url + "/results/result", request_timeout=90) as response:
                     data = response.read()
-                return gzip.decompress(data) if data.startswith(b"\\x1f\\x8b") else data
+                return gzip.decompress(data) if data.startswith(b"\x1f\x8b") else data
             if phase in ("ERROR", "ABORTED", "UNKNOWN"):
                 try:
                     with request(job_url + "/error", request_timeout=20) as response:
@@ -135,7 +135,7 @@ def download_async(sql, timeout=180):
             pass
 
 
-def download_skyserver(sql, timeout=45):
+def download_skyserver(sql, timeout=30):
     req = Request(SKY_URL + "?" + urlencode({"cmd": sql, "format": "csv"}),
                   headers={"User-Agent": "UniversalAtlas/0.11 (SDSS DR17 catalog)"})
     with urlopen(req, timeout=timeout) as response:
