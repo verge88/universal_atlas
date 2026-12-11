@@ -26,6 +26,13 @@ int main(){
   for(auto i:gaia.indices)check(isGaia(objects[i]),"no unmatched HYG in Gaia layer");
   auto planets=idx.select(cam,Mode::local,true,2,1000,800,8192,0);
   check(planets.indices.size()==1&&objects[planets.indices[0]].kind==Kind::exoplanet,"kind filter");
+  for(auto mode:{Mode::local,Mode::galactic,Mode::universe})for(bool useGaia:{false,true}){
+   auto sky=idx.select(cam,mode,useGaia,0,1000,800,8192,0);
+   check(std::none_of(sky.indices.begin(),sky.indices.end(),[&](auto i){return objects[i].kind==Kind::exoplanet;}),"photographic sky excludes host annotations");
+   auto hostLayer=idx.select(cam,mode,useGaia,2,1000,800,8192,0);
+   check(hostLayer.indices.size()==1&&objects[hostLayer.indices[0]].kind==Kind::exoplanet,"explicit host layer retained");
+  }
+  check(inLayer(objects[objects.size()-2],Mode::universe,false,0),"searched host can still be selected in sky mode");
   auto cosmic=idx.select(cam,Mode::cosmic,false,0,1000,800,8192,0);
   check(cosmic.indices.size()==1&&objects[cosmic.indices[0]].kind==Kind::galaxy,"galaxy layer");
   check(idx.select(cam,Mode::local,false,0,1000,800,0).indices.empty(),"zero budget");

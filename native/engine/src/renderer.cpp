@@ -56,8 +56,21 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   std::vector<std::size_t> drawIds(archiveIds->begin(),archiveIds->begin()+std::min(budget>selection.indices.size()?budget-selection.indices.size():std::size_t(0),archiveIds->size()));
   archiveStars_.draw(*archive,drawIds,cam,w,h,false,hdr,catalogHalos,catalogExposure);candidates_+=drawIds.size();
  }
- stars_.draw(objects,selection.indices,cam,w,h,false,hdr,catalogHalos,catalogExposure);
+ // Exoplanet entries are positions of their host systems, not emitters.
+ // Keep selected annotations pickable but never feed them into stellar HDR.
+ const bool hasHosts=std::any_of(selection.indices.begin(),selection.indices.end(),[&](auto id){return objects[id].kind==Kind::exoplanet;});
+ if(hasHosts){
+  std::vector<std::size_t> luminous; luminous.reserve(selection.indices.size());
+  for(auto id:selection.indices)if(objects[id].kind!=Kind::exoplanet)luminous.push_back(id);
+  stars_.draw(objects,luminous,cam,w,h,false,hdr,catalogHalos,catalogExposure);
+ }else stars_.draw(objects,selection.indices,cam,w,h,false,hdr,catalogHalos,catalogExposure);
  if(hdr)stellarHdr_.end(catalogExposure,catalogHalos&&inspection&&!hideSun,.65);
+ // The explicit host layer uses neutral hollow symbols after tone mapping.
+ // No emission, bloom or additive overlap for multi-planet systems.
+ if(hasHosts)for(auto id:selection.indices){
+  const auto& o=objects[id];if(o.kind!=Kind::exoplanet||int(id)==selected)continue;
+  if(auto p=cam.project(o.position,w,h);p&&onscreen(*p,w,h))DrawCircleLines(int(p->x),int(p->y),float(std::clamp(h/480.,1.5,3.)),Color{139,155,172,140});
+ }
  pickObjects_=&objects;pickIds_=std::move(selection.indices);pickCamera_=cam;pickWidth_=w;pickHeight_=h;
  if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)){
   const auto& o=objects[std::size_t(selected)];auto p=cam.project(o.position,w,h);
