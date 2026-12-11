@@ -4,6 +4,7 @@
 #include "atlas/orbital_relief.hpp"
 #include "atlas/scientific_maps.hpp"
 #include "atlas/orbital_air.hpp"
+#include "atlas/stellar_surface.hpp"
 #include "rlgl.h"
 #include <algorithm>
 #include <filesystem>
@@ -25,6 +26,8 @@ uniform vec3 starFlux[8];
 uniform float spins[15];
 uniform vec4 airProfile[15]; // H, outer altitude, density, reserved
 uniform vec3 airTint[15];
+uniform vec4 magneticProfile[15];
+uniform float auroraActivity[15],plasmaClock;
 uniform int airQuality,cloudsOn,cityOn,nightInspectionOn;
 uniform int eclipseMask[15],ringMask;
 uniform float cloudPhase;
@@ -292,6 +295,7 @@ vec3 airExtinction(int id){
 }
 vec3 airCoefficients(int id,float alt,out vec3 molecular,out vec3 aerosol){
  vec4 a=airProfile[id];
+ if(alt>=a.y||a.z<=0.){molecular=aerosol=vec3(0.);return vec3(0.);}
  float H=max(a.x,1e-6),tau=a.z*sqrt(H);
  molecular=airExtinction(id)*(.85*tau/H)*exp(-max(0.,alt)/H);
  aerosol=vec3(.15*tau/(.45*H)*exp(-max(0.,alt)/(.45*H)));
@@ -438,6 +442,68 @@ float cityPeak(vec3 n){
  vec2 local=clamp(uv,vec2(.5/1024.,.5/512.),vec2(1.-.5/1024.,1.-.5/512.));
  return textureLod(bodyAtlas,(vec2(3.)+local)/4.,0.).g;
 }
+// Emission per unit of planetary radius. Airglow is chemical/excitation
+// emission, independent of the inspection fill and incident sunlight.
+float emissionBand(float height,float center,float width){
+ float x=(height-center)/width;
+ return exp(-x*x);
+}
+vec3 upperEmission(int id,vec3 p,vec3 sunDir,vec3 axis,float oval,float activity,float time,float top){
+ float r=length(p),alt=r-1.;
+ if(top<=0.||alt<top*.15||alt>=top)return vec3(0.);
+ vec3 n=p/r;
+ float mu=dot(n,sunDir);
+ float night=1.-smoothstep(-.19,.05,mu);
+ float envelope=smoothstep(top*.15,top*.22,alt)*(1.-smoothstep(top*.85,top,alt));
+ vec3 result=vec3(0.);
+ if(id==3){
+  // Green O I-like layer near 95 km, red upper layer near 240 km.
+  float green=emissionBand(alt,.015,.003);
+  float red=emissionBand(alt,.038,.010);
+  result+=(vec3(.18,1.,.32)*green*.075+vec3(1.,.20,.12)*red*.012)*night;
+ }
+ if(activity>0.){
+  float lat=acos(clamp(abs(dot(n,axis)),0.,1.));
+  vec3 bx=normalize(cross(axis,abs(axis.z)>.95?vec3(1,0,0):vec3(0,0,1)));
+  vec3 by=cross(axis,bx);
+  float az=atan(dot(n,by),dot(n,bx));
+  float t=alt/top;
+  // Folded, vertically coherent curtains instead of a uniform oval.
+  float fold=.022*sin(az*7.+time*.22)+.010*sin(az*19.-time*.31);
+  float warped=lat-oval-fold-.016*(t-.35);
+  float width=.020+.014*t;
+  float main=exp(-pow(warped/width,2.));
+  float secondary=exp(-pow((warped+.047)/.013,2.))*.28;
+  float curtain=.34+.36*pow(.5+.5*sin(az*31.+time*.85+2.*sin(az*9.-time*.19)),2.)
+                    +.30*pow(.5+.5*sin(az*57.-time*.47),4.);
+  vec3 green=vec3(.10,1.,.25)*emissionBand(t,.33,.15);
+  vec3 red=vec3(1.,.12,.13)*emissionBand(t,.67,.20)*.35;
+  vec3 blue=vec3(.20,.15,1.)*emissionBand(t,.24,.085)*.22;
+  // Gas giant colors are illustrative visible-band proxies, not UV data.
+  if(id!=3){green=vec3(.28,.62,1.)*emissionBand(t,.35,.19);red=vec3(.70,.20,.90)*emissionBand(t,.66,.20)*.45;}
+  result+=(green+red+blue)*(main+secondary)*curtain*(.10+.90*night)*activity*.065/top;
+ }
+ return result*envelope;
+}
+void insertShellCuts(inout float cuts[10],int i,float b,float impact2,float radius,float lo,float hi){
+ float h=radius*radius-impact2;
+ if(h>0.){float r=sqrt(h);cuts[i]=clamp(b-r,lo,hi);cuts[i+1]=clamp(b+r,lo,hi);}
+ else{cuts[i]=hi;cuts[i+1]=hi;}
+}
+void sortShellCuts(inout float cuts[10]){
+ for(int i=1;i<10;i++){float x=cuts[i];int j=i-1;for(int k=0;k<9;k++){if(j<0||cuts[j]<=x)break;cuts[j+1]=cuts[j];j--;}cuts[j+1]=x;}
+}
+vec3 cityDiffuse(vec3 n,float altitude,vec3 sunDir){
+ if(cityOn==0||dot(n,sunDir)>-.015)return vec3(0.);
+ vec3 east=normalize(cross(abs(n.y)>.95?vec3(1,0,0):vec3(0,1,0),n)),north=cross(n,east);
+ float spread=max(.001,altitude*1.6);
+ vec3 result=cityRadiance(cityPeak(n),dot(n,sunDir))*.40;
+ vec3 q=normalize(n+east*spread);result+=cityRadiance(cityPeak(q),dot(q,sunDir))*.15;
+ q=normalize(n-east*spread);result+=cityRadiance(cityPeak(q),dot(q,sunDir))*.15;
+ q=normalize(n+north*spread);result+=cityRadiance(cityPeak(q),dot(q,sunDir))*.15;
+ q=normalize(n-north*spread);result+=cityRadiance(cityPeak(q),dot(q,sunDir))*.15;
+ return result;
+}
 void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
  int id=-1;float best=1e30,begin=0.,end=0.,b=0.;vec3 perp=vec3(0.);
  for(int i=1;i<15;i++){
@@ -446,7 +512,8 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
   vec3 q=spheres[i].xyz/r;
   float center=dot(q,ray);
   vec3 p=q-center*ray;
-  float h=(1.+a.y)*(1.+a.y)-dot(p,p);
+  float outer=1.+max(a.y,a.w);
+  float h=outer*outer-dot(p,p);
   if(h<=0.)continue;
   float root=sqrt(h),lo=max(-center,-root),hi=min(root,solid.t/r-center);
   if(hi<=lo||(center+lo)*r>=best)continue;
@@ -455,21 +522,23 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
  if(id<0)return;
  float radius=spheres[id].w;
  vec3 sunCenter=bodyDelta(0,id)/radius;
- vec3 trans=vec3(1.),scatter=vec3(0.);
+ vec3 trans=vec3(1.),scatter=vec3(0.),emitted=vec3(0.);
  int steps=airQuality>=2?24:12;
  // Split at cloud boundaries so thin clouds cannot fall between air samples.
- float cuts[6];cuts[0]=begin;cuts[5]=end;
- float ch=CLOUD_TOP*CLOUD_TOP-dot(perp,perp),ci=CLOUD_BASE*CLOUD_BASE-dot(perp,perp);
- if(id==3&&cloudsOn!=0&&ch>0.){
-  cuts[1]=clamp(-sqrt(ch),begin,end);cuts[4]=clamp(sqrt(ch),begin,end);
-  cuts[2]=clamp(-sqrt(max(0.,ci)),cuts[1],cuts[4]);cuts[3]=clamp(sqrt(max(0.,ci)),cuts[2],cuts[4]);
- }else for(int j=1;j<5;j++)cuts[j]=end;
+ float cuts[10];cuts[0]=begin;cuts[9]=end;
+ float impact2=dot(perp,perp);
+ insertShellCuts(cuts,1,0.,impact2,id==3&&cloudsOn!=0?CLOUD_BASE:0.,begin,end);
+ insertShellCuts(cuts,3,0.,impact2,id==3&&cloudsOn!=0?CLOUD_TOP:0.,begin,end);
+ insertShellCuts(cuts,5,0.,impact2,1.+airProfile[id].y,begin,end);
+ insertShellCuts(cuts,7,0.,impact2,1.+airProfile[id].w*.15,begin,end);
+ sortShellCuts(cuts);
  float multiPosition=mix(begin,end,rnd());
- for(int j=0;j<5;j++){
+ for(int j=0;j<9;j++){
  float lo=cuts[j],hi=cuts[j+1];if(hi<=lo)continue;
  float midRadius=length(ray*(.5*(lo+hi))-perp);
  bool cloudBand=id==3&&cloudsOn!=0&&midRadius>=CLOUD_BASE&&midRadius<=CLOUD_TOP;
- int count=clamp(int(ceil(float(steps)*(hi-lo)/max(end-begin,1e-8))),3,steps);
+ bool upper=airProfile[id].w>0.&&midRadius>=1.+airProfile[id].w*.15;
+ int count=clamp(int(ceil(float(steps)*(hi-lo)/max(end-begin,1e-8))),upper?min(12,steps):3,steps);
  if(cloudBand)count=clamp(count,airQuality>=2?8:4,airQuality>=2?16:8);
  float ds=(hi-lo)/float(count);
  int chosen=multiPosition>=lo&&multiPosition<hi?clamp(int((multiPosition-lo)/ds),0,count-1):-1;
@@ -478,6 +547,9 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
   vec3 p=ray*(lo+(float(k)+.5)*ds)-perp;
   float altitude=length(p)-1.;
   if(altitude<0.)continue;
+  vec4 mag=magneticProfile[id];
+  vec3 emission=upperEmission(id,p,normalize(sunCenter-p),mag.xyz,mag.w,auroraActivity[id],plasmaClock,airProfile[id].w);
+  if(altitude>=airProfile[id].y&&!cloudBand){vec3 e=trans*emission*ds;scatter+=e;emitted+=e;continue;}
   vec3 toSun=sunCenter-p;
   float sunRadius=spheres[0].w/radius;
   float omega=solidAngle(sunRadius,toSun);
@@ -496,9 +568,15 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
    if(visible>0.)source=SUN*omega*visible*lightTransmission(id,p,light)*scatteringSource(id,p,mu);
   }
   if(nightInspectionOn!=0&&cloud>0.&&solid.id==id)source+=vec3(.78,.89,1.)*(SUN.r*omega/PI)*inspectionLevel(id)*.75*inspectionNight(dot(normalize(p),light))*cloud;
+  if(id==3&&cityOn!=0&&altitude<.008&&dot(normalize(p),light)<-.015){
+   vec3 city=cityDiffuse(normalize(p),altitude,light);
+   source+=city*(mol*.06*(1.-smoothstep(.003,.008,altitude))+vec3(cloud*.22));
+  }
   if(airQuality>0&&k==chosen)source+=multipleAir(id,p,ray,sunCenter,sunRadius)*(end-begin)/ds;
   vec3 segment=exp(-sigma*ds);
-  scatter+=trans*source*(1.-segment)/max(sigma,vec3(1e-8));
+  vec3 integral=mix(vec3(ds),(1.-segment)/max(sigma,vec3(1e-8)),step(vec3(1e-5),sigma));
+  vec3 e=trans*emission*integral;
+  scatter+=trans*source*integral+e;emitted+=e;
   trans*=segment;
   if(max(trans.r,max(trans.g,trans.b))<.002)break;
  }
@@ -507,6 +585,7 @@ void primaryAir(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
  // The existing compositing target has scalar alpha, not RGB transmission.
  // Keep opaque hits opaque and use a mean optical coverage for empty sky.
  coverage=1.-(1.-coverage)*dot(trans,vec3(1./3.));
+ coverage=max(coverage,clamp(sqrt(max(0.,max(emitted.r,max(emitted.g,emitted.b)))),0.,1.));
 }
 void primaryRings(vec3 ray,Hit solid,inout vec3 radiance,inout float coverage){
  float r=spheres[6].w;vec3 origin=-spheres[6].xyz/r;
@@ -814,15 +893,15 @@ bool PathGpu::resize(int w,int h){
  }
  width_=w;height_=h;front_=0;TraceLog(LOG_INFO,"Path tracing RGBA32F: %dx%d",w,h);return true;
 }
-bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars,bool virtualTextures,int cacheMiB,bool atmosphere,int quality,bool clouds,bool nightInspection){
+bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars,bool virtualTextures,int cacheMiB,bool atmosphere,int quality,bool clouds,bool nightInspection,bool aurora,double plasmaTime,double plasmaActivity){
  if(!init())return false;
  scale=std::min(scale,quality==0?.50:quality==1?.75:1.);
  int w=std::max(1,int(GetScreenWidth()*std::clamp(scale,.25,1.))),h=std::max(1,int(GetScreenHeight()*std::clamp(scale,.25,1.)));
  if(!resize(w,h))return false;
  bool guidesOn=guides_.resize(w,h);
  bounces=std::clamp(bounces,1,6);quality=std::clamp(quality,0,2);
- bool historySafe=hasState_&&jd==jd_&&bounces==bounces_&&reflected==reflected_&&atmosphere==atmosphere_&&clouds==clouds_&&nightInspection==nightInspection_&&quality==atmosphericQuality_;
- if(!hasState_||!sameCamera(cam,previous_)||jd!=jd_||bounces!=bounces_||reflected!=reflected_||atmosphere!=atmosphere_||quality!=atmosphericQuality_||clouds!=clouds_||nightInspection!=nightInspection_){samples_=0;previous_=cam;jd_=jd;bounces_=bounces;reflected_=reflected;atmosphere_=atmosphere;clouds_=clouds;nightInspection_=nightInspection;atmosphericQuality_=quality;hasState_=true;}
+ bool historySafe=hasState_&&jd==jd_&&bounces==bounces_&&reflected==reflected_&&atmosphere==atmosphere_&&clouds==clouds_&&nightInspection==nightInspection_&&aurora==aurora_&&plasmaActivity==plasmaActivity_&&quality==atmosphericQuality_;
+ if(!hasState_||!sameCamera(cam,previous_)||jd!=jd_||bounces!=bounces_||reflected!=reflected_||atmosphere!=atmosphere_||quality!=atmosphericQuality_||clouds!=clouds_||nightInspection!=nightInspection_||aurora!=aurora_||plasmaActivity!=plasmaActivity_){samples_=0;previous_=cam;jd_=jd;bounces_=bounces;reflected_=reflected;atmosphere_=atmosphere;clouds_=clouds;nightInspection_=nightInspection;aurora_=aurora;plasmaActivity_=plasmaActivity;atmosphericQuality_=quality;hasState_=true;}
  Vec observer=worldToEcliptic(cam.position);
  float spheres[N*4]{},spins[N]{},centersHigh[N*3]{},centersLow[N*3]{};int nearest=0;double distance=1e30;
  std::array<Vec,N> bodyPositions{};
@@ -873,13 +952,13 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
  // Do not average samples made with different albedo residency.
  if(activeBody!=colorBody_||(activeBody>=0&&colorRevision_!=virtualColor_.revision())){samples_=0;historySafe=false;}
  colorBody_=activeBody;colorRevision_=virtualColor_.revision();
- if(samples_==0)denoiser_.reset();
+ if(samples_==0){denoiser_.reset();if(!historySafe)plasmaClock_=plasmaTime;}
  if(samples_<256){
   float dirs[32]{},flux[24]{};
   for(std::size_t i=0;i<std::min<std::size_t>(8,stars.size());++i){auto delta=stars[i].positionAu-observer;auto d=delta.unit(),f=stars[i].tint*stellarFlux(stars[i].luminosity,delta.length());
    dirs[4*i]=float(d.x);dirs[4*i+1]=float(d.y);dirs[4*i+2]=float(d.z);dirs[4*i+3]=1;flux[3*i]=float(f.x);flux[3*i+1]=float(f.y);flux[3*i+2]=float(f.z);}
   float viewport[]={float(w),float(h)};int reflect=reflected?1:0;
-  float air[N*4]{},tints[N*3]{};
+  float air[N*4]{},tints[N*3]{},magnetic[N*4]{},activity[N]{};
   int masks[N]{},ringMask=0;
   // Broad phase in double precision; masks are conservative across the
   // atmosphere and ring extent. Most bodies have no possible eclipse.
@@ -898,11 +977,17 @@ bool PathGpu::draw(const Camera& cam,double jd,int bounces,double scale,bool ref
   uniform(trace_,"eclipseMask[0]",masks,SHADER_UNIFORM_INT,N);uniform(trace_,"ringMask",&ringMask,SHADER_UNIFORM_INT);
   for(int id=0;id<N;++id){
    const auto& a=airProfiles[id];air[id*4]=float(a.scaleHeight);air[id*4+1]=float(a.thickness);air[id*4+2]=atmosphere?float(a.density):0.f;
+   auto mag=planetMagnetosphere(id);
+   double strength=atmosphere&&aurora?mag.strength*solarWindActivity(bodyPositions[id].length(),plasmaClock_,plasmaActivity):0.;
+   air[id*4+3]=float(planetEmissionTop(id,atmosphere,strength));
+   magnetic[id*4]=float(mag.axis.x);magnetic[id*4+1]=float(mag.axis.y);magnetic[id*4+2]=float(mag.axis.z);magnetic[id*4+3]=float(mag.oval);activity[id]=float(strength);
    tints[id*3]=float(a.tint.x);tints[id*3+1]=float(a.tint.y);tints[id*3+2]=float(a.tint.z);
   }
   int airQuality=atmosphere?quality:-1;
   uniform(trace_,"airProfile[0]",air,SHADER_UNIFORM_VEC4,N);uniform(trace_,"airTint[0]",tints,SHADER_UNIFORM_VEC3,N);
   uniform(trace_,"airQuality",&airQuality,SHADER_UNIFORM_INT);
+  float clock=float(std::fmod(plasmaClock_,6283.185307179586));
+  uniform(trace_,"magneticProfile[0]",magnetic,SHADER_UNIFORM_VEC4,N);uniform(trace_,"auroraActivity[0]",activity,SHADER_UNIFORM_FLOAT,N);uniform(trace_,"plasmaClock",&clock,SHADER_UNIFORM_FLOAT);
   int cloudOn=clouds&&atmosphere&&cloudAtlas_?1:0;float phase=float(std::fmod((jd-2451545.)*.037,1.));
   int cityOn=nightAtlas_?1:0,inspectionOn=nightInspection?1:0;
   uniform(trace_,"cityOn",&cityOn,SHADER_UNIFORM_INT);uniform(trace_,"nightInspectionOn",&inspectionOn,SHADER_UNIFORM_INT);

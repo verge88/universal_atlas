@@ -25,6 +25,7 @@ class PathGpu {
  int bounces_{};
  bool reflected_{},atmosphere_{},clouds_{},cloudAtlas_{},nightAtlas_{},nightInspection_{};
  int atmosphericQuality_{};
+ bool aurora_{};double plasmaActivity_{},plasmaClock_{};
  bool init();
  bool resize(int w,int h);
  void releaseTargets();
@@ -37,6 +38,6 @@ class PathGpu {
  int samples()const{return samples_;}
  int width()const{return width_;}
  int height()const{return height_;}
- bool draw(const Camera& camera,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars,bool virtualTextures=true,int cacheMiB=16,bool atmosphere=true,int quality=2,bool clouds=true,bool nightInspection=true);
+ bool draw(const Camera& camera,double jd,int bounces,double scale,bool reflected,bool adapt,double exposure,int selected,const std::vector<StellarEmitter>& stars,bool virtualTextures=true,int cacheMiB=16,bool atmosphere=true,int quality=2,bool clouds=true,bool nightInspection=true,bool aurora=true,double plasmaTime=0.,double plasmaActivity=1.);
 };
 }

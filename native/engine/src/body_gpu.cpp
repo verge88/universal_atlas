@@ -348,19 +348,56 @@ vec3 display(vec3 linear){
  vec3 c=clamp(1.-exp(-max(linear,vec3(0.))*1.6),0.,1.);
  return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
 }
-vec3 auroraEmission(vec3 p){
- float r=length(p);
- vec3 n=p/max(r,.001);
- float latitude=acos(clamp(abs(dot(n,magneticAxis)),0.,1.));
- float oval=(latitude-auroraOval)/.048;
- vec3 bx=normalize(cross(magneticAxis,vec3(0,0,1)));
- vec3 by=cross(magneticAxis,bx);
- float az=atan(dot(n,by),dot(n,bx));
- float curtain=.55+.25*sin(az*19.+auroraTime*.7)+.20*sin(az*43.-auroraTime*.4+sin(az*7.)*2.);
- float height=clamp((r-1.)/max(auroraHeight,.001),0.,1.);
- float vertical=smoothstep(0.,.16,height)*(1.-smoothstep(.4,1.,height));
- float night=1.-smoothstep(-.25,.25,dot(n,sun));
- return mix(vec3(.08,1.,.36),vec3(.65,.16,.85),height)*exp(-oval*oval)*vertical*curtain*(.16+.84*night);
+// Emission per unit of planetary radius. Airglow is chemical/excitation
+// emission, independent of the inspection fill and incident sunlight.
+float emissionBand(float height,float center,float width){
+ float x=(height-center)/width;
+ return exp(-x*x);
+}
+vec3 upperEmission(int id,vec3 p,vec3 sunDir,vec3 axis,float oval,float activity,float time,float top){
+ float r=length(p),alt=r-1.;
+ if(top<=0.||alt<top*.15||alt>=top)return vec3(0.);
+ vec3 n=p/r;
+ float mu=dot(n,sunDir);
+ float night=1.-smoothstep(-.19,.05,mu);
+ float envelope=smoothstep(top*.15,top*.22,alt)*(1.-smoothstep(top*.85,top,alt));
+ vec3 result=vec3(0.);
+ if(id==3){
+  // Green O I-like layer near 95 km, red upper layer near 240 km.
+  float green=emissionBand(alt,.015,.003);
+  float red=emissionBand(alt,.038,.010);
+  result+=(vec3(.18,1.,.32)*green*.075+vec3(1.,.20,.12)*red*.012)*night;
+ }
+ if(activity>0.){
+  float lat=acos(clamp(abs(dot(n,axis)),0.,1.));
+  vec3 bx=normalize(cross(axis,abs(axis.z)>.95?vec3(1,0,0):vec3(0,0,1)));
+  vec3 by=cross(axis,bx);
+  float az=atan(dot(n,by),dot(n,bx));
+  float t=alt/top;
+  // Folded, vertically coherent curtains instead of a uniform oval.
+  float fold=.022*sin(az*7.+time*.22)+.010*sin(az*19.-time*.31);
+  float warped=lat-oval-fold-.016*(t-.35);
+  float width=.020+.014*t;
+  float main=exp(-pow(warped/width,2.));
+  float secondary=exp(-pow((warped+.047)/.013,2.))*.28;
+  float curtain=.34+.36*pow(.5+.5*sin(az*31.+time*.85+2.*sin(az*9.-time*.19)),2.)
+                    +.30*pow(.5+.5*sin(az*57.-time*.47),4.);
+  vec3 green=vec3(.10,1.,.25)*emissionBand(t,.33,.15);
+  vec3 red=vec3(1.,.12,.13)*emissionBand(t,.67,.20)*.35;
+  vec3 blue=vec3(.20,.15,1.)*emissionBand(t,.24,.085)*.22;
+  // Gas giant colors are illustrative visible-band proxies, not UV data.
+  if(id!=3){green=vec3(.28,.62,1.)*emissionBand(t,.35,.19);red=vec3(.70,.20,.90)*emissionBand(t,.66,.20)*.45;}
+  result+=(green+red+blue)*(main+secondary)*curtain*(.10+.90*night)*activity*.065/top;
+ }
+ return result*envelope;
+}
+void insertShellCuts(inout float cuts[10],int i,float b,float impact2,float radius,float lo,float hi){
+ float h=radius*radius-impact2;
+ if(h>0.){float r=sqrt(h);cuts[i]=clamp(b-r,lo,hi);cuts[i+1]=clamp(b+r,lo,hi);}
+ else{cuts[i]=hi;cuts[i+1]=hi;}
+}
+void sortShellCuts(inout float cuts[10]){
+ for(int i=1;i<10;i++){float x=cuts[i];int j=i-1;for(int k=0;k<9;k++){if(j<0||cuts[j]<=x)break;cuts[j+1]=cuts[j];j--;}cuts[j+1]=x;}
 }
 float ringOpacity(float r,float footprint){
  float km=r*58232.;
@@ -376,9 +413,24 @@ float ringOpacity(float r,float footprint){
 // Integrate atmosphere and cloud extinction in the same front-to-back order.
 // Split at the cloud shell intersections so a thin layer is never missed by
 // widely spaced atmospheric samples along a grazing ray.
-void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,inout vec3 light,inout float trans){
+vec3 cityAt(vec3 n,float lod){
+ vec3 c=textureLod(nightMap,uvMap(n),lod).rgb;
+ return cityRadiance(max(c.r,max(c.g,c.b)),dot(n,sun));
+}
+vec3 cityDiffuse(vec3 n,float altitude){
+ if(nightOn<.5||dot(n,sun)>-.015)return vec3(0.);
+ vec3 east=normalize(cross(abs(n.y)>.95?vec3(1,0,0):vec3(0,1,0),n)),north=cross(n,east);
+ float spread=max(.001,altitude*1.6);
+ float lod=max(0.,log2(float(textureSize(nightMap,0).x)*spread/(2.*PI)));
+ vec3 c=cityAt(n,lod)*.40;
+ c+=.15*(cityAt(normalize(n+east*spread),lod)+cityAt(normalize(n-east*spread),lod)+cityAt(normalize(n+north*spread),lod)+cityAt(normalize(n-north*spread),lod));
+ return c;
+}
+void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,inout vec3 light,inout float trans,inout vec3 emitted){
  if(hi<=lo||trans<.002)return;
- int samples=cloudBand?cloudSamples:clamp(int(ceil(float(airSamples)*(hi-lo)/max(.001,airHeight*3.))),3,airSamples);
+ float midR=length(ray*(.5*(lo+hi))-center);
+ bool upper=auroraHeight>0.&&midR>1.+auroraHeight*.15;
+ int samples=cloudBand?cloudSamples:clamp(int(ceil(float(airSamples)*(hi-lo)/max(.001,airHeight*3.))),upper?min(12,airSamples):3,airSamples);
  float ds=(hi-lo)/float(max(samples,1));
  vec3 rayE=localVector(ray);
  float mu=dot(rayE,sun),g=.72;
@@ -392,6 +444,8 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
   vec3 q=localVector(ray*(lo+(float(i)+.5)*ds)-center);
   float r=length(q),alt=max(0.,r-1.);
   vec3 n=q/max(r,.001);
+  vec3 emission=upperEmission(bodyId,q,sun,magneticAxis,auroraOval,auroraStrength,auroraTime,auroraHeight);
+  if(r>=1.+airHeight&&!cloudBand){vec3 e=trans*emission*ds;light+=e;emitted+=e;continue;}
   float lightCos=dot(n,sun);
   float horizon=-sqrt(max(0.,1.-1./max(1.,r*r)));
   float lit=smoothstep(horizon-sunAngularRadius,horizon+sunAngularRadius,lightCos)*eclipseAt(q);
@@ -439,37 +493,42 @@ void volumeSegment(vec3 ray,float lo,float hi,float resolution,bool cloudBand,in
    cloudSource+=solarFlux*airTint*min(.10,verticalTau()*.6)*twilightSky(lightCos,scale,airHeight)*eclipseAt(q)*.7;
    cloudSource+=vec3(.78,.89,1.)*inspectionFill*.75*inspectionNight(lightCos);
   }
+  if(bodyId==3&&nightOn>.5&&lightCos<-.015&&alt<.008){
+   vec3 city=cityDiffuse(n,alt);
+   airSource+=city*.06*(1.-smoothstep(.003,.008,alt));
+   cloudSource+=city*.22;
+  }
   float extinction=airExt+cloudExt;
   float opacity=1.-exp(-extinction*ds);
   vec3 source=(airExt*airSource+cloudExt*cloudSource)/max(extinction,1e-7);
-  light+=trans*opacity*source;
+  vec3 e=trans*emission*(extinction>1e-5?opacity/extinction:ds);
+  light+=trans*opacity*source+e;emitted+=e;
   trans*=1.-opacity;
  }
 }
 void integrateWeather(vec3 ray,float b,float impact2,float solidLimit,float resolution,inout vec3 color,inout float alpha){
- float outer=max(1.+airHeight,cloudOn>.5?CLOUD_TOP:1.);
- if(airDensity<=0.&&cloudOn<.5)return;
+ float outer=max(1.+max(airHeight,auroraHeight),cloudOn>.5?CLOUD_TOP:1.);
+ if(airDensity<=0.&&cloudOn<.5&&auroraHeight<=0.)return;
  float h=outer*outer-impact2;if(h<=0.)return;
  float lo=max(0.,b-sqrt(h)),hi=min(solidLimit,b+sqrt(h));
  if(hi<=lo)return;
- float cuts[6];cuts[0]=lo;cuts[5]=hi;
- float ch=CLOUD_TOP*CLOUD_TOP-impact2,ci=CLOUD_BASE*CLOUD_BASE-impact2;
- if(cloudOn>.5&&ch>0.){
-  cuts[1]=clamp(b-sqrt(ch),lo,hi);
-  cuts[4]=clamp(b+sqrt(ch),lo,hi);
-  float inner=sqrt(max(0.,ci));
-  cuts[2]=clamp(b-inner,cuts[1],cuts[4]);
-  cuts[3]=clamp(b+inner,cuts[2],cuts[4]);
- }else{for(int j=1;j<5;j++)cuts[j]=hi;}
- vec3 light=vec3(0.);float trans=1.;
- for(int j=0;j<5;j++){
-  float a=cuts[j],z=cuts[j+1];
-  if(z<=a)continue;
+ float cuts[10];cuts[0]=lo;cuts[9]=hi;
+ insertShellCuts(cuts,1,b,impact2,cloudOn>.5?CLOUD_BASE:0.,lo,hi);
+ insertShellCuts(cuts,3,b,impact2,cloudOn>.5?CLOUD_TOP:0.,lo,hi);
+ insertShellCuts(cuts,5,b,impact2,1.+airHeight,lo,hi);
+ insertShellCuts(cuts,7,b,impact2,1.+auroraHeight*.15,lo,hi);
+ sortShellCuts(cuts);
+ vec3 light=vec3(0.),emitted=vec3(0.);float trans=1.;
+ for(int j=0;j<9;j++){
+  float a=cuts[j],z=cuts[j+1];if(z<=a)continue;
   float r=length(ray*(.5*(a+z))-center);
   bool band=cloudOn>.5&&r>=CLOUD_BASE&&r<=CLOUD_TOP;
-  volumeSegment(ray,a,z,resolution,band,light,trans);
+  volumeSegment(ray,a,z,resolution,band,light,trans,emitted);
  }
  float combined=1.-trans+alpha*trans;
+ // Scalar-alpha compositor cannot express pure additive light. Reserve a
+ // small coverage only for the accumulated emissive radiance.
+ combined=max(combined,clamp(sqrt(max(0.,max(emitted.r,max(emitted.g,emitted.b))*lightGain)),0.,1.));
  color=(light+color*alpha*trans)/max(combined,1e-6);alpha=combined;
 }
 void main(){
@@ -485,7 +544,7 @@ void main(){
  if(reliefOn==1){solid=reliefIntersection(ray,closest,b,impact2,t);if(!solid)t=1e8;}
  bool airHit=airDensity>0.&&ha>=0.&&b+sqrt(max(0.,ha))>0.;
  bool cloudHit=cloudOn>.5&&hc>=0.&&b+sqrt(max(0.,hc))>0.;
- bool auroraHit=auroraStrength>0.&&hm>=0.&&b+sqrt(max(0.,hm))>0.;
+ bool auroraHit=auroraHeight>0.&&hm>=0.&&b+sqrt(max(0.,hm))>0.;
  if(!solid&&!airHit&&!cloudHit&&!auroraHit&&ringOn<.5)discard;
  float focal=viewport.y/1.1547005;
  float resolution=focal/max(.001,length(center)-1.);
@@ -555,25 +614,7 @@ void main(){
   if(emissive>.5)color=pow(base,vec3(2.2))*4.*(.65+.35*sqrt(max(0.,-dot(ray,n))));
   alpha=1.;
  }
- if(airHit||cloudHit)integrateWeather(ray,b,impact2,t,resolution,color,alpha);
- if(auroraHit){
-  float lo=max(0.,b-sqrt(hm)),hi=solid?t:b+sqrt(hm);
-  float ds=max(0.,hi-lo)/6.;
-  vec3 emission=vec3(0.);
-  for(int i=0;i<6;i++){
-   vec3 z=ray*(lo+(float(i)+.5)*ds)-center;
-   vec3 p=axisRight*z.x+axisUp*z.y+axisForward*z.z;
-   emission+=auroraEmission(p)*ds/max(auroraHeight,.001);
-  }
-  emission*=auroraStrength*.20;
-  // Off-limb glow uses straight alpha to retain faint emissions.
-  float glow=clamp(max(emission.r,max(emission.g,emission.b)),0.,.8);
-  if(solid)color+=emission;
-  else if(glow>0.){
-   float combined=alpha+glow*(1.-alpha);
-   color=(color*alpha+emission)/max(combined,.0001);alpha=combined;
-  }
- }
+ if(airHit||cloudHit||auroraHit)integrateWeather(ray,b,impact2,t,resolution,color,alpha);
  if(ringOn>.5){
   vec3 rayE=axisRight*ray.x+axisUp*ray.y+axisForward*ray.z;
   vec3 centerE=axisRight*center.x+axisUp*center.y+axisForward*center.z;
@@ -623,7 +664,7 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  double distanceAu=position.length()*(world?pcAu:1.);
  double wind=solarWindActivity(distanceAu,plasmaTime_,plasmaActivity_);
  double auroraStrength=atmosphere_&&aurora_?magnetic.strength*wind:0.;
- double auroraHeight=auroraStrength>0.?std::max(air.thickness,.025):0.;
+ double auroraHeight=planetEmissionTop(id,atmosphere_,auroraStrength);
  bool useRelief=quality_>0&&(id==4||id==moonId)&&h/(2*std::tan(pi/6))*radius/std::max(radius,c.length()-radius)>100.;
  if(useRelief)prepareRelief(id,solarBodyRadius(id)*1000.);
  useRelief=useRelief&&relief_.id&&reliefBody_==id;

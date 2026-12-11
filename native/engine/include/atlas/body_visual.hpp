@@ -35,6 +35,13 @@ inline std::optional<PlanetRayInterval> planetReliefInterval(double b,double imp
  return range;
 }
 inline double planetReliefRoughness(int id){return id==4?.84:id==9?.92:.78;}
+// Upper emission shell is independent of inspection lighting; Earth airglow remains with aurora disabled.
+inline double planetEmissionTop(int id,bool atmosphere,double auroraStrength){
+ if(!atmosphere)return 0.;
+ if(id==3)return .060;
+ return auroraStrength>0.?.025:0.;
+}
+inline double planetEmissionBand(double altitude,double center,double width){double x=(altitude-center)/width;return std::exp(-x*x);}
 // Shared visual policy. Physical reflected-light transport is independent.
 inline double planetInspectionLevel(int id){return id<=0?0.:id==3?.045:id==4?.034:id>=2&&id<=8?.032:.018;}
 inline double planetNightMask(double mu,double lo=-.08,double hi=.025){

@@ -43,6 +43,10 @@ int main(){try{
   if(!std::isfinite(q)||q<twilightPrev-1e-12||q>1.)throw std::runtime_error("twilight monotonicity");
   twilightPrev=q;
  }
+ if(planetEmissionTop(3,true,0.)!=.060||planetEmissionTop(3,false,1.)!=0.||planetEmissionTop(9,true,0.)!=0.||planetEmissionTop(5,true,1.)!=.025)throw std::runtime_error("upper atmospheric emission shell");
+ if(planetEmissionBand(.015,.015,.003)!=1.||planetEmissionBand(.038,.015,.003)>1e-10||planetEmissionBand(.038,.038,.010)!=1.)throw std::runtime_error("separate upper emission bands");
+ auto glowLimb=planetRayInterval(3.,1.02*1.02,1.06,1e30);
+ if(!glowLimb||planetRayInterval(3.,1.02*1.02,1.016,1e30))throw std::runtime_error("upper glow above scattering atmosphere");
  constexpr double solarRadius=.003;
  if(planetSolarIncidence(-.1,solarRadius)!=0.||planetSolarIncidence(.5,solarRadius)!=.5||planetSolarIncidence(0.,solarRadius)<=0.)throw std::runtime_error("finite solar disk horizon");
  double prev=0.;for(int i=0;i<=200;++i){
