@@ -14,3 +14,4 @@ Milliquas v8 3C 273	3C 273	quasar	187.277916	2.052388	651947151	SIMBAD ICRS / li
 Gaia BH1	Gaia BH1	black_hole	262.17120816	-0.581099202	478	ESA Gaia / El-Badry et al. 2023	Confirmed binary; approximate heliocentric distance; BH mass 9.62 solar masses; https://www.esa.int/media/gaia-black-holes
 Gaia BH2	Gaia BH2	black_hole	207.56971624	-59.239005	1165	ESA Gaia / El-Badry et al. 2023	Confirmed binary; approximate heliocentric distance; BH mass 8.94 solar masses; https://www.esa.int/media/gaia-black-holes
 Gaia BH3	Gaia BH3	black_hole	294.827852301	-14.390190869	591	ESA Gaia / Gaia Collaboration 2024	Confirmed binary; approximate heliocentric distance; BH mass 32.7 solar masses; https://www.esa.int/media/gaia-black-holes
+Milky Way	Milky Way	galaxy	266.416817	-29.007825	8000	NASA Milky Way / ICRS Galactic center	Approximate 100000 light-year disk diameter; ExtentPc=15330; Morphology=3; https://science.nasa.gov/universe/galaxies/

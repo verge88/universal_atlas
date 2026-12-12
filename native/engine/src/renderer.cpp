@@ -49,6 +49,9 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   const double radius=illustrationRadiusPc(o);
   const Vec d=o.position-cam.position;
   if(radius<=0||d.dot(forward)+radius<=0)continue;
+  // The home galaxy encloses the Sun. Its external overview is illustrative;
+  // avoid painting that large volume over the local observed star field.
+  if(o.id=="Milky Way"&&d.length()<radius*1.05)continue;
   const double angular=radius/std::max(radius*.01,d.length());
   if(angular*focal<12.)continue;
   if(o.extentPc<=0&&extragalactic(o.kind)&&angular<.09&&int(id)!=selected)continue;

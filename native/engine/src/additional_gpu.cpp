@@ -59,7 +59,13 @@ void main(){
   float r=length(p),edge=1.-smoothstep(.72,1.,r);
   float f=uaFbm(p*5.+vec3(seed)),density=0.;vec3 color=tint;
   if(shape==4){density=1.8*pow(1.+r*r*22.,-2.4)*edge;color=mix(vec3(1.,.61,.29),vec3(.76,.84,1.),f);}
-  else if(shape==7){
+  else if(shape==7||shape==10){
+   if(shape==10){
+    // IAU north Galactic pole in the atlas equatorial coordinate frame.
+    vec3 north=normalize(vec3(-.867666,.455984,.198076));
+    vec3 a=normalize(cross(north,vec3(0.,1.,0.))),b=cross(a,north);
+    p=vec3(dot(p,a),dot(p,north),dot(p,b));
+   }
    float rr=length(p.xz),angle=atan(p.z,p.x)+seed;
    float arms=.5+.5*cos(2.*angle-5.*log(max(.08,rr)));
    float disk=exp(-rr*3.5-p.y*p.y*95.)*(.22+1.4*pow(arms,3.));
@@ -94,7 +100,7 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  if(c.z>0&&radius*h/(2*std::tan(pi/6)*c.z)<3.)return false;
  auto bounds=bodyBounds(c,radius,w,h);if(!bounds)return false;
  if(!shader_.id){shader_=LoadShaderFromMemory(nullptr,fs);if(!shader_.id||shader_.id==rlGetShaderIdDefault()){shader_={};failed_=true;TraceLog(LOG_WARNING,"Additional body shader unavailable; markers retained");return false;}TraceLog(LOG_INFO,"Additional object volume/surface shader ready");}
- int shape=planet?0:o.kind==Kind::asteroid?0:o.kind==Kind::dwarf?1:o.kind==Kind::comet?2:o.kind==Kind::cluster?4:o.kind==Kind::galaxy?(o.morphology<0?8:7):o.kind==Kind::galaxyCluster?9:o.id=="M57"?5:o.id=="M1"?6:3;
+ int shape=planet?0:o.kind==Kind::asteroid?0:o.kind==Kind::dwarf?1:o.kind==Kind::comet?2:o.kind==Kind::cluster?4:o.kind==Kind::galaxy?(o.id=="Milky Way"?10:o.morphology<0?8:7):o.kind==Kind::galaxyCluster?9:o.id=="M57"?5:o.id=="M1"?6:3;
  Vec tint=planet?Vec{.35,.52,.72}:shape==1?Vec{.57,.47,.35}:shape==2?Vec{.21,.19,.17}:shape==0?Vec{.36,.32,.28}:Vec{1.,.22,.48};
  float packed[15*4]{};int count=0;
  if(solid)for(const auto& body:blockers){

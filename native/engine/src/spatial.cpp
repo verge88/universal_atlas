@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <queue>
 #include <stdexcept>
 namespace ua {
 namespace {
@@ -72,9 +73,22 @@ SpatialSelection SpatialIndex::select(const Camera& cam,Mode mode,bool gaia,int 
   return inside(f,1e-12)&&inside(f*tx+r,0)&&inside(f*tx-r,0)&&inside(f*ty+u,0)&&inside(f*ty-u,0);
  };
  auto score=[&](const Node& n){return radius(n)*k/std::max(1e-12,(n.boundsCenter-cam.position).length()-radius(n));};
- struct Entry{int id;bool blocked;};std::vector<Entry> frontier;
+ struct Entry{int id;bool active;};
+ std::vector<Entry> frontier;
+ // A max-heap replaces the full frontier scan for every refinement. Ties use
+ // insertion order so a stationary camera retains deterministic point order.
+ using Candidate=std::pair<double,std::size_t>;
+ auto priority=[](Candidate a,Candidate b){return a.first!=b.first?a.first<b.first:a.second>b.second;};
+ std::priority_queue<Candidate,std::vector<Candidate>,decltype(priority)> pending(priority);
  std::size_t count=0;
- auto addRoot=[&](int g){int id=roots_[g];if(id<0)return;if(!intersects(nodes_[id])){++result.culled;return;}frontier.push_back({id,false});count+=nodes_[id].sample.size();};
+ auto append=[&](int id){
+  auto index=frontier.size();frontier.push_back({id,true});
+  const auto& n=nodes_[id];
+  if(std::any_of(n.children.begin(),n.children.end(),[](int c){return c>=0;})){
+   double value=score(n);if(value>threshold)pending.push({value,index});
+  }
+ };
+ auto addRoot=[&](int g){int id=roots_[g];if(id<0)return;if(!intersects(nodes_[id])){++result.culled;return;}append(id);count+=nodes_[id].sample.size();};
  auto addKind=[&](int g,Kind kind){if(filter==0||filter==int(kind)+1)addRoot(g);};
  if(mode==Mode::universe){
   if(filter==0||filter==1)addRoot(gaia?4:3);if(filter==0||filter==2)addRoot(5);if(filter==0||filter==3)addRoot(6);
@@ -83,17 +97,17 @@ SpatialSelection SpatialIndex::select(const Camera& cam,Mode mode,bool gaia,int 
   int offset=mode==Mode::local?0:3;if(filter==0||filter==1)addRoot(offset+(gaia?1:0));if(filter==0||filter==2)addRoot(offset+2);
  }else if(mode==Mode::cosmic){addKind(6,Kind::galaxy);addKind(9,Kind::galaxyCluster);addKind(10,Kind::quasar);}
  // Refine highest projected-size nodes, replacing parents atomically with visible children.
- while(!frontier.empty()){
-  std::size_t best=frontier.size();double bestScore=threshold;
-  for(std::size_t i=0;i<frontier.size();++i){const auto& n=nodes_[frontier[i].id];if(frontier[i].blocked||std::none_of(n.children.begin(),n.children.end(),[](int c){return c>=0;}))continue;double s=score(n);if(s>bestScore){best=i;bestScore=s;}}
-  if(best==frontier.size())break;
-  const auto& n=nodes_[frontier[best].id];std::vector<Entry> children;std::size_t next=0;
-  for(int id:n.children)if(id>=0){if(intersects(nodes_[id])){children.push_back({id,false});next+=nodes_[id].sample.size();}else ++result.culled;}
-  if(count-n.sample.size()+next>budget){frontier[best].blocked=true;continue;}
-  count=count-n.sample.size()+next;frontier.erase(frontier.begin()+best);frontier.insert(frontier.end(),children.begin(),children.end());
+ while(!pending.empty()){
+  const auto best=pending.top().second;pending.pop();
+  const auto& n=nodes_[frontier[best].id];
+  std::array<int,8> children{};std::size_t childCount=0,next=0;
+  for(int id:n.children)if(id>=0){if(intersects(nodes_[id])){children[childCount++]=id;next+=nodes_[id].sample.size();}else ++result.culled;}
+  if(count-n.sample.size()+next>budget)continue;
+  count=count-n.sample.size()+next;frontier[best].active=false;
+  for(std::size_t i=0;i<childCount;++i)append(children[i]);
  }
- result.tiles=frontier.size();result.indices.reserve(std::min(count,budget));
- for(auto item:frontier)for(auto id:nodes_[item.id].sample){if(result.indices.size()==budget)return result;result.indices.push_back(id);}
+ result.tiles=std::count_if(frontier.begin(),frontier.end(),[](Entry e){return e.active;});result.indices.reserve(std::min(count,budget));
+ for(auto item:frontier)if(item.active)for(auto id:nodes_[item.id].sample){if(result.indices.size()==budget)return result;result.indices.push_back(id);}
  return result;
 }
 }

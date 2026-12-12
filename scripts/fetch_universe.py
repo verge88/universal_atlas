@@ -353,6 +353,41 @@ def open_ngc():
                 o["extent_pc"]=o["distance"]*math.tan(math.radians(angular/120))
             yield o
 
+def athyg_stars():
+    # AT-HYG v3.2 magnitude-11 and nearby-star subset. Preserve the HYG
+    # cross-reference so existing named stars are not duplicated in that layer.
+    url="https://raw.githubusercontent.com/astronexus/ATHYG-Database/650346e2bc57f664eb411bc5f44ffd94b8006af2/data/subsets/athyg_32_reduced_m11.csv.gz"
+    compressed=public_bytes(url,timeout=180)
+    with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
+        reader=csv.DictReader(io.TextIOWrapper(stream,encoding="utf-8-sig"))
+        for row in reader:
+            dist=positive(row.get("dist"))
+            if not dist or dist>=100000 or not row.get("id"):
+                continue
+            try:
+                ra=float(row["ra"])*15
+            except (KeyError,ValueError,TypeError):
+                continue
+            ident="AT-HYG "+row["id"]
+            name=row.get("proper") or ("HIP "+row["hip"] if row.get("hip") else "TYC "+row["tyc"] if row.get("tyc") else ident)
+            o=record(ident,name,"star",ra,row.get("dec"),dist,"AT-HYG v3.2 / Astronexus (CC BY-SA 4.0)")
+            if not o:
+                continue
+            if row.get("hyg","").isdigit():
+                o["aliases"]=["HYG "+row["hyg"]]
+            o["distance_type"]="AT-HYG estimate; source "+row.get("dist_src","unknown")
+            for column,field,low,high,scale in (("mag","mag",-30,40,1),("absmag","absolute_magnitude",-30,40,1),
+                                               ("ci","color_index",-.5,3,.85 if row.get("mag_src")=="T" else 1)):
+                try:
+                    v=float(row.get(column,""))*scale
+                    if math.isfinite(v) and low<=v<=high:
+                        o[field]=v
+                except (TypeError,ValueError):
+                    pass
+            if row.get("mag_src")=="T":
+                o["note"]="Tycho VT photometry; color approximate from BT-VT"
+            yield o
+
 def fetch(source):
     alternatives={
         "hecate":[lambda:fetch_vizier(source),nanograv_galaxies],
@@ -361,7 +396,8 @@ def fetch(source):
         "pulsars":[mirrored_pulsars,lambda:fetch_vizier(source)],
         "quasars":[milliquas_archive,sdss_quasars,lambda:fetch_vizier(source)],
         "simbad":[lambda:fetch_vizier(source)],
-        "open_ngc":[open_ngc]
+        "open_ngc":[open_ngc],
+        "athyg":[athyg_stars]
     }
     errors=[]
     for acquire in alternatives[source]:
@@ -375,10 +411,17 @@ def fetch(source):
             print(f"{source}: source attempt failed: {error}",flush=True)
     raise RuntimeError("; ".join(errors))
 
-MINIMUM={"hecate":1000,"galaxy_clusters":100,"quasars":1000,"star_clusters":100,"pulsars":100,"simbad":10,"open_ngc":20}
+MINIMUM={"hecate":1000,"galaxy_clusters":100,"quasars":1000,"star_clusters":100,"pulsars":100,"simbad":10,"open_ngc":20,"athyg":100000}
 
-def update(source, directory):
+def update(source, directory, reuse=False):
     path=directory/(source+".json")
+    try:
+        if reuse and path.exists():
+            objects=json.loads(path.read_text(encoding="utf-8"))["objects"]
+            if len(objects)>=MINIMUM[source]:
+                return f"{source}: {len(objects)} cached | {objects[0]['source']}"
+    except (OSError,ValueError,KeyError,TypeError):
+        pass
     try:
         objects=fetch(source)
         temp=path.with_suffix(".tmp")
@@ -392,11 +435,12 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory",type=pathlib.Path,default=ROOT/"build/universe")
     parser.add_argument("--source",choices=MINIMUM,action="append")
+    parser.add_argument("--reuse",action="store_true",help="Reuse valid independent cached catalog layers")
     args=parser.parse_args()
     args.directory.mkdir(parents=True,exist_ok=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         results=[]
-        futures=[pool.submit(update,s,args.directory) for s in (args.source or MINIMUM)]
+        futures=[pool.submit(update,s,args.directory,args.reuse) for s in (args.source or MINIMUM)]
         for future in concurrent.futures.as_completed(futures):
             result=future.result();results.append(result);print(result,flush=True)
     (args.directory/"status.txt").write_text(" | ".join(r.split(" (")[0] for r in results),encoding="utf-8")

@@ -1,6 +1,7 @@
 import unittest
 import tempfile
 import json
+import gzip
 from pathlib import Path
 from scripts.fetch_universe import redshift_pc, galaxy_record, cosmological_record, cluster_record, pulsar_record, simbad_record
 from scripts.export_native import export
@@ -50,6 +51,14 @@ class ObservedCatalogTests(unittest.TestCase):
         with patch.object(universe,"public_bytes",return_value=b"#,NAME,,PSRJ,,RAJD,,DECJD,,P0,,,DIST,\n1,J0002+6216,ref,J0002+6216,ref,0.74238,0.1,62.26928,0.1,.115,0.1,ref,6.357,\n"):
             item=next(universe.mirrored_pulsars())
             self.assertAlmostEqual(item["distance"],6357)
+    def test_athyg_catalogue(self):
+        fixture="id,hyg,ra,dec,dist,proper,hip,tyc,mag,absmag,ci,mag_src,dist_src\n1,42,6,20,100,,123,1-2-3,11,6,.5,T,GAIA_DR3\n"
+        with patch.object(universe,"public_bytes",return_value=gzip.compress(fixture.encode())):
+            item=next(universe.athyg_stars())
+            self.assertEqual(item["ra"],90)
+            self.assertEqual(item["distance"],100)
+            self.assertEqual(item["aliases"],["HYG 42"])
+            self.assertAlmostEqual(item["color_index"],.425)
     def test_distant_gaia(self):
         self.assertIn("parallax < 1",query(100000,True))
         row=dict(source_id="9007199254740993",ra="0",dec="0",parallax=".1",parallax_over_error="10",phot_g_mean_mag="12")

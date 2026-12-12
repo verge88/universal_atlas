@@ -17,6 +17,7 @@ int main(){
   auto full=idx.select(cam,Mode::local,false,1,1000,800,8192,0);
   std::set<std::size_t> unique(full.indices.begin(),full.indices.end());
   check(unique.size()==full.indices.size(),"no duplicate parent/child samples");
+  check(idx.select(cam,Mode::local,false,1,1000,800,8192,0).indices==full.indices,"stationary frontier ordering");
   for(std::size_t i=0;i<1024;++i)check(unique.contains(i),"visible front star preserved at full refinement");
   check(full.culled>0,"frustum culls rear cells");
   auto limited=idx.select(cam,Mode::local,false,1,1000,800,256,0);

@@ -16,7 +16,7 @@ def query(limit, distant=False):
     if not 1 <= limit <= 100000:
         raise ValueError("limit must be 1..100000")
     parallax_filter = "parallax >= 0.05 AND parallax < 1" if distant else "parallax >= 1"
-    random_limit = 30000000 if distant else 10000000
+    random_limit = 10000000
     return (f"SELECT TOP {limit} source_id,ra,dec,parallax,parallax_over_error,phot_g_mean_mag,bp_rp "
             f"FROM gaiadr3.gaia_source WHERE random_index < {random_limit} "
             f"AND {parallax_filter} AND parallax_over_error >= 10 "

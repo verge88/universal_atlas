@@ -110,11 +110,11 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p build/universe
-          python -m scripts.gaia --distant --limit 100000 --output build/universe/gaia-distant.json
+          python -m scripts.gaia --distant --limit 30000 --output build/universe/gaia-distant.json
       - name: Fetch additional observed universe layers
         timeout-minutes: 12
         continue-on-error: true
-        run: python -m scripts.fetch_universe
+        run: python -m scripts.fetch_universe --reuse
       - uses: actions/cache/save@v4
         if: always()
         with:
