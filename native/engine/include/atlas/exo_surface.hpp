@@ -1,5 +1,6 @@
 #pragma once
 #include "atlas/core.hpp"
+#include "atlas/hydrology.hpp"
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -7,7 +8,7 @@ namespace ua {
 class ElevationGrid;
 struct SurfaceCamera;
 struct ExoWeather {double base{},top{},coverage{},seed{};};
-enum class ExoRegion {bareRock,dunes,grasslike,forestlike,tundra,snow,glacier,basalt,lava,river,canyon,shallowWater,deepWater,cloudBands};
+enum class ExoRegion {bareRock,dunes,grasslike,forestlike,tundra,snow,glacier,basalt,lava,river,canyon,shallowWater,deepWater,cloudBands,lake};
 const char* exoRegionName(ExoRegion region);
 enum class ExoBiome {airless,desert,temperate,ocean,ice,volcanic,gas};
 struct ExoSurface {
@@ -20,6 +21,9 @@ struct ExoSurface {
  int atmosphereProfile()const;
  ExoWeather weather()const;
  ExoRegion region(Vec direction)const;
+ bool hasDrainage()const{return ocean()||biome==ExoBiome::desert;}
+ std::shared_ptr<const Hydrology> hydrology()const;
+ double waterDepth(Vec direction,double bedM)const;
  double channel(Vec direction)const;
  double height(Vec direction)const;
  Vec color(Vec direction)const;

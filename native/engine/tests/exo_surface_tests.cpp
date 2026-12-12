@@ -17,7 +17,7 @@ int main(){try{
  for(int i=0;i<80;++i){auto d=cartesian(i*4.5,-70+i*1.75,1);double h=m.height(d);check(std::isfinite(h)&&std::abs(h)<=.006*m.radiusM&&dem->sample(d)==h&&same.height(d)==h,"deterministic bounded elevation");lo=std::min(lo,h);hi=std::max(hi,h);}
  check(hi-lo>100,"varied terrain");
  Tile t{0,0,-1,-1,2,1};auto mesh=buildPatch(t,m.radiusM,m.seed,12,m.ocean(),dem.get());auto tile=buildHeightTile(t,m.radiusM,m.seed,m.ocean(),dem.get());
- Vec d=cubeDirection(0,-1,-1),expected=d*(m.radiusM+(m.ocean()?std::max(0.,m.height(d)):m.height(d)));
+ Vec d=cubeDirection(0,-1,-1);double bedAtCorner=m.height(d);Vec expected=d*(m.radiusM+bedAtCorner+m.waterDepth(d,bedAtCorner));
  check((mesh.origin+Vec{mesh.positions[0],mesh.positions[1],mesh.positions[2]}-expected).length()<2,"CPU terrain field");
  check((tile.origin+heightTilePosition(tile,0,0)-expected).length()<.1,"GPU tile terrain field");
  SurfaceCamera cam;cam.reset(m.radiusM,m.seed);cam.dem=dem;cam.ocean=m.ocean();cam.position=d*m.radiusM*.9;cam.clampGround();check(cam.altitude()>1.99,"collision follows procedural field");
@@ -56,8 +56,18 @@ int main(){try{
  ExoSurface wet=m;wet.biome=ExoBiome::temperate;
  auto weather=wet.weather();check(weather.top>weather.base&&weather.coverage>0&&weather.coverage<1,"cloud shell");
  check(exoWeatherClock(2451546.)>exoWeatherClock(2451545.),"weather time");
- std::set<int> regions;double maxChannel=0.;
- for(int i=0;i<720;++i){auto d=cartesian(i*137.5-360*std::floor(i*137.5/360),-89+i*178./719,1);regions.insert(int(wet.region(d)));maxChannel=std::max(maxChannel,wet.channel(d));}
- check(regions.size()>=4&&maxChannel>.5,"regional diversity and drainage-like channels");
+ std::set<int> regions;
+ for(int i=0;i<720;++i){auto d=cartesian(i*137.5-360*std::floor(i*137.5/360),-89+i*178./719,1);regions.insert(int(wet.region(d)));}
+ check(regions.size()>=4,"regional diversity");
+ auto drainage=wet.hydrology();check(drainage&&drainage==wet.hydrology(),"cached immutable drainage grid");
+ bool river=false,lake=false;
+ for(int i=0;i<int(drainage->cells().size());++i){auto& cell=drainage->cells()[i];auto d=drainage->direction(i);
+  if(cell.downstream>=0&&cell.bed>0&&cell.runoff>=6.&&cell.spill-cell.bed<=1e-6&&wet.channel(d)>.9)river=true;
+  double bed=wet.height(d),depth=wet.waterDepth(d,bed);
+  if(bed>0&&cell.spill>cell.bed&&depth>0)lake=true;
+  if(river&&lake)break;
+ }
+ check(river&&lake,"routed river and elevated lake");
+ check(!gas.hydrology()&&gas.waterDepth({1,0,0},-100)==0,"gas has no hydrology");
  std::cout<<"Exoplanet procedural surface tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

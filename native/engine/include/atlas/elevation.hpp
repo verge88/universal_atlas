@@ -15,10 +15,11 @@ class ElevationGrid {
  std::vector<std::int16_t> values_;
  double scale_;
  std::function<double(Vec)> analytic_;
+ std::function<double(Vec,double)> water_;
  std::shared_ptr<const RegionalElevation> region_;
  std::shared_ptr<const RegionalElevationCache> regions_;
  public:
- explicit ElevationGrid(std::function<double(Vec)> analytic):w_(0),h_(0),scale_(1),analytic_(std::move(analytic)){if(!analytic_)throw std::runtime_error("Missing analytic elevation");}
+ explicit ElevationGrid(std::function<double(Vec)> analytic,std::function<double(Vec,double)> water={}):w_(0),h_(0),scale_(1),analytic_(std::move(analytic)),water_(std::move(water)){if(!analytic_)throw std::runtime_error("Missing analytic elevation");}
  ElevationGrid(std::size_t w,std::size_t h,std::vector<std::int16_t> v,double scale=1,std::shared_ptr<const RegionalElevation> region={},std::shared_ptr<const RegionalElevationCache> regions={}):w_(w),h_(h),values_(std::move(v)),scale_(scale),region_(std::move(region)),regions_(std::move(regions)){
   if(!std::isfinite(scale)||scale<=0||w<2||h<2||w>11520||w!=2*h||values_.size()!=w*h)throw std::runtime_error("Invalid DEM grid");
  }
@@ -33,6 +34,7 @@ class ElevationGrid {
   if(low>=-1000||high<=requiredHigh)return {};
   return std::make_shared<const ElevationGrid>(w,h,std::move(v),scale,std::move(region),std::move(regions));
  }
+ double waterDepth(Vec d,double bed)const{return water_?std::max(0.,water_(d,bed)):0.;}
  std::size_t width()const{return w_;}
  std::size_t height()const{return h_;}
  double metres(std::size_t x,std::size_t y)const{return scale_*values_.at(y*w_+x);}

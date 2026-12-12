@@ -212,41 +212,41 @@ in vec3 vertexPosition;
 uniform mat4 mvp;
 uniform vec3 patchOrigin,patchRelative,detailOrigin,cubeCenter,cubeU,cubeV;
 uniform vec2 atlasOffset;
-uniform float invRadius,centerRadius,centerHeight,tileSize,oceanOn,cloudClock,waveOn;
+uniform float invRadius,centerRadius,centerHeight,centerWater,tileSize,oceanOn,cloudClock,waveOn;
 uniform sampler2D terrainData;
 out vec3 worldPos,normal,relativePos,detailPos;
 out vec4 albedo;
 out vec2 pageUV;
 const float RES=32.;
-float sampleHeight(ivec2 p){return texelFetch(terrainData,ivec2(atlasOffset)+p+ivec2(1),0).r;}
+vec2 sampleHeight(ivec2 p){return texelFetch(terrainData,ivec2(atlasOffset)+p+ivec2(1),0).rg;}
 float waveHeight(vec3 p,float time,float spacing){
  float a=sin(dot(p,vec3(2.,0.,1.))*.0981747704-time*1.1)*.36*(1.-smoothstep(6.,14.,spacing));
  float b=sin(dot(p,vec3(-1.,1.,3.))*.0981747704-time*1.7)*.21*(1.-smoothstep(4.,9.,spacing));
  float c=sin(dot(p,vec3(5.,2.,-3.))*.0981747704-time*2.5)*.09*(1.-smoothstep(2.,5.,spacing));
  return a+b+c;
 }
-vec3 localPosition(ivec2 p,float drop,out vec3 radial,out float raw){
+vec3 localPosition(ivec2 p,float drop,out vec3 radial,out float raw,out float depth){
  vec2 uv=vec2(p)/RES-.5;
  vec3 delta=(cubeU*uv.x+cubeV*uv.y)*tileSize;
  float a=length(cubeCenter),b=length(cubeCenter+delta);
  float diff=(2.*dot(cubeCenter,delta)+dot(delta,delta))/(a+b);
  vec3 dd=delta/b-cubeCenter*(diff/(a*b));
  radial=cubeCenter/a+dd;
- float dh=sampleHeight(p);
- raw=centerHeight+dh;
- float heightDelta=oceanOn>.5?max(0.,raw)-max(0.,centerHeight):dh;
+ vec2 data=sampleHeight(p);float dh=data.x;
+ raw=centerHeight+dh;depth=oceanOn>.5?max(0.,data.y):0.;
+ float heightDelta=dh+depth-centerWater;
  vec3 v=dd*centerRadius+radial*(heightDelta-drop);
- if(oceanOn>.5&&raw<0.&&waveOn>.5)v+=radial*waveHeight(detailOrigin+v+radial*drop,cloudClock,tileSize/(RES*invRadius))*smoothstep(0.,2.,-raw);
+ if(depth>0.&&waveOn>.5)v+=radial*waveHeight(detailOrigin+v+radial*drop,cloudClock,tileSize/(RES*invRadius))*smoothstep(0.,2.,depth);
  return v;
 }
 void main(){
  ivec2 p=ivec2(vertexPosition.xy+.5);pageUV=vec2(p)/RES;
  float drop=vertexPosition.z>.5?max(.02,tileSize*.025/invRadius):0.;
- vec3 radial,temp;float raw,unused;
- vec3 v=localPosition(p,drop,radial,raw);
- vec3 u=localPosition(p+ivec2(1,0),0.,temp,unused)-localPosition(p-ivec2(1,0),0.,temp,unused);
- vec3 w=localPosition(p+ivec2(0,1),0.,temp,unused)-localPosition(p-ivec2(0,1),0.,temp,unused);
- bool water=oceanOn>.5&&raw<0.;
+ vec3 radial,temp;float raw,depth,unused,unusedDepth;
+ vec3 v=localPosition(p,drop,radial,raw,depth);
+ vec3 u=localPosition(p+ivec2(1,0),0.,temp,unused,unusedDepth)-localPosition(p-ivec2(1,0),0.,temp,unused,unusedDepth);
+ vec3 w=localPosition(p+ivec2(0,1),0.,temp,unused,unusedDepth)-localPosition(p-ivec2(0,1),0.,temp,unused,unusedDepth);
+ bool water=depth>0.;
  vec3 n=cross(u,w);normal=dot(n,n)<1e-18?radial:normalize(n);
  if(dot(normal,radial)<0.)normal=-normal;
  float h=raw*invRadius;
@@ -699,7 +699,7 @@ void PlanetShaders::colorPatch(const std::optional<std::array<float,4>>& uv){
 void PlanetShaders::heightPatch(const HeightTile& t,int slot){
  Shader s=ground();
  setVec(s,"cubeCenter",t.cubeCenter);setVec(s,"cubeU",t.axisU);setVec(s,"cubeV",t.axisV);
- setFloat(s,"centerRadius",t.centerRadius);setFloat(s,"centerHeight",t.centerHeight);setFloat(s,"tileSize",t.tile.size);setFloat(s,"oceanOn",t.ocean?1.:0.);
+ setFloat(s,"centerRadius",t.centerRadius);setFloat(s,"centerHeight",t.centerHeight);setFloat(s,"centerWater",t.centerWater);setFloat(s,"tileSize",t.tile.size);setFloat(s,"oceanOn",t.ocean?1.:0.);
  float xy[]={float((slot%heightAtlasColumns)*heightSide),float((slot/heightAtlasColumns)*heightSide)};
  SetShaderValue(s,GetShaderLocation(s,"atlasOffset"),xy,SHADER_UNIFORM_VEC2);
 }

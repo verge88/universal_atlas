@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <mutex>
+#include <list>
 namespace ua {
 namespace {
 std::uint32_t hash(std::uint32_t x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;return x^(x>>16);}
@@ -27,22 +29,13 @@ double broad(const ExoSurface& m,Vec d){
  Vec q=d*3.1;Vec warp{noise(q,m.seed+9),noise(q,m.seed+19),noise(q,m.seed+29)};
  return fbm(q+warp*.9,m.seed,5);
 }
-double channelField(const ExoSurface& m,Vec d){
- // Analytic drainage-like networks, not an integrated hydrological simulation.
- // Domain warp keeps valleys winding; a multiscale zero contour branches.
- Vec q=d*22.;
- Vec warp{fbm(q*.23,m.seed+101,3),fbm(q*.23,m.seed+103,3),fbm(q*.23,m.seed+107,3)};
- double f=std::abs(fbm(q+warp*3.2,m.seed+743,4));
- return (1-smooth(f/.075))*smooth((broad(m,d)+.12)*5.);
-}
 double relief(const ExoSurface& m,Vec d){
  double c=broad(m,d),ridge=1-std::abs(fbm(d*14.,m.seed+77,4));
  double mountains=std::pow(ridge,4)*smooth((c+.12)*3);
  // Erosion proxy: soften high slopes into worn ridges and carve narrow valleys.
  double erosion=smooth((ridge-.53)*2.1)*(.35+.65*smooth((c+.25)*2));
  double base=.0015*c+.0013*mountains*(1.-.40*erosion)+.00032*fbm(d*90.,m.seed+317,5);
- if(m.biome==ExoBiome::temperate||m.biome==ExoBiome::ocean||m.biome==ExoBiome::desert)
-  base-=channelField(m,d)*(m.biome==ExoBiome::desert?.00055:.00028);
+
  switch(m.biome){
  case ExoBiome::ocean:base-=.00055;break;
  case ExoBiome::temperate:base-=.00024;break;
@@ -103,27 +96,64 @@ ExoWeather ExoSurface::weather()const{
  }
 }
 double exoWeatherClock(double jd){return (jd-2451545.)*.025;}
-double ExoSurface::channel(Vec d)const{return channelField(*this,d.unit());}
-const char* exoRegionName(ExoRegion b){
- switch(b){case ExoRegion::bareRock:return "Bare rock";case ExoRegion::dunes:return "Dunes";case ExoRegion::grasslike:return "Grassland-like";case ExoRegion::forestlike:return "Forest-like";case ExoRegion::tundra:return "Tundra";case ExoRegion::snow:return "Snow";case ExoRegion::glacier:return "Glacier";case ExoRegion::basalt:return "Basalt";case ExoRegion::lava:return "Hot lava-like";case ExoRegion::river:return "River-like valley";case ExoRegion::canyon:return "Dry canyon";case ExoRegion::shallowWater:return "Shallow water";case ExoRegion::deepWater:return "Deep water";case ExoRegion::cloudBands:return "Cloud bands";}return "Unknown";
+std::shared_ptr<const Hydrology> ExoSurface::hydrology()const{
+ if(!hasDrainage())return {};
+ // Radius-independent normalized grid; eight recently used immutable worlds.
+ // Hot vertex sampling bypasses the mutex with a thread-local last lookup.
+ using Key=std::pair<std::uint32_t,ExoBiome>;
+ using Entry=std::pair<Key,std::shared_ptr<const Hydrology>>;
+ static std::mutex lock;static std::list<Entry> cache;
+ thread_local Entry last{};
+ const Key key{seed,biome};if(last.second&&last.first==key)return last.second;
+ std::lock_guard<std::mutex> guard(lock);
+ auto it=std::find_if(cache.begin(),cache.end(),[&](const Entry& e){return e.first==key;});
+ if(it==cache.end()){
+  const bool liquid=ocean();
+  auto grid=std::make_shared<const Hydrology>(192,96,liquid,[this](Vec d){return relief(*this,d);},[this,liquid](Vec d){
+   const double wet=.5+.5*fbm(d*7.,seed+661,4);
+   return (liquid?1.:.18)*(.2+1.6*wet)*(1.-.6*std::abs(d.y));
+  });
+  cache.emplace_front(key,std::move(grid));if(cache.size()>8)cache.pop_back();
+ }else cache.splice(cache.begin(),cache,it);
+ last=cache.front();return last.second;
 }
-ExoRegion ExoSurface::region(Vec d)const{
- d=d.unit();double h=relief(*this,d),lat=std::abs(d.y);
+double ExoSurface::waterDepth(Vec d,double bedM)const{
+ if(!ocean())return 0.;
+ auto grid=hydrology();auto s=grid->sample(d);
+ double lake=s.lakeMask>.5?std::max(0.,s.lakeLevel*radiusM-bedM)*smooth((s.lakeMask-.5)*8.):0.;
+ double river=s.river>.55?radiusM*s.riverDepth*.18*smooth((s.river-.55)/.45):0.;
+ return std::max({0.,-bedM,lake,river});
+}
+double ExoSurface::channel(Vec d)const{auto grid=hydrology();return grid?grid->sample(d).river:0.;}
+const char* exoRegionName(ExoRegion b){
+ switch(b){case ExoRegion::bareRock:return "Bare rock";case ExoRegion::dunes:return "Dunes";case ExoRegion::grasslike:return "Grassland-like";case ExoRegion::forestlike:return "Forest-like";case ExoRegion::tundra:return "Tundra";case ExoRegion::snow:return "Snow";case ExoRegion::glacier:return "Glacier";case ExoRegion::basalt:return "Basalt";case ExoRegion::lava:return "Hot lava-like";case ExoRegion::river:return "River-like valley";case ExoRegion::canyon:return "Dry canyon";case ExoRegion::shallowWater:return "Shallow water";case ExoRegion::deepWater:return "Deep water";case ExoRegion::cloudBands:return "Cloud bands";case ExoRegion::lake:return "Inland lake";}return "Unknown";
+}
+namespace {
+ExoRegion classify(const ExoSurface& model,Vec d,double h,const HydroSample& hyd){
+ double lat=std::abs(d.y);auto biome=model.biome;auto seed=model.seed;
  double wet=.5+.5*fbm(d*7.,seed+661,4),detail=.5+.5*fbm(d*28.,seed+561,4);
  switch(biome){
  case ExoBiome::gas:return ExoRegion::cloudBands;
  case ExoBiome::airless:return ExoRegion::bareRock;
- case ExoBiome::desert:return channel(d)>.55?ExoRegion::canyon:detail>.47?ExoRegion::dunes:ExoRegion::bareRock;
+ case ExoBiome::desert:return hyd.river>.55?ExoRegion::canyon:detail>.47?ExoRegion::dunes:ExoRegion::bareRock;
  case ExoBiome::volcanic:return detail>.67&&h>.0004?ExoRegion::lava:ExoRegion::basalt;
  case ExoBiome::ice:return wet>.4?ExoRegion::glacier:ExoRegion::snow;
  case ExoBiome::temperate:case ExoBiome::ocean:
   if(h<0)return h<-.00045?ExoRegion::deepWater:ExoRegion::shallowWater;
+  if(hyd.lakeMask>.5&&hyd.lakeLevel>h)return ExoRegion::lake;if(hyd.river>.55)return ExoRegion::river;
   if(lat+h*140>.86)return ExoRegion::snow;
   if(lat+h*140>.67)return ExoRegion::tundra;
-  if(channel(d)>.78&&wet>.35)return ExoRegion::river;
   return wet>.57?ExoRegion::forestlike:wet>.30?ExoRegion::grasslike:ExoRegion::dunes;
  }return ExoRegion::bareRock;
 }
+double modelHeight(const ExoSurface& m,Vec d,const HydroSample& s,bool fine){
+ if(!m.solid())return 0.;
+ double h=relief(m,d)+s.bedDelta-s.river*s.riverDepth*(m.biome==ExoBiome::desert?1.8:1.);
+ if(fine)h+=.000035*fbm(d*800.,m.seed+999,8)+.000002*fbm(d*30000.,m.seed+731,7);
+ return std::clamp(h,-.006,.006);
+}
+}
+ExoRegion ExoSurface::region(Vec d)const{d=d.unit();auto grid=hydrology();HydroSample hyd=grid?grid->sample(d):HydroSample{};return classify(*this,d,modelHeight(*this,d,hyd,true),hyd);}
 std::optional<double> exoEntryFraction(Vec from,Vec to,double radiusM){
  const double r=radiusM/metresPerPc*terrainEnterRatio;
  if(!(r>0))return {};
@@ -150,27 +180,26 @@ Camera exoHostCamera(const Camera& local,Vec orbit){Camera cam=local;cam.positio
 Camera exoAtlasCamera(const Camera& local,Vec host,Vec orbit){Camera cam=exoHostCamera(local,orbit);cam.position=host+cam.position;return cam;}
 Camera leaveExoFrame(const SurfaceCamera& s,Vec center,bool outside){return exoAtlasCamera(leaveExoLocalFrame(s,outside),center,{});}
 double ExoSurface::height(Vec d)const{
- if(!solid())return 0.;d=d.unit();
- // Analytic spherical field; fine octaves are evaluated only for requested
- // terrain vertices, not materialized as a planet-sized bitmap.
- double h=relief(*this,d)+.000035*fbm(d*800.,seed+999,8)+.000002*fbm(d*30000.,seed+731,7);
- return std::clamp(h,-.006,.006)*radiusM;
+ if(!solid())return 0.;d=d.unit();auto grid=hydrology();
+ return radiusM*modelHeight(*this,d,grid?grid->sample(d):HydroSample{},true);
 }
 Vec ExoSurface::color(Vec d)const{
  d=d.unit();double c=broad(*this,d),n=.5+.5*fbm(d*28.,seed+561,4);
- double h=solid()?relief(*this,d):0.;
+ auto grid=hydrology();HydroSample hyd=grid?grid->sample(d):HydroSample{};
+ double h=modelHeight(*this,d,hyd,false);auto region=classify(*this,d,h,hyd);
  switch(biome){
  case ExoBiome::gas:{
   double band=.5+.5*std::sin(d.y*39.+2.8*fbm(d*5.,seed+3,4));
   return blend({.31,.44,.62},{.86,.75,.56},.65*band+.35*n);
  }
  case ExoBiome::airless:return blend({.20,.19,.18},{.61,.58,.52},n);
- case ExoBiome::desert:return blend(blend({.37,.19,.10},{.82,.64,.37},n),{.28,.13,.075},channel(d)*.7);
- case ExoBiome::volcanic:return region(d)==ExoRegion::lava?blend({.24,.035,.01},{.8,.24,.055},n):blend({.10,.075,.07},{.34,.19,.12},smooth((c+.5)*1.6)*n);
+ case ExoBiome::desert:return blend(blend({.37,.19,.10},{.82,.64,.37},n),{.28,.13,.075},hyd.river*.7);
+ case ExoBiome::volcanic:return region==ExoRegion::lava?blend({.24,.035,.01},{.8,.24,.055},n):blend({.10,.075,.07},{.34,.19,.12},smooth((c+.5)*1.6)*n);
  case ExoBiome::ice:return blend({.34,.49,.59},{.88,.93,.97},smooth(n+.4*std::abs(d.y)));
  case ExoBiome::temperate:case ExoBiome::ocean:{
   if(h<0)return blend({.035,.13,.26},{.09,.32,.40},smooth(1+h*4500));
-  auto r=region(d);
+  auto r=region;
+  if(r==ExoRegion::lake)return blend({.035,.13,.26},{.09,.32,.40},smooth(1-std::max(0.,hyd.lakeLevel-h)/.00045));
   Vec land=r==ExoRegion::forestlike?blend({.11,.25,.13},{.26,.42,.18},n):
            r==ExoRegion::grasslike?blend({.27,.39,.17},{.48,.49,.25},n):
            r==ExoRegion::river?Vec{.12,.29,.34}:
@@ -182,7 +211,7 @@ Vec ExoSurface::color(Vec d)const{
 }
 std::shared_ptr<const ElevationGrid> exoElevation(const ExoSurface& m){
  if(!m.solid())return {};
- return std::make_shared<const ElevationGrid>(std::function<double(Vec)>([m](Vec p){return m.height(p);}));
+ return std::make_shared<const ElevationGrid>(std::function<double(Vec)>([m](Vec p){return m.height(p);}),std::function<double(Vec,double)>([m](Vec p,double bed){return m.waterDepth(p,bed);}));
 }
 std::vector<unsigned char> exoColorMap(const ExoSurface& m,int w,int h){
  if(w<4||h<2||w>2048||h>1024||w!=2*h)throw std::range_error("Invalid model map dimensions");

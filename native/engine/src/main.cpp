@@ -1116,7 +1116,13 @@ int main(int argc,char** argv){
       uiText("B return | WASD QE fly | RMB look",24,267,13,SKYBLUE);
      }else if(terrain){
       uiText(TextFormat("Altitude: %.2f m | seed %u",surface.altitude(),surface.seed),24,183,14,SKYBLUE);
-      if(effects.exoplanet)uiText(TextFormat("Model climate %.0f K%s | %s",effects.exoplanet->temperatureK,effects.exoplanet->temperatureAssumed?" (assumed)":" (equilibrium)",effects.exoplanet->radiusAssumed?"assumed radius":"catalog/model radius"),24,286,12,ORANGE);
+      if(effects.exoplanet){
+       auto& model=*effects.exoplanet;
+       if(auto drainage=model.hydrology()){
+        auto sample=drainage->sample(surface.radial());double bed=model.height(surface.radial()),depth=surface.ocean?model.waterDepth(surface.radial(),bed):0.;
+        uiText(TextFormat("Basin %d | runoff %.1f | water %.0f m",sample.basin,sample.runoff,depth),24,286,12,ORANGE);
+       }else uiText(TextFormat("Model climate %.0f K%s | %s",model.temperatureK,model.temperatureAssumed?" (assumed)":" (equilibrium)",model.radiusAssumed?"assumed radius":"catalog/model radius"),24,286,12,ORANGE);
+      }
       uiText(renderer.terrainPathActive()?TextFormat("Terrain path | %d spp | %zu patches",renderer.terrainPathSamples(),renderer.terrainTiles()):TextFormat("%s LOD %zu patches | %zu color pages",renderer.terrainGpuActive()?"GPU":"CPU",renderer.terrainTiles(),renderer.terrainColorCache()),24,204,13,LIGHTGRAY);
       uiText(effects.exoplanet?"P descend | O/B orbit":"P descend | O orbit | B return | N seed",24,225,13,LIGHTGRAY);
       

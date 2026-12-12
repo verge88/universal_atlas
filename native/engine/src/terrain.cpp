@@ -9,7 +9,8 @@ namespace {
 constexpr std::array<Vec,6> normals={Vec{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
 constexpr std::array<Vec,6> axesU={Vec{0,0,-1},{0,0,1},{1,0,0},{1,0,0},{1,0,0},{-1,0,0}};
 constexpr std::array<Vec,6> axesV={Vec{0,1,0},{0,1,0},{0,0,-1},{0,0,1},{0,1,0},{0,1,0}};
-double surfaceRadius(Vec d,double r,unsigned seed,bool ocean=false,const ElevationGrid* dem=nullptr){double h=dem?dem->sample(d)/r:terrainHeight(d,seed);return r*(1+(ocean?std::max(0.,h):h));}
+double waterDepth(Vec d,double bed,bool ocean,const ElevationGrid* dem){return ocean?std::max({0.,-bed,dem?dem->waterDepth(d,bed):0.}):0.;}
+double surfaceRadius(Vec d,double r,unsigned seed,bool ocean=false,const ElevationGrid* dem=nullptr){double h=dem?dem->sample(d):terrainHeight(d,seed)*r;return r+h+waterDepth(d,h,ocean,dem);}
 Vec normalAt(Vec d,unsigned seed,double radius,const ElevationGrid* dem){
  Vec a=(std::abs(d.y)<.9?Vec{0,1,0}:Vec{1,0,0}).cross(d).unit(),b=d.cross(a);
  constexpr double eps=2e-6;
@@ -40,7 +41,7 @@ SurfaceMesh buildPatch(const Tile& t,double radiusM,unsigned seed,int n,bool oce
  Vec center=cubeDirection(t.face,t.u+t.size*.5,t.v+t.size*.5);m.origin=center*surfaceRadius(center,radiusM,seed,ocean,dem);
  auto add=[&](int x,int y,double drop){
   Vec d=cubeDirection(t.face,t.u+t.size*x/n,t.v+t.size*y/n),p=d*(surfaceRadius(d,radiusM,seed,ocean,dem)-drop)-m.origin;
-  double h=dem?dem->sample(d)/radiusM:terrainHeight(d,seed);bool water=ocean&&h<0;Vec normal=water?d:normalAt(d,seed,radiusM,dem);
+  double h=dem?dem->sample(d)/radiusM:terrainHeight(d,seed);bool water=waterDepth(d,h*radiusM,ocean,dem)>0.;Vec normal=water?d:normalAt(d,seed,radiusM,dem);
   std::array<int,3> c=h<-.001?std::array<int,3>{48,91,130}:h>.002?std::array<int,3>{208,215,223}:std::array<int,3>{102,140,83};
   for(double a:{p.x,p.y,p.z})m.positions.push_back(float(a));
   for(double a:{normal.x,normal.y,normal.z})m.normals.push_back(float(a));
@@ -67,12 +68,12 @@ HeightTile buildHeightTile(const Tile& t,double radius,unsigned seed,bool ocean,
  h.cubeCenter=normals[t.face]+h.axisU*(t.u+t.size*.5)+h.axisV*(t.v+t.size*.5);
  Vec d=h.cubeCenter.unit();
  auto sample=[&](Vec p){return dem?dem->sample(p):terrainHeight(p,seed)*radius;};
- h.centerHeight=sample(d);h.centerRadius=radius+(ocean?std::max(0.,h.centerHeight):h.centerHeight);h.origin=d*h.centerRadius;
+ h.centerHeight=sample(d);h.centerWater=waterDepth(d,h.centerHeight,ocean,dem);h.centerRadius=radius+h.centerHeight+h.centerWater;h.origin=d*h.centerRadius;
  // Border samples use the same cube face extension: continuous across seams.
- h.heights.reserve(heightSide*heightSide);
+ h.heights.reserve(heightSide*heightSide);h.waterDepths.reserve(heightSide*heightSide);
  for(int y=-1;y<=heightResolution+1;++y)for(int x=-1;x<=heightResolution+1;++x){
   Vec p=cubeDirection(t.face,t.u+t.size*x/heightResolution,t.v+t.size*y/heightResolution);
-  h.heights.push_back(float(sample(p)-h.centerHeight));
+  double bed=sample(p);h.heights.push_back(float(bed-h.centerHeight));h.waterDepths.push_back(float(waterDepth(p,bed,ocean,dem)));
  }
  return h;
 }
@@ -85,7 +86,8 @@ Vec heightTilePosition(const HeightTile& t,int x,int y,bool skirt){
  Vec dd=delta/b-t.cubeCenter*(difference/(a*b));Vec n=direction+dd;
  // Raw heights are retained for water classification; compare with center radius.
  double raw=t.centerHeight+t.heights[std::size_t(y+1)*heightSide+x+1];
- double localRadius=t.radius+(t.ocean?std::max(0.,raw):raw);
+ double depth=t.waterDepths.empty()?(t.ocean?std::max(0.,-raw):0.):t.waterDepths[std::size_t(y+1)*heightSide+x+1];
+ double localRadius=t.radius+raw+depth;
  return dd*t.centerRadius+n*(localRadius-t.centerRadius-(skirt?std::max(.02,t.radius*t.tile.size*.025):0.));
 }
 TerrainGrid sharedTerrainGrid(){
