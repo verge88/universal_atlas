@@ -14,6 +14,7 @@
 #include "atlas/stellar.hpp"
 #include "atlas/exoplanet.hpp"
 #include "atlas/navigation.hpp"
+#include "atlas/object_inspector.hpp"
 #include "atlas/system_model.hpp"
 #include "atlas/exo_surface.hpp"
 #include "atlas/stellar_surface.hpp"
@@ -729,7 +730,7 @@ int main(int argc,char** argv){
    bool sciencePanel=science.prompt();
    double stellarClock=0;
    Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false,evolutionMagnetic=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
-   int selected=-1,filter=0,frames=0,lastTemporalFrame=-2;ClickDrag sceneDrag;bool orbitZoom=false;int navExo=-1,pendingExo=-1;ua::Camera localExo;Vec pendingOffset{};bool pendingInspect=false,localFlightActive=false;std::string activeHost;std::size_t budget=32768;std::string search,notice;
+   int selected=-1,filter=0,frames=0,lastTemporalFrame=-2;ClickDrag sceneDrag;InspectorState inspector;std::string inspectorHost;int inspectorPrimary=-1;bool orbitZoom=false;int navExo=-1,pendingExo=-1;ua::Camera localExo;Vec pendingOffset{};bool pendingInspect=false,localFlightActive=false;std::string activeHost;std::size_t budget=32768;std::string search,notice;
    // Solar-system picking IDs are disjoint from the bounded, replaceable
    // catalog tail. Never infer them from the current resident object count.
    constexpr int offset=10000000;
@@ -1070,7 +1071,7 @@ int main(int argc,char** argv){
      }
     }else{
      if(IsKeyPressed(KEY_ONE))preset(1);if(IsKeyPressed(KEY_TWO))preset(2);if(IsKeyPressed(KEY_THREE))preset(3);if(IsKeyPressed(KEY_FOUR))preset(4);if(IsKeyPressed(KEY_SIX))enterDeep();if(IsKeyPressed(KEY_SEVEN))enterBlack();if(IsKeyPressed(KEY_EIGHT))preset(8);if(IsKeyPressed(KEY_NINE))enterEvolution();
-     if(IsKeyPressed(KEY_H))hud=!hud;if(IsKeyPressed(KEY_Z))focus();if(IsKeyPressed(KEY_P)&&!terrain&&!deep&&!black)land();if(IsKeyPressed(KEY_F)&&!terrain)target(IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));if(IsKeyPressed(KEY_HOME))preset(2);
+     if(IsKeyPressed(KEY_H))hud=!hud;if(IsKeyPressed(KEY_I))inspector.expanded=!inspector.expanded;if(IsKeyPressed(KEY_Z))focus();if(IsKeyPressed(KEY_P)&&!terrain&&!deep&&!black)land();if(IsKeyPressed(KEY_F)&&!terrain)target(IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));if(IsKeyPressed(KEY_HOME))preset(2);
      if(IsKeyPressed(KEY_TAB)&&!terrain){filter=(filter+1)%(kindCount+1);selected=-1;renderer.clearHits();}
      if(IsKeyPressed(KEY_G)&&gaiaAvailable&&!terrain&&!deep&&!black){gaia=!gaia;selected=-1;renderer.clearHits();}
      if(IsKeyPressed(KEY_U)&&!terrain&&!deep&&!black&&!observedOnly){
@@ -1082,6 +1083,9 @@ int main(int argc,char** argv){
      if(IsKeyPressed(KEY_SPACE)&&!black&&!(deep&&evolution))rate=rate==0?prefs.timeRate:0;if(IsKeyPressed(KEY_LEFT_BRACKET))rate=rate==0?-1:rate-30;if(IsKeyPressed(KEY_RIGHT_BRACKET))rate=rate==0?1:rate+30;rate=std::clamp(rate,-365.,365.);
      if(IsKeyPressed(KEY_R))physical=!physical;
      auto delta=GetMouseDelta();delta.x*=float(prefs.sensitivity);delta.y*=float(prefs.sensitivity*(prefs.invertY?-1:1));float wheel=GetMouseWheelMove();
+     auto pointer=GetMousePosition();bool inspectorVisible=hud&&!deep&&!black&&selected>=0;
+     bool inspectorHover=inspectorVisible&&inspectorRect(uw,uh,inspector.expanded).contains(pointer.x/uiZoom,pointer.y/uiZoom);
+     if(inspectorHover){wheel=0;delta={};}
      if(black){
       if(IsKeyPressed(KEY_M))blackView.massPreset=(blackView.massPreset+1)%3;
       if(IsKeyPressed(KEY_T))prefs.lensing=blackView.lensing=!blackView.lensing;
@@ -1150,7 +1154,7 @@ int main(int argc,char** argv){
       if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];double rad=o.kind==Kind::star?estimatedRadiusPc(o):o.kind==Kind::exoplanet&&o.orbitAu>0?exoplanetSurface(o).radiusM/metresPerPc:0.;double dist=(cam.position-(o.kind==Kind::exoplanet&&o.orbitAu>0?exoCenter(selected,jd):o.position)).length();if(rad>0&&dist<20*rad)cam.speed=std::min(cam.speed,std::max(1e-10,(dist-rad)*.8));}
       cam.move(f,r,u,dt*prefs.movement,IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));
       }
-      auto mouse=GetMousePosition();bool inScene=!hud||((mouse.x/uiZoom>370||mouse.y/uiZoom>365)&&(mouse.x/uiZoom<uw-160||mouse.y/uiZoom>42+15*29)&&(selected<0||mouse.y/uiZoom<uh-112));
+      auto mouse=GetMousePosition();bool inScene=!hud||((mouse.x/uiZoom>370||mouse.y/uiZoom>(inspectorVisible&&inspector.expanded?150:365))&&(mouse.x/uiZoom<uw-160||mouse.y/uiZoom>42+15*29)&&!inspectorHover&&((notice.empty())||mouse.x/uiZoom>370||mouse.y/uiZoom<(inspectorVisible&&inspector.expanded?145:375)||mouse.y/uiZoom>(inspectorVisible&&inspector.expanded?187:417)));
       if(IsMouseButtonPressed(MOUSE_BUTTON_LEFT))sceneDrag.press(inScene);
       bool drag=IsMouseButtonDown(MOUSE_BUTTON_LEFT)&&sceneDrag.move(delta.x,delta.y);
       if(drag|| (orbitZoom&&wheel)){
@@ -1368,7 +1372,17 @@ int main(int argc,char** argv){
      opticsProbe.draw(probe,{0,1},testCam,w,h,false,hdr,true,0);if(hdr)opticsHdr.end(0,true,.65);
     }
     Camera2D uiCamera{};uiCamera.zoom=uiZoom;BeginMode2D(uiCamera);
+    const bool showInspector=hud&&!deep&&!black&&selected>=0&&(selected>=offset?selected-offset<=lastSolarBody:std::size_t(selected)<objects.size());
+    const bool compactHud=showInspector&&inspector.expanded;
     if(hud){
+     if(compactHud){
+      DrawRectangle(12,12,358,128,Color{11,20,37,235});DrawRectangle(12,12,3,128,SKYBLUE);
+      uiText("UNIVERSAL ATLAS",24,22,20,RAYWHITE);
+      uiText(terrain?TextFormat("Altitude %.2f m | pitch %.0f | roll %.0f",surface.altitude(),surface.pitch*180/pi,surface.roll*180/pi):TextFormat("JD %.2f | %.0f days/sec",jd,rate),24,49,13,SKYBLUE);
+      uiText(terrain?"WASD move | Q/E altitude | O orbit":"LMB orbit | RMB look | Z focus",24,70,13,LIGHTGRAY);
+      uiText("I inspector | H HUD | F10 settings | / search",24,91,13,LIGHTGRAY);
+      uiText(terrain?TextFormat("%zu patches | %zu pages | %zu props",renderer.terrainTiles(),renderer.terrainColorCache(),renderer.terrainScatterCount()):TextFormat("%zu candidates | %s",renderer.candidates(),prefs.proceduralUniverse?"mixed atlas":"observed only"),24,112,12,LIGHTGRAY);
+     }else{
      DrawRectangle(12,12,358,black?316:terrain&&effects.exoplanet?321:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.6",24,24,20,RAYWHITE);
      uiText(black?"Schwarzschild black hole":deep?(evolution?"Stellar evolution lab":deepName(deepKind)):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
      uiText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);uiText("P Land  6 Deep  7 Black hole  8 Universe  9 Evolution",24,99,15,LIGHTGRAY);
@@ -1427,16 +1441,59 @@ int main(int argc,char** argv){
      }
      if(prefs.showFps)uiText(TextFormat("%d FPS",GetFPS()),uw-95,12,16,LIME);if(prefs.showProvenance)uiText((dataStatus+" | "+std::to_string(observedCount)+" observed/local objects").c_str(),24,uh-16,12,LIGHTGRAY);
      if(deep&&!evolution){uiText(modelLabel.c_str(),24,uh-42,14,SKYBLUE);}
-     if(selected>=0&&!terrain&&!deep&&!black){DrawRectangle(12,uh-112,uw-24,100,Color{11,20,37,235});
-      if(selected>=offset){int i=selected-offset;const char* name=solarBodyName(i);uiText(name,24,uh-101,20,RAYWHITE);uiText(i>=moonId?"Approximate satellite orbit (not precision ephemeris)":"JPL approximate ephemerides (1800-2050)",24,uh-72,14,LIGHTGRAY);}
-      else{const auto& o=objects[std::size_t(selected)];uiText(o.name.c_str(),24,uh-102,20,RAYWHITE);uiText((o.id+" | "+o.source).c_str(),24,uh-76,15,isProcedural(o)?ORANGE:LIGHTGRAY);uiText(("Sun distance: "+units(o.distancePc)+(o.kind==Kind::exoplanet?(o.orbitAu>0?" | host position; illustrative orbit phase":" | host position"):extragalactic(o.kind)?" | check distance convention":"")).c_str(),24,uh-51,15,SKYBLUE);
-       if(o.kind==Kind::star&&o.luminositySolar>0){double t=stellarTemperature(o),r=estimatedRadiusPc(o);uiText(TextFormat("L ~ %.3g Lsun | T ~ %.0f K | R ~ %.3g Rsun | flux ~ %.3g W/m2",o.luminositySolar,t,r*pcAu*auKm/solarRadiusKm,stellarIrradiance(o.luminositySolar,(cam.position-o.position).length())),24,uh-28,13,SKYBLUE);}
-       else if(o.kind==Kind::exoplanet){auto model=exoplanetSurface(o);uiText(TextFormat("Synthetic surface: %s | %.0f K%s | %s",exoBiomeName(model.biome),model.temperatureK,model.temperatureAssumed?" assumed":" model",model.solid()?(o.orbitAu>0?"Shift+F approach / P land":"P land (model)"):"no solid ground"),24,uh-28,13,ORANGE);}
-       else if(o.kind==Kind::galaxy&&o.hasRedshift)uiText(TextFormat("z = %.5f +/- %.5f | comoving %s | flat LCDM",o.redshift,o.redshiftError,units(o.distancePc).c_str()),24,uh-28,13,SKYBLUE);
-       else if(o.kind!=Kind::star&&!o.note.empty())uiText(o.note.substr(0,160).c_str(),24,uh-28,13,LIGHTGRAY);}
      }
     }
-    if(searching||!notice.empty()){DrawRectangle(12,338,std::min(uw-24,358),48,Color{11,20,37,255});uiText((searching?"Search: "+search+"_ [Enter]":notice).c_str(),24,353,15,RAYWHITE);}
+    if(showInspector){
+     std::optional<double> distance;
+     if(terrain)distance=surface.position.length()/metresPerPc;
+     else if(auto pivot=selectedPivot())distance=((navExo>=0?localExo.position:cam.position)-pivot->first).length();
+     ObjectInfo info=selected>=offset?solarObjectInfo(selected-offset,jd,distance):catalogObjectInfo(objects[std::size_t(selected)],distance);
+     auto addInfo=[&](InfoTab tab,std::string label,std::string value,InfoOrigin origin=InfoOrigin::derived,int target=-1){info.page(tab).push_back({std::move(label),std::move(value),origin,target});};
+     if(terrain){
+      addInfo(InfoTab::overview,"Altitude",infoNumber(surface.altitude())+" m");
+      if(effects.exoplanet){const auto& model=*effects.exoplanet;
+       addInfo(InfoTab::overview,"Local region",exoRegionName(model.region(surface.radial())),InfoOrigin::model);
+       auto climate=exoClimate(model,jd);auto weather=sampleClimate(climate,surface.radial(),surface.groundRadius()-surface.radiusM);
+       if(climate.enabled){addInfo(InfoTab::overview,"Local temperature",infoNumber(weather.temperatureK)+" K",InfoOrigin::model);addInfo(InfoTab::overview,"Wind",infoNumber(weather.wind.length())+" m/s",InfoOrigin::model);}
+      }
+     }
+     if(selected>=offset){
+      int id=selected-offset,parent=id>=moonId?satelliteParent(id):id==0?0:id;
+      if(id>=moonId)addInfo(InfoTab::system,"Parent",solarBodyName(parent),InfoOrigin::reference,offset+parent);
+      else if(id>0)addInfo(InfoTab::system,"Primary","Sun",InfoOrigin::reference,offset);
+      if(id==0)for(int j=1;j<=8;++j)addInfo(InfoTab::system,"Planet",solarBodyName(j),InfoOrigin::reference,offset+j);
+      for(int j=moonId;j<=lastSolarBody;++j)if(satelliteParent(j)==parent)addInfo(InfoTab::system,"Satellite",solarBodyName(j),InfoOrigin::reference,offset+j);
+     }else{
+      const auto& o=objects[std::size_t(selected)];
+      if(std::size_t(selected)>=minorStart&&std::size_t(selected)<minorStart+minor.size()&&isMinor(o.kind)){
+       const auto& orbit=minor[std::size_t(selected)-minorStart];addInfo(InfoTab::orbit,"Semi-major axis",infoNumber(orbit.a)+" AU",InfoOrigin::catalog);addInfo(InfoTab::orbit,"Eccentricity",infoNumber(orbit.e),InfoOrigin::catalog);addInfo(InfoTab::orbit,"Inclination",infoNumber(orbit.i)+" deg",InfoOrigin::catalog);addInfo(InfoTab::orbit,"Period",infoNumber(365.25*std::pow(orbit.a,1.5))+" days");addInfo(InfoTab::orbit,"Elements epoch",infoNumber(orbit.epoch,10)+" JD",InfoOrigin::catalog);
+      }
+      auto sys=exoplanetSystems.find(o.hostName.empty()?o.id:o.hostName);if(sys==exoplanetSystems.end()&&o.hostName.empty())sys=exoplanetSystems.find(o.name);
+      if(sys!=exoplanetSystems.end()){
+       int primary=-1;
+       if(inspector.tab==InfoTab::system&&!o.hostName.empty()){
+        auto matches=[&](int index){return index>=0&&std::size_t(index)<objects.size()&&objects[index].kind==Kind::star&&!objects[index].localBody&&(objects[index].id==sys->first||objects[index].name==sys->first);};
+        if(inspectorHost!=sys->first||(inspectorPrimary>=0&&!matches(inspectorPrimary))){
+         inspectorHost=sys->first;auto it=std::find_if(objects.begin(),objects.end(),[&](const Object& candidate){return candidate.kind==Kind::star&&!candidate.localBody&&(candidate.id==sys->first||candidate.name==sys->first)&&(candidate.position-o.position).length()<1e-4;});
+         inspectorPrimary=it==objects.end()?-1:int(it-objects.begin());
+        }primary=inspectorPrimary;
+       }
+       addInfo(InfoTab::system,"Primary",sys->first,isProcedural(o)?InfoOrigin::model:InfoOrigin::catalog,primary);
+       std::size_t count=0;for(auto id:sys->second)if(id<objects.size()&&(prefs.proceduralUniverse||!isProcedural(objects[id])))++count;
+       addInfo(InfoTab::system,"Listed bodies",std::to_string(count));
+       for(auto id:sys->second){if(id>=objects.size()||int(id)==selected||(!prefs.proceduralUniverse&&isProcedural(objects[id])))continue;const auto& member=objects[id];
+        addInfo(InfoTab::system,infoType(member),member.name.empty()?member.id:member.name,isProcedural(member)?InfoOrigin::model:InfoOrigin::catalog,int(id));}
+      }
+     }
+     auto result=drawObjectInspector(info,inspector,inspectorRect(uw,uh,inspector.expanded),uiZoom,prefs.fontScale,terrain,!searching);
+     if(result.action==InspectorAction::focus)focus();
+     else if(result.action==InspectorAction::approach&&!terrain)target(true);
+     else if(result.action==InspectorAction::land)land();
+     else if(result.action==InspectorAction::orbit&&terrain)leaveTerrain();
+     else if(result.action==InspectorAction::select&&!terrain){selected=result.target;filter=0;orbitZoom=false;renderer.clearHits();}
+     if(compactHud){if(prefs.showFps)uiText(TextFormat("%d FPS",GetFPS()),uw-95,12,16,LIME);if(prefs.showProvenance)uiText(inspector_ui::fit(dataStatus,uw-24,12).c_str(),24,uh-16,12,LIGHTGRAY);}
+    }
+    if(searching||!notice.empty()){int y=compactHud?145:375;DrawRectangle(12,y,std::min(uw-24,358),42,Color{11,20,37,255});uiText(inspector_ui::fit(searching?"Search: "+search+"_ [Enter]":notice,330,15).c_str(),24,y+12,15,RAYWHITE);}
     if(hud&&!searching){
      const char* labels[]={"Solar system","Nearby stars","Stellar atlas","Galaxy survey","Land (P)","Deep space","Black hole","Settings (F10)","Auto quality","Save position","Load position","Back to atlas","Maps (F8)","Focus (Z)","Approach (Shift+F)"};
      for(int i=0;i<15;++i){
@@ -1452,7 +1509,7 @@ int main(int argc,char** argv){
       }
      }
     }
-    if(!smoke&&!inputTest&&hud){
+    if(!smoke&&!inputTest&&hud&&!compactHud){
      auto label=std::string("F8 maps | ")+science.status().substr(0,55);
      int y=terrain&&effects.exoplanet?340:336;DrawRectangle(12,y,std::min(uw-24,510),27,Color{11,20,37,235});uiText(label.c_str(),24,y+6,12,SKYBLUE);
     }
