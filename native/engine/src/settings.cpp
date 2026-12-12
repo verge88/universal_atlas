@@ -26,35 +26,35 @@ bool validSettings(const Settings& s){
      b.objectId.find_first_of("\r\n")!=std::string::npos||b.source.find_first_of("\r\n")!=std::string::npos||
      !std::isfinite(l.position.length())||l.position.length()<=0||l.position.length()>1.||
      !std::isfinite(l.yaw)||std::abs(l.yaw)>pi+1e-8||!std::isfinite(l.pitch)||std::abs(l.pitch)>pi/2||
-     !std::isfinite(l.speed)||l.speed<=0||l.speed>1e11)return false;
+     !std::isfinite(l.roll)||std::abs(l.roll)>pi+1e-8||!std::isfinite(l.speed)||l.speed<=0||l.speed>1e11)return false;
  }
- return validPreferences(s.prefs)&&std::isfinite(c.position.length())&&c.position.length()<=1e13&&std::isfinite(c.yaw)&&std::abs(c.yaw)<=pi+1e-8&&std::isfinite(c.pitch)&&std::abs(c.pitch)<=pi/2&&std::isfinite(c.speed)&&c.speed>=1e-10&&c.speed<=1e11&&std::isfinite(s.jd)&&s.jd>=minJD&&s.jd<=maxJD&&s.quality>=0&&s.quality<=2;
+ return validPreferences(s.prefs)&&std::isfinite(c.position.length())&&c.position.length()<=1e13&&std::isfinite(c.yaw)&&std::abs(c.yaw)<=pi+1e-8&&std::isfinite(c.pitch)&&std::abs(c.pitch)<=pi/2&&std::isfinite(c.roll)&&std::abs(c.roll)<=pi+1e-8&&std::isfinite(c.speed)&&c.speed>=1e-10&&c.speed<=1e11&&std::isfinite(s.jd)&&s.jd>=minJD&&s.jd<=maxJD&&s.quality>=0&&s.quality<=2;
 }
 std::optional<Settings> loadSettings(const std::filesystem::path& path){
  std::ifstream f(path);f.imbue(std::locale::classic());std::string magic;Settings s;int a,g,p,h;
- if(!(f>>magic)||(magic!="UA_SETTINGS_1"&&magic!="UA_SETTINGS_2"&&magic!="UA_SETTINGS_3"&&magic!="UA_SETTINGS_4"&&magic!="UA_SETTINGS_5"&&magic!="UA_SETTINGS_6"&&magic!="UA_SETTINGS_7"&&magic!="UA_SETTINGS_8"&&magic!="UA_SETTINGS_9"&&magic!="UA_SETTINGS_10"&&magic!="UA_SETTINGS_11"&&magic!="UA_SETTINGS_12"&&magic!="UA_SETTINGS_13"&&magic!="UA_SETTINGS_14"))return {};
+ if(!(f>>magic)||(magic!="UA_SETTINGS_1"&&magic!="UA_SETTINGS_2"&&magic!="UA_SETTINGS_3"&&magic!="UA_SETTINGS_4"&&magic!="UA_SETTINGS_5"&&magic!="UA_SETTINGS_6"&&magic!="UA_SETTINGS_7"&&magic!="UA_SETTINGS_8"&&magic!="UA_SETTINGS_9"&&magic!="UA_SETTINGS_10"&&magic!="UA_SETTINGS_11"&&magic!="UA_SETTINGS_12"&&magic!="UA_SETTINGS_13"&&magic!="UA_SETTINGS_14"&&magic!="UA_SETTINGS_15"))return {};
  if(!(f>>s.camera.position.x>>s.camera.position.y>>s.camera.position.z>>s.camera.yaw>>s.camera.pitch>>s.camera.speed>>s.jd>>s.quality>>a>>g>>p>>h))return {};
  for(int v:{a,g,p,h})if(v!=0&&v!=1)return {};
  s.automatic=a;s.gaia=g;s.physical=p;s.hud=h;
- if(magic=="UA_SETTINGS_2"||magic=="UA_SETTINGS_3"||magic=="UA_SETTINGS_4"||magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"||magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"){
+ if(magic=="UA_SETTINGS_2"||magic=="UA_SETTINGS_3"||magic=="UA_SETTINGS_4"||magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"||magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){
   auto& v=s.prefs;int vs,full,inv,fps,prov,air,cloud,sea,dust,stars,lens,disk,shift,motion;
   if(!(f>>v.fps>>v.windowSize>>vs>>full>>inv>>fps>>prov>>v.sensitivity>>v.movement>>v.timeRate>>air>>cloud>>sea>>dust>>stars>>lens>>disk>>shift>>motion))return {};
   for(int x:{vs,full,inv,fps,prov,air,cloud,sea,dust,stars,lens,disk,shift,motion})if(x!=0&&x!=1)return {};
   v.vsync=vs;v.fullscreen=full;v.invertY=inv;v.showFps=fps;v.showProvenance=prov;
   v.atmosphere=air;v.clouds=cloud;v.ocean=sea;v.dust=dust;v.modelStars=stars;v.lensing=lens;v.disk=disk;v.shift=shift;v.diskMotion=motion;
  }
- if(magic=="UA_SETTINGS_3"||magic=="UA_SETTINGS_4"||magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"||magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"){int bloom,detail,hdr;if(!(f>>s.prefs.exposure>>bloom>>detail>>hdr))return {};for(int v:{bloom,detail,hdr})if(v!=0&&v!=1)return {};s.prefs.bloom=bloom;s.prefs.materialDetail=detail;s.prefs.hdr=hdr;}
- if(magic=="UA_SETTINGS_4"||magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"||magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"){int safe;if(!(f>>safe)||(safe!=0&&safe!=1))return {};s.prefs.compatibility=safe;}
- if(magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"||magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"){int reflected,exposure;if(!(f>>s.prefs.uiScale>>s.prefs.fontScale>>reflected>>exposure)||(reflected!=0&&reflected!=1)||(exposure!=0&&exposure!=1))return {};s.prefs.reflectedLight=reflected;s.prefs.autoExposure=exposure;}
- if(magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"||magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"){int enabled;if(!(f>>enabled>>s.prefs.pathBounces>>s.prefs.pathScale)||(enabled!=0&&enabled!=1))return {};s.prefs.pathTracing=enabled;}
- if(magic=="UA_SETTINGS_7"||magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"){int detail,motion,corona;if(!(f>>detail>>motion>>corona>>s.prefs.starAnimationRate>>s.prefs.starActivity))return {};for(int v:{detail,motion,corona})if(v!=0&&v!=1)return {};s.prefs.starSurfaceDetail=detail;s.prefs.starAnimation=motion;s.prefs.starCorona=corona;}
- if(magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"){int contrast;if(!(f>>contrast>>s.prefs.solarBackgroundDim)||(contrast!=0&&contrast!=1))return {};s.prefs.solarSystemContrast=contrast;}
- if(magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"){int gpu;if(!(f>>gpu)||(gpu!=0&&gpu!=1))return {};s.prefs.gpuTerrain=gpu;}
- if(magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"){int enabled;if(!(f>>enabled>>s.prefs.textureCacheMiB)||(enabled!=0&&enabled!=1))return {};s.prefs.virtualTextures=enabled;}
- if(magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"){int safeStars;if(!(f>>safeStars)||(safeStars!=0&&safeStars!=1))return {};s.prefs.compatibilityStars=safeStars;}
- if(magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"){int fill;if(!(f>>fill)||(fill!=0&&fill!=1))return {};s.prefs.nightInspection=fill;}
- if(magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"){int generated;if(!(f>>generated)||(generated!=0&&generated!=1))return {};s.prefs.proceduralUniverse=generated;}
- if(magic=="UA_SETTINGS_14"){
+ if(magic=="UA_SETTINGS_3"||magic=="UA_SETTINGS_4"||magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"||magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){int bloom,detail,hdr;if(!(f>>s.prefs.exposure>>bloom>>detail>>hdr))return {};for(int v:{bloom,detail,hdr})if(v!=0&&v!=1)return {};s.prefs.bloom=bloom;s.prefs.materialDetail=detail;s.prefs.hdr=hdr;}
+ if(magic=="UA_SETTINGS_4"||magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"||magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){int safe;if(!(f>>safe)||(safe!=0&&safe!=1))return {};s.prefs.compatibility=safe;}
+ if(magic=="UA_SETTINGS_5"||magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"||magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){int reflected,exposure;if(!(f>>s.prefs.uiScale>>s.prefs.fontScale>>reflected>>exposure)||(reflected!=0&&reflected!=1)||(exposure!=0&&exposure!=1))return {};s.prefs.reflectedLight=reflected;s.prefs.autoExposure=exposure;}
+ if(magic=="UA_SETTINGS_6"||magic=="UA_SETTINGS_7"||magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){int enabled;if(!(f>>enabled>>s.prefs.pathBounces>>s.prefs.pathScale)||(enabled!=0&&enabled!=1))return {};s.prefs.pathTracing=enabled;}
+ if(magic=="UA_SETTINGS_7"||magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){int detail,motion,corona;if(!(f>>detail>>motion>>corona>>s.prefs.starAnimationRate>>s.prefs.starActivity))return {};for(int v:{detail,motion,corona})if(v!=0&&v!=1)return {};s.prefs.starSurfaceDetail=detail;s.prefs.starAnimation=motion;s.prefs.starCorona=corona;}
+ if(magic=="UA_SETTINGS_8"||magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){int contrast;if(!(f>>contrast>>s.prefs.solarBackgroundDim)||(contrast!=0&&contrast!=1))return {};s.prefs.solarSystemContrast=contrast;}
+ if(magic=="UA_SETTINGS_9"||magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){int gpu;if(!(f>>gpu)||(gpu!=0&&gpu!=1))return {};s.prefs.gpuTerrain=gpu;}
+ if(magic=="UA_SETTINGS_10"||magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){int enabled;if(!(f>>enabled>>s.prefs.textureCacheMiB)||(enabled!=0&&enabled!=1))return {};s.prefs.virtualTextures=enabled;}
+ if(magic=="UA_SETTINGS_11"||magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){int safeStars;if(!(f>>safeStars)||(safeStars!=0&&safeStars!=1))return {};s.prefs.compatibilityStars=safeStars;}
+ if(magic=="UA_SETTINGS_12"||magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){int fill;if(!(f>>fill)||(fill!=0&&fill!=1))return {};s.prefs.nightInspection=fill;}
+ if(magic=="UA_SETTINGS_13"||magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){int generated;if(!(f>>generated)||(generated!=0&&generated!=1))return {};s.prefs.proceduralUniverse=generated;}
+ if(magic=="UA_SETTINGS_14"||magic=="UA_SETTINGS_15"){
   int has;if(!(f>>has)||(has!=0&&has!=1))return {};
   if(has){
    ExoBookmark b;int ground;
@@ -62,6 +62,7 @@ std::optional<Settings> loadSettings(const std::filesystem::path& path){
    b.surface=ground;s.exoplanet=std::move(b);
   }
  }
+ if(magic=="UA_SETTINGS_15"){if(!(f>>s.camera.roll))return {};if(s.exoplanet&&!(f>>s.exoplanet->local.roll))return {};}
  f>>std::ws;if(!f.eof()||!validSettings(s))return {};return s;
 }
 bool saveSettings(const std::filesystem::path& path,const Settings& s){
@@ -69,10 +70,11 @@ bool saveSettings(const std::filesystem::path& path,const Settings& s){
  std::error_code ec;if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path(),ec);if(ec)return false;
  auto tmp=path;tmp+=".tmp";
  {std::ofstream f(tmp,std::ios::trunc);f.imbue(std::locale::classic());auto c=s.camera;
- f<<"UA_SETTINGS_14\n"<<std::setprecision(17)<<c.position.x<<' '<<c.position.y<<' '<<c.position.z<<' '<<c.yaw<<' '<<c.pitch<<' '<<c.speed<<' '<<s.jd<<' '<<s.quality<<' '<<s.automatic<<' '<<s.gaia<<' '<<s.physical<<' '<<s.hud<<'\n';
+ f<<"UA_SETTINGS_15\n"<<std::setprecision(17)<<c.position.x<<' '<<c.position.y<<' '<<c.position.z<<' '<<c.yaw<<' '<<c.pitch<<' '<<c.speed<<' '<<s.jd<<' '<<s.quality<<' '<<s.automatic<<' '<<s.gaia<<' '<<s.physical<<' '<<s.hud<<'\n';
  const auto& p=s.prefs;f<<p.fps<<' '<<p.windowSize<<' '<<p.vsync<<' '<<p.fullscreen<<' '<<p.invertY<<' '<<p.showFps<<' '<<p.showProvenance<<' '<<p.sensitivity<<' '<<p.movement<<' '<<p.timeRate<<' '<<p.atmosphere<<' '<<p.clouds<<' '<<p.ocean<<' '<<p.dust<<' '<<p.modelStars<<' '<<p.lensing<<' '<<p.disk<<' '<<p.shift<<' '<<p.diskMotion<<'\n';
  f<<p.exposure<<' '<<p.bloom<<' '<<p.materialDetail<<' '<<p.hdr<<'\n'<<p.compatibility<<'\n'<<p.uiScale<<' '<<p.fontScale<<' '<<p.reflectedLight<<' '<<p.autoExposure<<'\n'<<p.pathTracing<<' '<<p.pathBounces<<' '<<p.pathScale<<'\n'<<p.starSurfaceDetail<<' '<<p.starAnimation<<' '<<p.starCorona<<' '<<p.starAnimationRate<<' '<<p.starActivity<<'\n'<<p.solarSystemContrast<<' '<<p.solarBackgroundDim<<'\n'<<p.gpuTerrain<<'\n'<<p.virtualTextures<<' '<<p.textureCacheMiB<<'\n'<<p.compatibilityStars<<'\n'<<p.nightInspection<<'\n'<<p.proceduralUniverse<<'\n';
  f<<bool(s.exoplanet)<<'\n';if(s.exoplanet){const auto& b=*s.exoplanet;const auto& l=b.local;f<<std::quoted(b.objectId)<<' '<<std::quoted(b.source)<<' '<<b.surface<<' '<<l.position.x<<' '<<l.position.y<<' '<<l.position.z<<' '<<l.yaw<<' '<<l.pitch<<' '<<l.speed<<'\n';}
+ f<<c.roll<<'\n';if(s.exoplanet)f<<s.exoplanet->local.roll<<'\n';
  f.close();if(!f)return false;}
  std::filesystem::rename(tmp,path,ec);if(!ec)return true;
  // Preserve existing settings if replacement fails (e.g. permissions).

@@ -97,8 +97,9 @@ Vec galaxyRedshiftColor(const Object& galaxy){
  return stops[i]*(1.-u)+stops[i+1]*u;
 }
 Vec Camera::forward()const{return {std::cos(pitch)*std::sin(yaw),std::sin(pitch),std::cos(pitch)*std::cos(yaw)};}
-Vec Camera::right()const{return forward().cross({0,1,0}).unit();}
+Vec Camera::right()const{Vec f=forward(),r=f.cross({0,1,0}).unit(),u=r.cross(f).unit();return r*std::cos(roll)-u*std::sin(roll);}
 Vec Camera::up()const{return right().cross(forward()).unit();}
+void Camera::alignUp(Vec desired){roll=0;Vec f=forward(),p=desired-f*desired.dot(f);if(p.length()>1e-8)roll=std::atan2(p.dot(right()),p.dot(up()));}
 void Camera::lookAt(Vec t){Vec d=(t-position).unit();if(d.length()==0)return;yaw=std::atan2(d.x,d.z);pitch=std::clamp(std::asin(std::clamp(d.y,-1.,1.)),-pi*.499,pi*.499);}
 void Camera::turn(double dx,double dy){yaw=std::remainder(yaw-dx*.003,2*pi);pitch=std::clamp(pitch-dy*.003,-pi*.499,pi*.499);}
 void Camera::move(double f,double r,double u,double dt,bool boost){

@@ -21,7 +21,7 @@ struct SurfaceCamera {
  double radiusM=6371000;
  unsigned seed=42;
  Vec position{};
- double yaw{},pitch=-pi/2+.03;
+ double yaw{},pitch=-pi/2+.03,roll=0;
  bool descending=false,ocean=false;
  std::shared_ptr<const ElevationGrid> dem;
  double groundRadius()const;
@@ -31,6 +31,7 @@ struct SurfaceCamera {
  Vec north()const;
  Vec forward()const;
  Vec viewUp()const;
+ void alignUp(Vec desired);
  void turn(double dx,double dy);
  void move(double f,double r,double vertical,double dt,bool boost);
  void zoom(double wheel);

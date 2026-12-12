@@ -131,8 +131,9 @@ std::vector<Tile> readyTerrainFrontier(const std::vector<Tile>& wanted,const std
 Vec SurfaceCamera::radial()const{return position.length()>0?position.unit():Vec{1,0,0};}
 Vec SurfaceCamera::north()const{Vec n=Vec{0,1,0}-radial()*radial().y;if(n.length()<1e-7)n=Vec{0,0,1}-radial()*radial().z;return n.unit();}
 Vec SurfaceCamera::forward()const{Vec n=north(),e=n.cross(radial()).unit();return (n*std::cos(yaw)+e*std::sin(yaw))*std::cos(pitch)+radial()*std::sin(pitch);}
-Vec SurfaceCamera::viewUp()const{Vec n=north(),e=n.cross(radial()).unit();Vec h=n*std::cos(yaw)+e*std::sin(yaw);return radial()*std::cos(pitch)-h*std::sin(pitch);}
-void SurfaceCamera::reset(double r,unsigned s){if(!(r>0))throw std::range_error("Planet radius");radiusM=r;seed=s;position=Vec{.7,.4,.6}.unit()*(r*3);yaw=0;pitch=-pi/2+.03;descending=false;}
+Vec SurfaceCamera::viewUp()const{Vec n=north(),e=n.cross(radial()).unit();Vec h=n*std::cos(yaw)+e*std::sin(yaw);Vec u=radial()*std::cos(pitch)-h*std::sin(pitch);return u*std::cos(roll)+forward().cross(u).unit()*std::sin(roll);}
+void SurfaceCamera::alignUp(Vec desired){roll=0;Vec f=forward(),p=desired-f*desired.dot(f);if(p.length()>1e-8)roll=std::atan2(p.dot(f.cross(viewUp()).unit()),p.dot(viewUp()));}
+void SurfaceCamera::reset(double r,unsigned s){if(!(r>0))throw std::range_error("Planet radius");radiusM=r;seed=s;position=Vec{.7,.4,.6}.unit()*(r*3);yaw=0;pitch=-pi/2+.03;roll=0;descending=false;}
 double SurfaceCamera::groundRadius()const{return surfaceRadius(radial(),radiusM,seed,ocean,dem.get());}
 double SurfaceCamera::altitude()const{return position.length()-groundRadius();}
 void SurfaceCamera::clampGround(){Vec d=radial();double floor=surfaceRadius(d,radiusM,seed,ocean,dem.get())+2.;if(position.length()<floor)position=d*floor;}

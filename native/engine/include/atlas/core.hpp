@@ -50,11 +50,12 @@ std::string lowercase(std::string s);
 struct ScreenPoint { double x,y,depth; };
 struct Camera {
  Vec position{};
- double yaw{},pitch{},speed=1;
+ double yaw{},pitch{},speed=1,roll=0;
  Vec forward()const;
  Vec right()const;
  Vec up()const;
  void lookAt(Vec target);
+ void alignUp(Vec desired);
  void turn(double dx,double dy);
  void move(double f,double r,double u,double dt,bool boost);
  std::optional<ScreenPoint> project(Vec p,double width,double height,double fov=60)const;

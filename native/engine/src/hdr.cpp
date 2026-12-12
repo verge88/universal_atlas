@@ -9,7 +9,7 @@ constexpr const char* post=R"GLSL(#version 330 core
 in vec2 fragTexCoord;
 uniform sampler2D texture0;
 uniform vec2 pixelSize;
-uniform float exposure;
+uniform float exposure,opacity;
 uniform int bloomOn;
 uniform float bloomThreshold;
 uniform sampler2D bloomHalf,bloomQuarter,bloomEighth;
@@ -47,7 +47,7 @@ void main(){
   c+=glow*.30+dispersed*.045;
  }
  vec3 exposed=c*exp2(exposure);
- finalColor=vec4(colorLutOn==1?ocioDisplay(exposed):srgb(filmic(exposed)),1.);
+ finalColor=vec4(colorLutOn==1?ocioDisplay(exposed):srgb(filmic(exposed)),opacity);
 }
 )GLSL";
 constexpr const char* downsample=R"GLSL(#version 330 core
@@ -143,7 +143,7 @@ bool PlanetHdr::begin(int w,int h){
  }
  BeginTextureMode(target_);ClearBackground(BLACK);return true;
 }
-void PlanetHdr::end(double ev,bool bloom,double threshold){
+void PlanetHdr::end(double ev,bool bloom,double threshold,double opacity){
  EndTextureMode();
  float e=float(ev),pixel[]={1.f/width_,1.f/height_};
  float cutoff=float(std::max(.01,threshold));
@@ -165,6 +165,7 @@ void PlanetHdr::end(double ev,bool bloom,double threshold){
   }
   b=2;
  }
+ float alpha=float(std::clamp(opacity,0.,1.));SetShaderValue(post_,GetShaderLocation(post_,"opacity"),&alpha,SHADER_UNIFORM_FLOAT);
  SetShaderValue(post_,GetShaderLocation(post_,"exposure"),&e,SHADER_UNIFORM_FLOAT);
  SetShaderValue(post_,GetShaderLocation(post_,"pixelSize"),pixel,SHADER_UNIFORM_VEC2);
  SetShaderValue(post_,GetShaderLocation(post_,"bloomOn"),&b,SHADER_UNIFORM_INT);

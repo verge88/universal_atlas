@@ -41,6 +41,21 @@ using namespace ua;
 // Windows hybrid graphics hints, recognized by NVIDIA Optimus and AMD switchable graphics.
 extern "C" { __declspec(dllexport) unsigned long NvOptimusEnablement=1; __declspec(dllexport) int AmdPowerXpressRequestHighPerformance=1; }
 #endif
+struct ExoTransitionTarget {
+ RenderTexture2D target{};
+ ~ExoTransitionTarget(){if(target.id)UnloadRenderTexture(target);}
+ bool begin(int w,int h){
+  if(!target.id||target.texture.width!=w||target.texture.height!=h){
+   if(target.id)UnloadRenderTexture(target);target=LoadRenderTexture(w,h);
+   if(!IsRenderTextureValid(target)){if(target.id)UnloadRenderTexture(target);target={};return false;}
+   SetTextureFilter(target.texture,TEXTURE_FILTER_BILINEAR);
+  }
+  BeginTextureMode(target);ClearBackground(BLACK);return true;
+ }
+ void end(double opacity){
+  EndTextureMode();DrawTexturePro(target.texture,{0,0,float(target.texture.width),-float(target.texture.height)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{0,0},0,Color{255,255,255,static_cast<unsigned char>(std::lround(255*std::clamp(opacity,0.,1.)))});
+ }
+};
 static std::ofstream diagnostic;
 static std::mutex diagnosticMutex;
 static void logMessage(int level,const char* format,va_list args){
@@ -612,9 +627,9 @@ int main(int argc,char** argv){
    int selected=-1,filter=0,frames=0;int navExo=-1,pendingExo=-1;ua::Camera localExo;Vec pendingOffset{};std::size_t budget=32768;std::string search,notice;
    const int offset=int(objects.size());
    double jd=std::clamp(2440587.5+std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()/86400,minJD,maxJD),rate=0;
-   PlanetEffects effects;SurfaceCamera surface;surface.reset(6371000,42);std::size_t patchBudget=96;ua::Camera savedCamera;int savedSelected=-1;std::string surfaceName="Synthetic world";int linkedBody=0,linkedExo=-1;bool autoLinked=false;std::shared_ptr<const ElevationGrid> marsDem,lunarDem;bool triedMarsDem=false,triedLunarDem=false;
+   PlanetEffects effects;SurfaceCamera surface;surface.reset(6371000,42);std::size_t patchBudget=96;ua::Camera savedCamera;int savedSelected=-1;std::string surfaceName="Synthetic world";int linkedBody=0,linkedExo=-1;bool autoLinked=false;int previewExo=-1;SurfaceCamera exoPreview;std::shared_ptr<const ElevationGrid> previewDem;ExoTransitionTarget transitionTarget;std::shared_ptr<const ElevationGrid> marsDem,lunarDem;bool triedMarsDem=false,triedLunarDem=false;
    int quality=(smoke||inputTest)?1:2;bool autoQuality=false;QualityController adaptive;Preferences prefs;prefs.proceduralUniverse=!observedOnly;SettingsMenu settingsMenu;bool menuOpen=false;
-   auto go=[&](Vec p,double d,bool instant){navExo=pendingExo=-1;terrain=false;linkedBody=0;linkedExo=-1;autoLinked=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
+   auto go=[&](Vec p,double d,bool instant){navExo=pendingExo=-1;cam.roll=0;terrain=false;linkedBody=0;linkedExo=-1;autoLinked=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
    auto preset=[&](int p,bool instant=false){selected=-1;filter=0;go({},presetDistance(p),instant);};
    auto target=[&](bool inspect=false){if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=eclipticToWorld(solarBodyPosition(i,jd));go(p,i==0?(inspect?bodyFocusDistance(solarRadiusKm):stellarFocusDistance(solarRadiusKm/(auKm*pcAu))):bodyFocusDistance(solarBodyRadius(i)),false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},inspect?bodyFocusDistance(solarRadiusKm):stellarFocusDistance(solarRadiusKm/(auKm*pcAu)),false);return;}if(o.kind==Kind::exoplanet&&o.orbitAu>0){
      auto system=exoplanetSystems.find(o.hostName);Object model=o;
@@ -627,6 +642,10 @@ int main(int argc,char** argv){
    auto exoOrbit=[&](int index){Object p=objects.at(std::size_t(index));auto sys=exoplanetSystems.find(p.hostName);if(sys!=exoplanetSystems.end())p.position=objects[sys->second.front()].position;return p;};
    auto exoCenter=[&](int index,double epoch){return exoplanetPosition(exoOrbit(index),epoch);};
    auto syncExo=[&]{if(navExo>=0){auto orbit=exoOrbit(navExo);cam=exoAtlasCamera(localExo,orbit.position,exoplanetOffsetAt(orbit,jd));}};
+   auto prepareExo=[&](int index,const ExoSurface& model){
+    if(previewExo!=index){previewExo=index;previewDem=exoElevation(model);exoPreview.reset(model.radiusM,model.seed);exoPreview.dem=previewDem;}
+    exoPreview.ocean=prefs.ocean&&model.ocean();
+   };
    auto enterTerrain=[&](int automaticId=0,std::optional<Vec> entryRelative=std::nullopt){
     if(terrain)return;
     if(automaticId==0&&selected>=0&&selected<offset&&objects[std::size_t(selected)].kind==Kind::exoplanet&&!exoplanetSurface(objects[std::size_t(selected)]).solid()){notice="Model gas / ice giant: no solid surface";return;}
@@ -647,7 +666,7 @@ int main(int argc,char** argv){
      }
     }
     TraceLog(LOG_INFO,"Planet entry: compatibility=%d",int(prefs.compatibility));terrain=true;flight.cancel();renderer.clearHits();surface.reset(radius,seed);surface.dem.reset();
-    if(effects.exoplanet)surface.dem=exoElevation(*effects.exoplanet);
+    if(effects.exoplanet){if(linkedExo>=0){prepareExo(linkedExo,*effects.exoplanet);surface.dem=previewDem;}else surface.dem=exoElevation(*effects.exoplanet);}
     if(linkedBody==4){
      if(!triedMarsDem){triedMarsDem=true;marsDem=ElevationGrid::loadMola(std::filesystem::path(GetApplicationDirectory())/"data"/"elevation"/"mars-mola.img");if(marsDem)TraceLog(LOG_INFO,"MOLA Mars elevation loaded");else TraceLog(LOG_WARNING,"MOLA Mars elevation unavailable; synthetic relief");}
      surface.dem=marsDem;if(surface.dem)surfaceName="Mars / MOLA elevation + mapped color";
@@ -676,7 +695,7 @@ int main(int argc,char** argv){
       rel=rel.unit()*(radius*1.22/metresPerPc);if(rel.length()==0)rel={radius*1.22/metresPerPc,0,0};
       forward=rel.unit()*-1.;
      }
-     enterExoFrame(surface,rel,forward);
+     enterExoFrame(surface,rel,forward,navExo==linkedExo?localExo.up():cam.up());
     }
     navExo=pendingExo=-1;
     surface.clampGround();notice.clear();
@@ -889,7 +908,7 @@ int main(int argc,char** argv){
      else{
       const int f=int(IsKeyDown(KEY_W))-int(IsKeyDown(KEY_S)),r=int(IsKeyDown(KEY_D))-int(IsKeyDown(KEY_A)),u=int(IsKeyDown(KEY_E))-int(IsKeyDown(KEY_Q));
       if(f||r||u||wheel||IsMouseButtonDown(MOUSE_BUTTON_RIGHT)){flight.cancel();pendingExo=-1;}
-      if(navExo>=0&&navExo!=selected)navExo=-1;
+      if(navExo>=0&&navExo!=selected){navExo=-1;cam.roll=0;}
       if(navExo>=0){
        if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))localExo.turn(delta.x,delta.y);
        const double rad=exoplanetSurface(objects[std::size_t(navExo)]).radiusM/metresPerPc;
@@ -915,7 +934,17 @@ int main(int argc,char** argv){
      if(flying&&!flight.active&&pendingExo>=0&&selected==pendingExo){
       navExo=pendingExo;localExo=cam;localExo.position=pendingOffset;localExo.lookAt({});pendingExo=-1;
      }
-     if(navExo>=0&&navExo!=selected)navExo=-1;
+     if(navExo>=0&&navExo!=selected){navExo=-1;cam.roll=0;}
+     // Acquire a local frame before entering the overlap, including manual approaches.
+     if(navExo<0&&!flight.active&&selected>=0&&selected<offset){
+      const auto& o=objects[std::size_t(selected)];
+      if(o.kind==Kind::exoplanet&&o.orbitAu>0){
+       const auto model=exoplanetSurface(o);Vec relative=cam.position-exoCenter(selected,jd);
+       if(relative.length()>0&&relative.length()<4*model.radiusM/metresPerPc){
+        navExo=selected;localExo=cam;localExo.position=relative;
+       }
+      }
+     }
      syncExo();
     }
     // Allow flight through the corona, but stop manual motion before the opaque
@@ -956,7 +985,7 @@ int main(int argc,char** argv){
        {Vec guarded=from+(to-from)*std::max(0.,*fraction-1e-8);if(navExo==selected){localExo.position=guarded;syncExo();}else cam.position=center+guarded;}
      }
     }
-    if(!terrain&&!deep&&!black&&!flight.active&&navExo>=0&&localExo.position.length()>2000*exoplanetSurface(objects[std::size_t(navExo)]).radiusM/metresPerPc)navExo=-1;
+    if(!terrain&&!deep&&!black&&!flight.active&&navExo>=0&&localExo.position.length()>2000*exoplanetSurface(objects[std::size_t(navExo)]).radiusM/metresPerPc){navExo=-1;cam.roll=0;}
     if(terrain&&linkedExo>=0){
      effects.actualSun=exoplanetOffsetAt(exoOrbit(linkedExo),jd).unit()*-1.;
      if(beganTerrain&&surface.position.length()>=surface.radiusM*terrainExitRatio)leaveTerrain();
@@ -973,6 +1002,25 @@ int main(int argc,char** argv){
     if(!solar||!prefs.pathTracing)pathRenderer.invalidate();
     BeginDrawing();ClearBackground(Color{3,6,14,255});
     if(prefs.starAnimation)stellarClock+=std::min(.1,double(dt))*prefs.starAnimationRate;
+    auto drawTerrainFrame=[&](const SurfaceCamera& view,PlanetEffects renderEffects,double alpha,bool preview){
+     renderEffects.exposure=prefs.exposure;renderEffects.bloom=prefs.bloom;renderEffects.materialDetail=prefs.materialDetail;
+     renderEffects.compatibility=prefs.compatibility;renderEffects.gpuTerrain=prefs.gpuTerrain&&!safeLaunch;renderEffects.virtualTextures=prefs.virtualTextures&&!safeLaunch;renderEffects.textureCacheMiB=prefs.textureCacheMiB;
+     renderEffects.pathTracing=prefs.pathTracing&&!safeLaunch;renderEffects.pathBounces=prefs.pathBounces;renderEffects.pathScale=std::min(prefs.pathScale,quality==0?.50:quality==1?.75:1.);renderEffects.pathReflected=prefs.reflectedLight;
+
+     // Keep the overlap rasterized; path tracing starts below the overlap.
+     if(preview||(renderEffects.exoplanet&&view.position.length()/view.radiusM>1.16))renderEffects.pathTracing=false;
+     int tw=std::min(w,quality==2?3000:quality==1?1920:1280),th=std::max(1,int(std::lround(double(tw)*h/std::max(1,w))));
+     const bool hdr=!renderEffects.pathTracing&&!prefs.compatibility&&prefs.hdr&&planetHdr.begin(tw,th);
+     const bool ldr=!hdr&&alpha<1.&&transitionTarget.begin(tw,th);
+     if(!hdr&&!ldr&&alpha<1.)return false;
+     renderEffects.hdr=hdr;
+     bool ok=true;
+     try{renderer.terrain(view,prefs.compatibility&&!renderEffects.pathTracing&&!renderEffects.gpuTerrain?std::min<std::size_t>(patchBudget,48):patchBudget,renderEffects);}
+     catch(const std::exception& e){TraceLog(LOG_WARNING,"Planet render exception: %s",e.what());ok=false;}
+     if(hdr)planetHdr.end(prefs.exposure,prefs.bloom,1.5,ok?alpha:0.);
+     if(ldr)transitionTarget.end(ok?alpha:0.);
+     return ok;
+    };
     if(black)blackRenderer.draw(blackView);
     else if(deep&&evolution){if(!deepRenderer.drawEvolution(evolutionMass,evolutionAge,evolutionTime,quality,evolutionZoom,evolutionMagnetic))ua::drawUiText("Evolution shader unavailable",20,h/2,20,ORANGE);}
     else if(deep)deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars);
@@ -986,17 +1034,9 @@ int main(int argc,char** argv){
       renderEffects.auroraActivity=solarWindActivity(bodyCenter(3).length()*pcAu,stellarClock,prefs.starActivity);
       renderEffects.auroraTime=stellarClock;renderEffects.auroraSamples=8+4*quality;
      }
-     renderEffects.exposure=prefs.exposure;renderEffects.bloom=prefs.bloom;renderEffects.materialDetail=prefs.materialDetail;
-     renderEffects.compatibility=prefs.compatibility;renderEffects.gpuTerrain=prefs.gpuTerrain&&!safeLaunch;renderEffects.virtualTextures=prefs.virtualTextures&&!safeLaunch;renderEffects.textureCacheMiB=prefs.textureCacheMiB;
-     renderEffects.pathTracing=prefs.pathTracing&&!safeLaunch;renderEffects.pathBounces=prefs.pathBounces;renderEffects.pathScale=std::min(prefs.pathScale,quality==0?.50:quality==1?.75:1.);renderEffects.pathReflected=prefs.reflectedLight;
-     const bool hdr=!renderEffects.pathTracing&&!prefs.compatibility&&prefs.hdr&&planetHdr.begin(std::min(GetScreenWidth(),quality==2?3000:quality==1?1920:1280),std::min(GetScreenHeight(),quality==2?2000:quality==1?1080:800));
-     renderEffects.hdr=hdr;
-     try{renderer.terrain(surface,prefs.compatibility&&!renderEffects.pathTracing&&!renderEffects.gpuTerrain?std::min<std::size_t>(patchBudget,48):patchBudget,renderEffects);}
-     catch(const std::exception& e){
-      TraceLog(LOG_WARNING,"Planet render exception: %s",e.what());
+     if(!drawTerrainFrame(surface,renderEffects,1.,false)){
       prefs.compatibility=true;prefs.hdr=false;leaveTerrain();notice="Planet render failed. Press 5 to retry in safe mode.";
      }
-     if(hdr)planetHdr.end(prefs.exposure,prefs.bloom);
     }
     else{
      if(gaia&&gaiaArchive.available()&&gaiaPage.empty()&&!smoke&&!inputTest)gaiaArchive.update(cam,w,h,budget,2000.0+(jd-j2000)/365.25);
@@ -1028,6 +1068,17 @@ int main(int argc,char** argv){
       if(!traced){prefs.pathTracing=false;notice="Path tracing unavailable; raster fallback";}
      }
      if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset),traced,&objects,&extraIds,filter,selected<offset?selected:-1);
+     if(navExo>=0&&navExo==selected&&!flight.active){
+      const auto model=exoplanetSurface(objects[std::size_t(navExo)]);
+      double ratio=localExo.position.length()*metresPerPc/model.radiusM,alpha=exoTerrainBlend(ratio);
+      if(model.solid()&&alpha>0.){
+       prepareExo(navExo,model);enterExoFrame(exoPreview,localExo.position,localExo.forward(),localExo.up());
+       PlanetEffects preview;preview.exoplanet=model;preview.profile=model.atmosphereProfile();preview.atmosphere=prefs.atmosphere;preview.clouds=prefs.clouds;
+       preview.actualSun=exoplanetOffsetAt(exoOrbit(navExo),jd).unit()*-1.;preview.clock=exoWeatherClock(jd);preview.cloudSamples=quality==0?8:quality==1?12:20;
+       preview.lighting.solar=model.irradiance;preview.lighting.gain=prefs.autoExposure?1./model.irradiance:1.;
+       if(!drawTerrainFrame(exoPreview,preview,alpha,true))TraceLog(LOG_WARNING,"Exoplanet overlap unavailable; orbital fallback");
+      }
+     }
     }
     if(smoke&&frames/smoke==43){
      static const std::vector<Object> probe=[](){std::vector<Object> a(2);for(int i=0;i<2;++i){a[i].id="optics fixture";a[i].kind=Kind::star;a[i].position={i==0?-1.5:2.,0,10};a[i].absoluteMagnitude=i==0?-2.:13.;a[i].colorIndex=i==0?.1:1.4;}return a;}();

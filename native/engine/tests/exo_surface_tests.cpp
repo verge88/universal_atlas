@@ -38,6 +38,14 @@ int main(){try{
  check(((hostView.position-orbitalOffset)-local.position).length()*metresPerPc<.001,"host-relative orbit projection is submillimetre");
  check((orbit.position-(center+hostView.position)).length()==0,"atlas position is explicitly approximate");
  check(orbit.forward().dot(landing.forward())>.9999,"exit view preserved");
+ check(orbit.up().dot(landing.viewUp())>.9999,"exit camera roll preserved");
+ Camera tilted;tilted.yaw=.7;tilted.pitch=.24;tilted.roll=.8;
+ SurfaceCamera overlap;overlap.reset(m.radiusM,m.seed);overlap.dem=dem;
+ enterExoFrame(overlap,Vec{.7,.4,.6}.unit()*2.2*r,tilted.forward(),tilted.up());
+ check(overlap.forward().dot(tilted.forward())>.99999&&overlap.viewUp().dot(tilted.up())>.99999,"overlap view orientation");
+ check(exoTerrainBlend(exoBlendOuter)==0&&exoTerrainBlend(exoBlendInner)==1&&exoTerrainBlend(terrainEnterRatio)==1&&exoTerrainBlend(terrainExitRatio)==1,"no render discontinuity at flight mode thresholds");
+ double last=0;for(int i=0;i<=100;++i){double a=exoTerrainBlend(3.2-1.45*i/100.);check(a>=last&&a<=1,"monotone transition");last=a;}
+ check(exoTerrainBlend(2.475)>.49&&exoTerrainBlend(2.475)<.51,"transition midpoint");
  // Re-enter from the same authoritative local frame, never subtract large atlas positions.
  auto cross=exoEntryFraction(local.position,local.position*.5,m.radiusM);
  check(cross&&*cross>0&&*cross<1,"local exit and entry round trip");

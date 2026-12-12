@@ -131,19 +131,20 @@ std::optional<double> exoEntryFraction(Vec from,Vec to,double radiusM){
  if(from.length()<=r)return to.length()<=from.length()?std::optional<double>(1.):std::nullopt;
  return approachFraction(from,to,r);
 }
-void enterExoFrame(SurfaceCamera& s,Vec relativePc,Vec forward){
+double exoTerrainBlend(double ratio){return smooth((exoBlendOuter-ratio)/(exoBlendOuter-exoBlendInner));}
+void enterExoFrame(SurfaceCamera& s,Vec relativePc,Vec forward,Vec up){
  s.position=relativePc*metresPerPc;
  if(s.position.length()<s.radiusM*.5)s.position=Vec{1,0,0}*s.radiusM;
  Vec f=forward.unit(),n=s.north(),e=n.cross(s.radial()).unit();
  s.pitch=std::clamp(std::asin(std::clamp(f.dot(s.radial()),-1.,1.)),-pi/2+.003,pi/2-.003);
- s.yaw=std::atan2(f.dot(e),f.dot(n));s.clampGround();
+ s.yaw=std::atan2(f.dot(e),f.dot(n));s.clampGround();s.alignUp(up);
 }
 Camera leaveExoLocalFrame(const SurfaceCamera& s,bool outside){
  Camera cam;Vec p=s.position;
  if(outside&&p.length()<s.radiusM*terrainExitRatio)p=s.radial()*(s.radiusM*terrainExitRatio);
  cam.position=p/metresPerPc;
  Vec f=s.forward();cam.yaw=std::atan2(f.x,f.z);cam.pitch=std::clamp(std::asin(std::clamp(f.y,-1.,1.)),-pi*.499,pi*.499);
- cam.speed=std::max(1e-10,s.radiusM/metresPerPc*.1);return cam;
+ cam.alignUp(s.viewUp());cam.speed=std::max(1e-10,s.radiusM/metresPerPc*.1);return cam;
 }
 Camera exoHostCamera(const Camera& local,Vec orbit){Camera cam=local;cam.position=orbit+local.position;return cam;}
 Camera exoAtlasCamera(const Camera& local,Vec host,Vec orbit){Camera cam=exoHostCamera(local,orbit);cam.position=host+cam.position;return cam;}
