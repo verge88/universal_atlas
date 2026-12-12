@@ -21,6 +21,8 @@ struct PlanetEffects {
  double sunAngle=.7,clock=0,exposure=0;
  bool bloom=true,materialDetail=true,hdr=true,compatibility=true,gpuTerrain=true,virtualTextures=true;
  int textureCacheMiB=16;
+ bool surfaceScatter=true;
+ int scatterQuality=2;
  Vec actualSun{};
  Vec magneticAxis{0,1,0};
  double auroraActivity=0,auroraTime=0;

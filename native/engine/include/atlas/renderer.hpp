@@ -71,6 +71,7 @@ class Renderer {
  bool terrainGpuActive()const{return terrain_.gpuActive();}
  bool terrainPathActive()const{return terrain_.pathActive();}
  int terrainPathSamples()const{return terrain_.pathSamples();}
+ std::size_t terrainScatterCount()const{return terrain_.scatterCount();}
  std::size_t terrainTiles()const{return terrain_.active();}
  std::size_t terrainCache()const{return terrain_.cached();}
 };

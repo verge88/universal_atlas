@@ -4,6 +4,7 @@
 #include "atlas/planet_shaders.hpp"
 #include "atlas/terrain_path_gpu.hpp"
 #include "atlas/height_gpu.hpp"
+#include "atlas/vegetation_gpu.hpp"
 #include "raylib.h"
 #include <unordered_map>
 namespace ua {
@@ -14,6 +15,7 @@ class TerrainGpu {
  PlanetShaders shaders_;
  TerrainPathGpu path_;
  HeightGpu height_;
+ VegetationGpu vegetation_;
  bool gpuActive_=false;
  std::uint64_t revision_=1;
  bool pathActive_=false;
@@ -39,6 +41,7 @@ class TerrainGpu {
  bool gpuActive()const{return gpuActive_;}
  bool pathActive()const{return pathActive_;}
  int pathSamples()const{return path_.samples();}
+ std::size_t scatterCount()const{return vegetation_.count();}
  std::size_t active()const{return active_;}
  std::size_t cached()const{return gpuActive_?height_.cached():cache_.size();}
 };

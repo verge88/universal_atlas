@@ -1004,6 +1004,7 @@ int main(int argc,char** argv){
     if(prefs.starAnimation)stellarClock+=std::min(.1,double(dt))*prefs.starAnimationRate;
     auto drawTerrainFrame=[&](const SurfaceCamera& view,PlanetEffects renderEffects,double alpha,bool preview){
      renderEffects.exposure=prefs.exposure;renderEffects.bloom=prefs.bloom;renderEffects.materialDetail=prefs.materialDetail;
+     renderEffects.surfaceScatter=prefs.materialDetail&&!safeLaunch;renderEffects.scatterQuality=quality;
      renderEffects.compatibility=prefs.compatibility;renderEffects.gpuTerrain=prefs.gpuTerrain&&!safeLaunch;renderEffects.virtualTextures=prefs.virtualTextures&&!safeLaunch;renderEffects.textureCacheMiB=prefs.textureCacheMiB;
      renderEffects.pathTracing=prefs.pathTracing&&!safeLaunch;renderEffects.pathBounces=prefs.pathBounces;renderEffects.pathScale=std::min(prefs.pathScale,quality==0?.50:quality==1?.75:1.);renderEffects.pathReflected=prefs.reflectedLight;
 
@@ -1123,7 +1124,7 @@ int main(int argc,char** argv){
         uiText(TextFormat("Basin %d | runoff %.1f | water %.0f m",sample.basin,sample.runoff,depth),24,286,12,ORANGE);
        }else uiText(TextFormat("Model climate %.0f K%s | %s",model.temperatureK,model.temperatureAssumed?" (assumed)":" (equilibrium)",model.radiusAssumed?"assumed radius":"catalog/model radius"),24,286,12,ORANGE);
       }
-      uiText(renderer.terrainPathActive()?TextFormat("Terrain path | %d spp | %zu patches",renderer.terrainPathSamples(),renderer.terrainTiles()):TextFormat("%s LOD %zu patches | %zu color pages",renderer.terrainGpuActive()?"GPU":"CPU",renderer.terrainTiles(),renderer.terrainColorCache()),24,204,13,LIGHTGRAY);
+      uiText(renderer.terrainPathActive()?TextFormat("Terrain path | %d spp | %zu patches",renderer.terrainPathSamples(),renderer.terrainTiles()):TextFormat("%s LOD %zu patches | %zu props",renderer.terrainGpuActive()?"GPU":"CPU",renderer.terrainTiles(),renderer.terrainScatterCount()),24,204,13,LIGHTGRAY);
       uiText(effects.exoplanet?"P descend | O/B orbit":"P descend | O orbit | B return | N seed",24,225,13,LIGHTGRAY);
       
       uiText("WASD tangent | Q/E down/up | L detail",24,246,13,LIGHTGRAY);

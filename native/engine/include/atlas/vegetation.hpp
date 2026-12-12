@@ -1,0 +1,18 @@
+#pragma once
+#include "atlas/exo_surface.hpp"
+namespace ua {
+enum class ScatterKind {tree,shrub,grass,rock};
+struct SurfaceInstance {
+ std::uint64_t id{};
+ ScatterKind kind{};
+ Vec position{},color{};
+ double height{},width{},angle{};
+};
+struct ScatterSite {double bed{},water{};ExoRegion region=ExoRegion::bareRock;};
+struct ScatterBatch {Vec anchor{};std::vector<SurfaceInstance> instances;};
+using ScatterSampler=std::function<ScatterSite(Vec)>;
+// Stable cube-sphere cells, in metres; only a bounded neighbourhood is evaluated.
+ScatterBatch scatterSurface(unsigned seed,double radius,Vec observer,int quality,const ScatterSampler& sample);
+ScatterBatch exoScatter(const ExoSurface& model,Vec observer,int quality);
+double scatterRange(ScatterKind kind);
+}
