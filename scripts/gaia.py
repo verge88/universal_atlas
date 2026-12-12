@@ -13,6 +13,7 @@ from urllib.request import build_opener, HTTPCookieProcessor, Request, urlopen
 from scripts.catalog import rows, record
 
 ROOT = Path(__file__).resolve().parents[1]
+VIZIER_TAP = "https://tapvizier.cds.unistra.fr/TAPVizieR/tap/sync"
 DATALAB_TAP = "https://datalab.noirlab.edu/tap/sync"
 ESA_TAP = "https://gea.esac.esa.int/tap-server/tap/async"
 SOURCE_URL = "https://gea.esac.esa.int/archive/"
@@ -44,7 +45,7 @@ def convert(row):
         obj = record("Gaia DR3 " + source_id, "Gaia DR3 " + source_id, "star",
                      row["ra"], row["dec"], 1000 / parallax, "ESA Gaia DR3")
         if obj:
-            obj.update(mag=magnitude, parallax_mas=parallax, parallax_snr=snr, epoch=2016.0)
+            obj.update(mag=magnitude, parallax_mas=parallax, parallax_snr=snr, epoch=2016.0, epoch_jyear=2016.0)
             try:
                 color = float(row.get("bp_rp", ""))
                 if math.isfinite(color):
@@ -61,6 +62,19 @@ def datalab_csv(adql, limit, timeout=120):
     req = Request(DATALAB_TAP + "?" + params,
                   headers={"User-Agent": "UniversalAtlas/0.11 (Gaia DR3 sample)"})
     with urlopen(req, timeout=timeout) as response:
+        return response.read()
+
+def vizier_query(limit, distant=False):
+    band = '"Plx" >= 0.05 AND "Plx" < 1' if distant else '"Plx" >= 1'
+    return (f'SELECT TOP {limit} "Source" AS source_id, "RA_ICRS" AS ra, "DE_ICRS" AS dec, '
+            '"Plx" AS parallax, "Plx"/"e_Plx" AS parallax_over_error, '
+            '"Gmag" AS phot_g_mean_mag, "BP-RP" AS bp_rp FROM "I/355/gaiadr3" '
+            f'WHERE "RandomI" < 10000000 AND {band} AND "e_Plx" > 0 '
+            'AND "Plx" >= 10*"e_Plx" AND "Gmag" IS NOT NULL')
+
+def vizier_csv(adql, limit, timeout=60):
+    data = urlencode(dict(REQUEST="doQuery", LANG="ADQL", FORMAT="csv", QUERY=adql, MAXREC=limit)).encode()
+    with urlopen(Request(VIZIER_TAP, data=data, headers={"User-Agent":"UniversalAtlas/0.12"}), timeout=timeout) as response:
         return response.read()
 
 def async_csv(adql, limit, timeout=600):
@@ -93,7 +107,13 @@ def async_csv(adql, limit, timeout=600):
                     data = response.read()
                 return gzip.decompress(data) if data.startswith(b"\x1f\x8b") else data
             if phase in ("ERROR", "ABORTED", "UNKNOWN"):
-                raise RuntimeError("Gaia ESA job ended in " + phase)
+                detail = ""
+                try:
+                    with request(job + "/error") as response:
+                        detail = response.read(2048).decode("utf-8", errors="replace")
+                except (HTTPError, URLError, TimeoutError):
+                    pass
+                raise RuntimeError("Gaia ESA job ended in " + phase + (": " + detail if detail else ""))
             if phase == "PENDING":
                 with request(job + "/phase", {"PHASE": "RUN"}):
                     pass
@@ -110,10 +130,12 @@ def build(limit, output, fetcher=None, distant=False):
     adql = query(limit, distant=distant)
     sources = ([(fetcher, "injected test source", adql)] if fetcher else
                [(datalab_csv, "NOIRLab Astro Data Lab", adql),
-                (async_csv, "ESA Gaia Archive", query(limit, "gaiadr3.gaia_source", distant=distant))])
+                (async_csv, "ESA Gaia Archive", query(limit, "gaiadr3.gaia_source", distant=distant)),
+                (vizier_csv, "CDS VizieR I/355", vizier_query(limit, distant))])
     objects = {}
     errors = []
     used_source = ""
+    used_query = adql
     for fetch, label, source_query in sources:
         try:
             objects = {}
@@ -124,6 +146,7 @@ def build(limit, output, fetcher=None, distant=False):
             if len(objects) < min(limit, 1000):
                 raise RuntimeError(f"Gaia result unexpectedly small: {len(objects)}")
             used_source = label
+            used_query = source_query
             break
         except Exception as error:
             errors.append(f"{label}: {error}")
@@ -134,9 +157,10 @@ def build(limit, output, fetcher=None, distant=False):
     output.parent.mkdir(parents=True, exist_ok=True)
     payload = {"label": "Gaia DR3 quality-filtered sample", "release": "Gaia DR3",
                "source_url": SOURCE_URL, "access_url": DATALAB_TABLE_URL,
-               "access_method": used_source, "query": adql, "objects": list(objects.values())}
-    output.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
-                      encoding="utf-8")
+               "access_method": used_source, "query": used_query, "objects": list(objects.values())}
+    tmp = output.with_suffix(output.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+    tmp.replace(output)
     print(f"Gaia DR3: {len(objects)} observed sources ({used_source})", flush=True)
     return payload
 

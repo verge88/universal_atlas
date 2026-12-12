@@ -76,7 +76,11 @@ def export(inputs, output):
                         if isinstance(value,(int,float)) and math.isfinite(value):
                             note+=f" {tag}={value:.12g};"
                 if o.get("distance_type"):note+=" Distance convention: "+o["distance_type"]
-                if o.get("parallax_mas") is not None:note+=f" Parallax: {o['parallax_mas']} mas; S/N: {o.get('parallax_snr')}; epoch J2016.0; distance=1000/parallax."
+                if o.get("parallax_mas") is not None:
+                    epoch=o.get("epoch_jyear",o.get("epoch"))
+                    note+=f" Parallax: {o['parallax_mas']} mas; S/N: {o.get('parallax_snr')};"
+                    if epoch is not None: note+=f" epoch J{epoch};"
+                    note+=" distance=1000/parallax."
                 for field,tag in (("epoch_jyear","Epoch"),("parallax_mas","Parallax"),
                                   ("parallax_error_mas","ParallaxErr"),("parallax_snr","S/N"),
                                   ("pmra_masyr","PMRA"),("pmdec_masyr","PMDEC"),
