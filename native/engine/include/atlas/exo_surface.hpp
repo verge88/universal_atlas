@@ -27,6 +27,11 @@ struct ExoSurface {
 double exoWeatherClock(double jd);
 std::optional<double> exoEntryFraction(Vec previousRelativePc,Vec currentRelativePc,double radiusM);
 void enterExoFrame(SurfaceCamera& surface,Vec relativePc,Vec forward);
+// The planet-relative camera is authoritative near a world; the atlas
+// projection is only for distant background and may round at large distances.
+Camera leaveExoLocalFrame(const SurfaceCamera& surface,bool outside);
+Camera exoAtlasCamera(const Camera& local,Vec hostPc,Vec orbitPc);
+Camera exoHostCamera(const Camera& local,Vec orbitPc);
 Camera leaveExoFrame(const SurfaceCamera& surface,Vec centerPc,bool outside);
 ExoSurface exoplanetSurface(const Object& planet);
 const char* exoBiomeName(ExoBiome b);

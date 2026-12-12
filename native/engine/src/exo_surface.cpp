@@ -138,13 +138,16 @@ void enterExoFrame(SurfaceCamera& s,Vec relativePc,Vec forward){
  s.pitch=std::clamp(std::asin(std::clamp(f.dot(s.radial()),-1.,1.)),-pi/2+.003,pi/2-.003);
  s.yaw=std::atan2(f.dot(e),f.dot(n));s.clampGround();
 }
-Camera leaveExoFrame(const SurfaceCamera& s,Vec center,bool outside){
+Camera leaveExoLocalFrame(const SurfaceCamera& s,bool outside){
  Camera cam;Vec p=s.position;
  if(outside&&p.length()<s.radiusM*terrainExitRatio)p=s.radial()*(s.radiusM*terrainExitRatio);
- cam.position=center+p/metresPerPc;
+ cam.position=p/metresPerPc;
  Vec f=s.forward();cam.yaw=std::atan2(f.x,f.z);cam.pitch=std::clamp(std::asin(std::clamp(f.y,-1.,1.)),-pi*.499,pi*.499);
  cam.speed=std::max(1e-10,s.radiusM/metresPerPc*.1);return cam;
 }
+Camera exoHostCamera(const Camera& local,Vec orbit){Camera cam=local;cam.position=orbit+local.position;return cam;}
+Camera exoAtlasCamera(const Camera& local,Vec host,Vec orbit){Camera cam=exoHostCamera(local,orbit);cam.position=host+cam.position;return cam;}
+Camera leaveExoFrame(const SurfaceCamera& s,Vec center,bool outside){return exoAtlasCamera(leaveExoLocalFrame(s,outside),center,{});}
 double ExoSurface::height(Vec d)const{
  if(!solid())return 0.;d=d.unit();
  // Analytic spherical field; fine octaves are evaluated only for requested

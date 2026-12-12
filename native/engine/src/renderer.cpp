@@ -102,23 +102,25 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  }
 
 }
-void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,double jd,int selected,int w,int h,bool atmosphere,bool clouds,int quality){
+void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& atlasCam,double jd,int selected,int w,int h,bool atmosphere,bool clouds,int quality,const Camera* hostCamera){
  if(ids.empty())return;
  const Object& first=objects[ids.front()];
  if(exoplanetHost_.empty()||exoplanetHost_.front().id!=first.hostName){
   Object host;host.id=first.hostName;host.name=first.hostName;host.kind=Kind::star;
-  host.position=first.position;host.distancePc=first.distancePc;host.source=isProcedural(first)?first.source:"NASA Exoplanet Archive";
+  host.position={};host.distancePc=first.distancePc;host.source=isProcedural(first)?first.source:"NASA Exoplanet Archive";
   for(auto id:ids){const auto& o=objects[id];if(host.radiusKm<=0)host.radiusKm=o.hostRadiusKm;if(host.temperatureK<=0)host.temperatureK=o.temperatureK;}
   if(host.radiusKm>0&&host.temperatureK>0)host.luminositySolar=std::pow(host.radiusKm/solarRadiusKm,2)*std::pow(host.temperatureK/solarTemperature,4);
   exoplanetHost_={std::move(host)};exoplanetSun_.invalidate();
  }
  const auto& host=exoplanetHost_.front();
+ Camera cam=hostCamera?*hostCamera:atlasCam;if(!hostCamera)cam.position=atlasCam.position-first.position;
+ const Vec hostWorld=first.position;
  const double focal=h/(2*std::tan(pi/6));
  for(auto id:ids){
-  Object o=objects[id];if(o.orbitAu<=0)continue;o.position=host.position;
-  auto previous=cam.project(o.position+exoplanetOrbitOffset(o,0),w,h);
+  Object o=objects[id];if(o.orbitAu<=0)continue;o.position=hostWorld;
+  auto previous=cam.project(exoplanetOrbitOffset(o,0),w,h);
   for(int i=1;i<=96;++i){
-   auto next=cam.project(o.position+exoplanetOrbitOffset(o,2*pi*i/96),w,h);
+   auto next=cam.project(exoplanetOrbitOffset(o,2*pi*i/96),w,h);
    if(previous&&next&&onscreen(*previous,w,h)&&onscreen(*next,w,h))
     DrawLineEx(point(*previous),point(*next),int(id)==selected?1.6f:1.0f,Color{82,146,194,200});
    previous=next;
@@ -133,10 +135,10 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
   ua::drawUiText(host.name.c_str(),int(p->x)+8,int(p->y)+8,int(12*labelScale_),RAYWHITE);
  }
  std::vector<std::pair<double,std::size_t>> order;
- for(auto id:ids){Object o=objects[id];o.position=host.position;if(o.orbitAu>0)order.push_back({(exoplanetPosition(o,jd)-cam.position).dot(cam.forward()),id});}
+ for(auto id:ids){Object o=objects[id];o.position=hostWorld;if(o.orbitAu>0)order.push_back({(exoplanetOffsetAt(o,jd)-cam.position).dot(cam.forward()),id});}
  std::sort(order.begin(),order.end(),[](auto a,auto b){return a.first>b.first;});
  for(const auto& entry:order){
-  auto id=entry.second;Object o=objects[id];o.position=host.position;o.position=exoplanetPosition(o,jd);
+  auto id=entry.second;Object o=objects[id];o.position=hostWorld;o.position=exoplanetOffsetAt(o,jd);
   double radius=exoplanetSurface(o).radiusM/metresPerPc;
   bool rendered=additionalGpu_.draw(o,cam,w,h,starExposure_,additionalAdapt_,blockers,jd,host.position,atmosphere,clouds,quality);
   auto p=cam.project(o.position,w,h);

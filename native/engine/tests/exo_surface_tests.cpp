@@ -31,9 +31,18 @@ int main(){try{
  auto entry=exoEntryFraction(from,to,m.radiusM);check(entry&&*entry>0&&*entry<1,"swept atmospheric entry");
  Vec relative=from+(to-from)*(*entry);enterExoFrame(landing,relative,{-1,.1,.2});
  check(std::abs(landing.position.length()/m.radiusM-terrainEnterRatio)<1e-10,"entry radius preserved");
- auto orbit=leaveExoFrame(landing,center,true);
- check(std::abs((orbit.position-center).length()/r-terrainExitRatio)<.001,"exit hysteresis at distant host");
+ auto local=leaveExoLocalFrame(landing,true);
+ check(std::abs(local.position.length()/r-terrainExitRatio)<1e-10,"exact local exit hysteresis");
+ Vec orbitalOffset{.000002,-.000003,.000001};
+ auto hostView=exoHostCamera(local,orbitalOffset),orbit=exoAtlasCamera(local,center,orbitalOffset);
+ check(((hostView.position-orbitalOffset)-local.position).length()*metresPerPc<.001,"host-relative orbit projection is submillimetre");
+ check((orbit.position-(center+hostView.position)).length()==0,"atlas position is explicitly approximate");
  check(orbit.forward().dot(landing.forward())>.9999,"exit view preserved");
+ // Re-enter from the same authoritative local frame, never subtract large atlas positions.
+ auto cross=exoEntryFraction(local.position,local.position*.5,m.radiusM);
+ check(cross&&*cross>0&&*cross<1,"local exit and entry round trip");
+ Camera moving=local;moving.lookAt({});moving.speed=1./metresPerPc;moving.move(1,0,0,.1,false);
+ check((moving.position-local.position).length()*metresPerPc>.05,"submetre motion at a distant host");
  check(!exoEntryFraction({1.1*r,0,0},{1.5*r,0,0},m.radiusM),"outward crossing cannot re-enter");
  landing.position=landing.radial()*(landing.groundRadius()+2.);landing.clampGround();check(std::abs(landing.altitude()-2)<1e-6,"local metre precision");
  ExoSurface wet=m;wet.biome=ExoBiome::temperate;
