@@ -13,6 +13,7 @@
 #include "atlas/lighting.hpp"
 #include "atlas/stellar.hpp"
 #include "atlas/exoplanet.hpp"
+#include "atlas/exo_surface.hpp"
 #include "atlas/stellar_surface.hpp"
 #include "atlas/path_gpu.hpp"
 #include "atlas/minor.hpp"
@@ -593,17 +594,25 @@ int main(int argc,char** argv){
    auto bodyCenter=[&](int id){return eclipticToWorld(solarBodyPosition(id,jd));};
    auto enterTerrain=[&](int automaticId=0){
     if(terrain)return;
-    if(selected>=0&&selected<offset&&isProcedural(objects[std::size_t(selected)])&&objects[std::size_t(selected)].kind==Kind::exoplanet&&objects[std::size_t(selected)].radiusKm>2.5*6371){notice="Model gas giant: no solid surface";return;}
+    if(selected>=0&&selected<offset&&objects[std::size_t(selected)].kind==Kind::exoplanet&&!exoplanetSurface(objects[std::size_t(selected)]).solid()){notice="Model gas / ice giant: no solid surface";return;}
     deep=false;black=false;
     savedCamera=cam;savedSelected=selected;linkedBody=0;autoLinked=automaticId>0;if(automaticId>0)selected=offset+automaticId;surfaceName="Synthetic world";double radius=6371000;unsigned seed=42;effects=PlanetEffects{};
     if(selected>offset&&isLandable(selected-offset)){linkedBody=selected-offset;radius=solarBodyRadius(linkedBody)*1000;seed=unsigned(linkedBody+99);effects.profile=linkedBody;surfaceName=std::string(solarBodyName(linkedBody))+" / mapped color, synthetic relief";}
     if(!linkedBody&&selected>=0&&selected<offset){
      const auto& o=objects[std::size_t(selected)];
-     if(isProcedural(o)&&o.kind==Kind::exoplanet&&o.radiusKm>0){
-      radius=o.radiusKm*1000;seed=deepSeed(o.id);surfaceName=o.name+" / fictional surface";
+     if(o.kind==Kind::exoplanet){
+      effects.exoplanet=exoplanetSurface(o);const auto& model=*effects.exoplanet;
+      radius=model.radiusM;seed=model.seed;effects.profile=model.atmosphereProfile();
+      surfaceName=o.name+" / "+exoBiomeName(model.biome)+" (synthetic)";
+      auto planet=o;auto sys=exoplanetSystems.find(o.hostName);
+      if(sys!=exoplanetSystems.end())planet.position=objects[sys->second.front()].position;
+      if(planet.orbitAu>0)effects.actualSun=(planet.position-exoplanetPosition(planet,jd)).unit();
+      effects.lighting.solar=model.irradiance;
+      effects.lighting.gain=prefs.autoExposure?1./model.irradiance:1.;
      }
     }
     TraceLog(LOG_INFO,"Planet entry: compatibility=%d",int(prefs.compatibility));terrain=true;flight.cancel();renderer.clearHits();surface.reset(radius,seed);surface.dem.reset();
+    if(effects.exoplanet)surface.dem=exoElevation(*effects.exoplanet);
     if(linkedBody==4){
      if(!triedMarsDem){triedMarsDem=true;marsDem=ElevationGrid::loadMola(std::filesystem::path(GetApplicationDirectory())/"data"/"elevation"/"mars-mola.img");if(marsDem)TraceLog(LOG_INFO,"MOLA Mars elevation loaded");else TraceLog(LOG_WARNING,"MOLA Mars elevation unavailable; synthetic relief");}
      surface.dem=marsDem;if(surface.dem)surfaceName="Mars / MOLA elevation + mapped color";
@@ -795,7 +804,7 @@ int main(int argc,char** argv){
      }else if(terrain){
       if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))surface.turn(delta.x,delta.y);
       surface.zoom(wheel);
-      if(IsKeyPressed(KEY_N)){++surface.seed;surface.clampGround();}
+      if(IsKeyPressed(KEY_N)&&!effects.exoplanet){++surface.seed;surface.clampGround();}
       if(IsKeyPressed(KEY_P))surface.descending=!surface.descending;
       if(IsKeyPressed(KEY_T))prefs.atmosphere=effects.atmosphere=!effects.atmosphere;
       if(IsKeyPressed(KEY_C))prefs.clouds=effects.clouds=!effects.clouds;
@@ -860,6 +869,7 @@ int main(int argc,char** argv){
     else if(deep)deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars);
     else if(terrain){
      auto renderEffects=effects;
+     if(effects.exoplanet){renderEffects.lighting.solar=effects.exoplanet->irradiance;renderEffects.lighting.gain=prefs.autoExposure?1./effects.exoplanet->irradiance:1.;}
      if(linkedBody>0){renderEffects.lighting=solarLighting(linkedBody,jd,prefs.reflectedLight,prefs.autoExposure,emitters);for(auto& l:renderEffects.lighting.extra)l.direction=spinVector(l.direction,bodySpin(linkedBody,jd));}
      if(linkedBody==3&&prefs.starCorona){
       auto magnetic=planetMagnetosphere(3);
@@ -946,6 +956,7 @@ int main(int argc,char** argv){
       uiText("B return | WASD QE fly | RMB look",24,267,13,SKYBLUE);
      }else if(terrain){
       uiText(TextFormat("Altitude: %.2f m | seed %u",surface.altitude(),surface.seed),24,183,14,SKYBLUE);
+      if(effects.exoplanet)uiText(TextFormat("Model climate %.0f K%s | %s",effects.exoplanet->temperatureK,effects.exoplanet->temperatureAssumed?" (assumed)":" (equilibrium)",effects.exoplanet->radiusAssumed?"assumed radius":"catalog/model radius"),24,286,12,ORANGE);
       uiText(renderer.terrainPathActive()?TextFormat("Terrain path | %d spp | %zu patches",renderer.terrainPathSamples(),renderer.terrainTiles()):TextFormat("%s LOD %zu patches | %zu color pages",renderer.terrainGpuActive()?"GPU":"CPU",renderer.terrainTiles(),renderer.terrainColorCache()),24,204,13,LIGHTGRAY);
       uiText("P descend | O orbit | B return | N seed",24,225,13,LIGHTGRAY);
       uiText("WASD tangent | Q/E down/up | L detail",24,246,13,LIGHTGRAY);
@@ -968,6 +979,7 @@ int main(int argc,char** argv){
       if(selected>=offset){int i=selected-offset;const char* name=solarBodyName(i);uiText(name,24,uh-101,20,RAYWHITE);uiText(i>=moonId?"Approximate satellite orbit (not precision ephemeris)":"JPL approximate ephemerides (1800-2050)",24,uh-72,14,LIGHTGRAY);}
       else{const auto& o=objects[std::size_t(selected)];uiText(o.name.c_str(),24,uh-102,20,RAYWHITE);uiText((o.id+" | "+o.source).c_str(),24,uh-76,15,isProcedural(o)?ORANGE:LIGHTGRAY);uiText(("Sun distance: "+units(o.distancePc)+(o.kind==Kind::exoplanet?(o.orbitAu>0?" | host position; illustrative orbit phase":" | host position"):extragalactic(o.kind)?" | check distance convention":"")).c_str(),24,uh-51,15,SKYBLUE);
        if(o.kind==Kind::star&&o.luminositySolar>0){double t=stellarTemperature(o),r=estimatedRadiusPc(o);uiText(TextFormat("L ~ %.3g Lsun | T ~ %.0f K | R ~ %.3g Rsun | flux ~ %.3g W/m2",o.luminositySolar,t,r*pcAu*auKm/solarRadiusKm,stellarIrradiance(o.luminositySolar,(cam.position-o.position).length())),24,uh-28,13,SKYBLUE);}
+       else if(o.kind==Kind::exoplanet){auto model=exoplanetSurface(o);uiText(TextFormat("Synthetic surface: %s | %.0f K%s | %s",exoBiomeName(model.biome),model.temperatureK,model.temperatureAssumed?" assumed":" model",model.solid()?"5 inspect surface":"no solid ground"),24,uh-28,13,ORANGE);}
        else if(o.kind==Kind::galaxy&&o.hasRedshift)uiText(TextFormat("z = %.5f +/- %.5f | comoving %s | flat LCDM",o.redshift,o.redshiftError,units(o.distancePc).c_str()),24,uh-28,13,SKYBLUE);
        else if(o.kind!=Kind::star&&!o.note.empty())uiText(o.note.substr(0,160).c_str(),24,uh-28,13,LIGHTGRAY);}
      }

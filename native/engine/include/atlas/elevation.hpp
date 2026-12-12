@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 namespace ua {
@@ -13,9 +14,11 @@ class ElevationGrid {
  std::size_t w_,h_;
  std::vector<std::int16_t> values_;
  double scale_;
+ std::function<double(Vec)> analytic_;
  std::shared_ptr<const RegionalElevation> region_;
  std::shared_ptr<const RegionalElevationCache> regions_;
  public:
+ explicit ElevationGrid(std::function<double(Vec)> analytic):w_(0),h_(0),scale_(1),analytic_(std::move(analytic)){if(!analytic_)throw std::runtime_error("Missing analytic elevation");}
  ElevationGrid(std::size_t w,std::size_t h,std::vector<std::int16_t> v,double scale=1,std::shared_ptr<const RegionalElevation> region={},std::shared_ptr<const RegionalElevationCache> regions={}):w_(w),h_(h),values_(std::move(v)),scale_(scale),region_(std::move(region)),regions_(std::move(regions)){
   if(!std::isfinite(scale)||scale<=0||w<2||h<2||w>11520||w!=2*h||values_.size()!=w*h)throw std::runtime_error("Invalid DEM grid");
  }
@@ -34,6 +37,7 @@ class ElevationGrid {
  std::size_t height()const{return h_;}
  double metres(std::size_t x,std::size_t y)const{return scale_*values_.at(y*w_+x);}
  double sample(Vec d)const{
+  if(analytic_)return analytic_(d);
   d=d.unit();double lon=std::atan2(-d.z,d.x)/(2*pi);
   double x=(lon-std::floor(lon))*w_-.5,y=std::clamp((.5-std::asin(std::clamp(d.y,-1.,1.))/pi)*h_-.5,0.,double(h_-1));
   int ix=int(std::floor(x)),iy=int(std::floor(y));double fx=x-ix,fy=y-iy;

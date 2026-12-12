@@ -9,7 +9,6 @@ bool inLayer(const Object& object,Mode mode,bool gaia,int filter=0);
 struct SpatialSelection {
  std::vector<std::size_t> indices;
  std::size_t tiles{},culled{};
-SpatialSelection selectCombined(const SpatialIndex& observed,const SpatialIndex* generated,const Camera& camera,Mode mode,bool gaia,int filter,int width,int height,std::size_t budget);
 };
 class SpatialIndex {
  struct Node {
@@ -29,4 +28,5 @@ class SpatialIndex {
                          std::size_t budget=32768,double pixelThreshold=24)const;
  std::size_t nodeCount()const{return nodes_.size();}
 };
+SpatialSelection selectCombined(const SpatialIndex& observed,const SpatialIndex* generated,const Camera& camera,Mode mode,bool gaia,int filter,int width,int height,std::size_t budget);
 }

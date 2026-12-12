@@ -1,5 +1,6 @@
 #include "atlas/additional_gpu.hpp"
 #include "atlas/additional_visual.hpp"
+#include "atlas/exo_surface.hpp"
 #include "atlas/body_visual.hpp"
 #include "atlas/deep_space.hpp"
 #include "atlas/minor.hpp"
@@ -137,7 +138,7 @@ void main(){
 void v(Shader s,const char* n,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};SetShaderValue(s,GetShaderLocation(s,n),a,SHADER_UNIFORM_VEC3);}
 void scalar(Shader s,const char* n,double x){float a=float(x);SetShaderValue(s,GetShaderLocation(s,n),&a,SHADER_UNIFORM_FLOAT);}
 }
-AdditionalGpu::~AdditionalGpu(){for(auto& [key,texture]:maps_)if(texture.id)UnloadTexture(texture);for(auto& [key,entry]:shapes_)if(entry.texture.id)UnloadTexture(entry.texture);if(shader_.id)UnloadShader(shader_);}
+AdditionalGpu::~AdditionalGpu(){for(auto& [id,tex]:exoMaps_)if(tex.id)UnloadTexture(tex);for(auto& [key,texture]:maps_)if(texture.id)UnloadTexture(texture);for(auto& [key,entry]:shapes_)if(entry.texture.id)UnloadTexture(entry.texture);if(shader_.id)UnloadShader(shader_);}
 bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev,bool adaptive,std::span<const OpaqueSphere> blockers,double jd,Vec lamp){
  if(failed_)return false;bool minor=isMinor(o.kind),planet=o.kind==Kind::exoplanet,solid=minor||planet;
  double radius=solid?o.radiusKm/(auKm*pcAu):illustrationRadiusPc(o);
@@ -175,7 +176,7 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  SetShaderValue(shader_,GetShaderLocation(shader_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
  SetShaderValue(shader_,GetShaderLocation(shader_,"shape"),&shape,SHADER_UNIFORM_INT);
  v(shader_,"center",c/(radius*bound));v(shader_,"axisRight",r);v(shader_,"axisUp",u);v(shader_,"axisForward",f);v(shader_,"sun",(lamp-o.position).unit());v(shader_,"tint",tint);
- double flux=minor?1./std::max(1e-12,std::pow(o.position.length()*pcAu,2)):1.;
+ double flux=minor?1./std::max(1e-12,std::pow(o.position.length()*pcAu,2)):planet?exoplanetSurface(o).irradiance:1.;
  scalar(shader_,"flux",flux);scalar(shader_,"gain",std::exp2(ev)*(solid&&adaptive?1./flux:1.));
  scalar(shader_,"seed",double(deepSeed(o.id)%8192u)*.031);
  v(shader_,"axes",observed.id?Vec{1.,1.,1.}:profile.axes/bound);scalar(shader_,"irregular",profile.irregular);
@@ -183,6 +184,16 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  SetShaderValue(shader_,GetShaderLocation(shader_,"form"),&profile.form,SHADER_UNIFORM_INT);
  Texture2D map{};
  if(minor&&profile.map){auto [it,inserted]=maps_.try_emplace(profile.map);if(inserted){auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"minor-textures"/(std::string(profile.map)+".jpg");if(std::filesystem::is_regular_file(path)){it->second=LoadTexture(path.string().c_str());if(it->second.id){GenTextureMipmaps(&it->second);SetTextureFilter(it->second,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(it->second,TEXTURE_WRAP_REPEAT);rlTextureParameters(it->second.id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);}}}map=it->second;}
+ if(planet){
+  auto it=exoMaps_.find(o.id);
+  if(it==exoMaps_.end()){
+   if(exoMaps_.size()>=8){auto old=exoMaps_.begin();if(old->second.id)UnloadTexture(old->second);exoMaps_.erase(old);}
+   auto pixels=exoColorMap(exoplanetSurface(o),256,128);Image im{pixels.data(),256,128,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+   Texture2D texture=LoadTextureFromImage(im);if(texture.id){GenTextureMipmaps(&texture);SetTextureFilter(texture,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(texture,TEXTURE_WRAP_REPEAT);rlTextureParameters(texture.id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);}
+   it=exoMaps_.emplace(o.id,texture).first;
+  }
+  map=it->second;
+ }
  int mapOn=map.id?1:0,observedOn=observed.id?1:0;SetShaderValue(shader_,GetShaderLocation(shader_,"mapOn"),&mapOn,SHADER_UNIFORM_INT);
  int mapRelative=minor&&(minorDesignation(o)==1||minorDesignation(o)==4||minorDesignation(o)==101955)?1:0;
  SetShaderValue(shader_,GetShaderLocation(shader_,"mapRelative"),&mapRelative,SHADER_UNIFORM_INT);

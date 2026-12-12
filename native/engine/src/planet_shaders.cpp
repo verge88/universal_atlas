@@ -543,13 +543,19 @@ void PlanetShaders::bindMaterials(Material& material){
  material.maps[MATERIAL_MAP_ROUGHNESS].texture=materialColor_;
  material.maps[MATERIAL_MAP_OCCLUSION].texture=materialResponse_;
 }
-void PlanetShaders::loadSurface(int profile){
+void PlanetShaders::loadSurface(int profile,const std::optional<ExoSurface>& model){
  constexpr const char* names[]={"","mercury","venus_surface","earth_daymap","mars","","","","","moon","io","europa","ganymede","callisto","enceladus"};
  auto base=std::filesystem::path(GetApplicationDirectory())/"data";
  auto science=profile>0&&profile<=14?scienceData(base,names[profile]):base;
- if(loadedProfile_==profile&&loadedScience_==science)return;
+ const auto modelSeed=model?std::optional<std::uint32_t>(model->seed):std::nullopt;
+ if(loadedProfile_==profile&&loadedScience_==science&&loadedExoSeed_==modelSeed)return;
  if(surfaceMap_.id)UnloadTexture(surfaceMap_);
- surfaceMap_={};surfacePages_.clear();loadedProfile_=profile;loadedScience_=science;
+ surfaceMap_={};surfacePages_.clear();loadedProfile_=profile;loadedScience_=science;loadedExoSeed_=modelSeed;
+ if(model){
+  auto pixels=exoColorMap(*model);Image im{pixels.data(),512,256,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+  surfaceMap_=LoadTextureFromImage(im);if(surfaceMap_.id){GenTextureMipmaps(&surfaceMap_);SetTextureFilter(surfaceMap_,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(surfaceMap_,TEXTURE_WRAP_REPEAT);rlTextureParameters(surfaceMap_.id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);}
+  return;
+ }
  if(profile<=0||profile>14||!names[profile][0])return;
  auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/(std::string(names[profile])+".jpg");
  std::error_code ec;
@@ -561,7 +567,7 @@ void PlanetShaders::loadSurface(int profile){
  else surfacePages_=science/"surface-pages"/names[profile];
 }
 void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
- init(e.compatibility,e.gpuTerrain&&!e.pathTracing);loadSurface(e.profile);if(ground().id!=rlGetShaderIdDefault())setFloat(ground(),"surfacePageOn",0.);
+ init(e.compatibility,e.gpuTerrain&&!e.pathTracing);loadSurface(e.profile,e.exoplanet);if(ground().id!=rlGetShaderIdDefault())setFloat(ground(),"surfacePageOn",0.);
  Vec light=e.actualSun.length()>0?e.actualSun.unit():sunDirection(e.sunAngle);
  auto auroraUniforms=[&](Shader s){
   setVec(s,"magneticAxis",e.magneticAxis.unit());setFloat(s,"auroraActivity",e.atmosphere?e.auroraActivity:0.);
@@ -573,6 +579,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
   double scale=e.profile==2?.00263:e.profile==4?.00319:.00133;
   double height=e.profile==2?.018:e.profile==4?.025:.016;
   double density=!e.atmosphere||e.profile==1||e.profile>=9?0.:e.profile==2?3.8:e.profile==4?.7:2.1;
+  if(e.exoplanet){auto air=atmospherePreset(e.profile);double maxChannel=std::max({air.rayleigh.x,air.rayleigh.y,air.rayleigh.z,1.});tint=air.rayleigh/maxChannel;scale=air.scaleR;height=air.height;density=e.atmosphere?(air.mie+maxChannel)*.025:0.;if(air.mie==0&&air.rayleigh.length()==0)density=0.;}
   for(auto s:{safeSky_,ground()})if(s.id&&s.id!=rlGetShaderIdDefault()){
    setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"airTint",tint);setFloat(s,"airScale",scale);setFloat(s,"airDensity",density);setFloat(s,"airHeight",height);setLightUniforms(s,e.lighting,e.exposure);
   }

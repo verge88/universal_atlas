@@ -1,0 +1,27 @@
+#include "atlas/exo_surface.hpp"
+#include "atlas/terrain.hpp"
+#include "atlas/height_tiles.hpp"
+#include <iostream>
+#include <set>
+#include <stdexcept>
+using namespace ua;
+static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
+int main(){try{
+ Object p;p.id="Test b";p.kind=Kind::exoplanet;p.radiusKm=6371;p.hostRadiusKm=695700;p.temperatureK=5772;p.orbitAu=1;
+ auto m=exoplanetSurface(p);check(m.solid()&&!m.radiusAssumed&&!m.temperatureAssumed&&m.temperatureK>240&&m.temperatureK<280,"physical inputs");
+ auto same=exoplanetSurface(p);check(same.seed==m.seed,"stable seed");
+ auto dem=exoElevation(m);check(bool(dem),"analytic terrain");
+ double lo=1e9,hi=-1e9;
+ for(int i=0;i<80;++i){auto d=cartesian(i*4.5,-70+i*1.75,1);double h=m.height(d);check(std::isfinite(h)&&std::abs(h)<=.006*m.radiusM&&dem->sample(d)==h&&same.height(d)==h,"deterministic bounded elevation");lo=std::min(lo,h);hi=std::max(hi,h);}
+ check(hi-lo>100,"varied terrain");
+ Tile t{0,0,-1,-1,2,1};auto mesh=buildPatch(t,m.radiusM,m.seed,12,m.ocean(),dem.get());auto tile=buildHeightTile(t,m.radiusM,m.seed,m.ocean(),dem.get());
+ Vec d=cubeDirection(0,-1,-1),expected=d*(m.radiusM+(m.ocean()?std::max(0.,m.height(d)):m.height(d)));
+ check((mesh.origin+Vec{mesh.positions[0],mesh.positions[1],mesh.positions[2]}-expected).length()<2,"CPU terrain field");
+ check((tile.origin+heightTilePosition(tile,0,0)-expected).length()<.1,"GPU tile terrain field");
+ SurfaceCamera cam;cam.reset(m.radiusM,m.seed);cam.dem=dem;cam.ocean=m.ocean();cam.position=d*m.radiusM*.9;cam.clampGround();check(cam.altitude()>1.99,"collision follows procedural field");
+ auto map=exoColorMap(m,32,16);check(map.size()==32*16*4&&map==exoColorMap(same,32,16),"deterministic shared color map");
+ p.id="Test c";check(exoplanetSurface(p).seed!=m.seed,"different world");
+ p.radiusKm=50000;auto gas=exoplanetSurface(p);check(!gas.solid()&&!exoElevation(gas)&&gas.height(d)==0,"no gas giant ground");
+ p.radiusKm=0;p.orbitAu=0;auto unknown=exoplanetSurface(p);check(unknown.radiusAssumed&&unknown.temperatureAssumed,"explicit model assumptions");
+ std::cout<<"Exoplanet procedural surface tests passed\n";return 0;
+}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
