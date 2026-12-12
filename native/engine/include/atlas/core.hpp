@@ -32,6 +32,7 @@ struct Object {
  double apparentMagnitude=99,absoluteMagnitude=99,gaiaColor=99;
  double radiusKm=0;
  double extentPc=0, morphology=99;
+ double modelPopulation=0; // aggregate visual proxy, never a physical star
  std::string hostName;
  double orbitAu=0,periodDays=0,eccentricity=-1,inclinationDeg=-1;
  double hostRadiusKm=0,temperatureK=0;

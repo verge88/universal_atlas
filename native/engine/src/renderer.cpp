@@ -17,10 +17,18 @@ static Color rgba(unsigned rgb){return {static_cast<unsigned char>(rgb>>16),stat
 static bool onscreen(const ScreenPoint& p,int w,int h){return p.x>=0&&p.x<w&&p.y>=0&&p.y<h;}
 static Vector2 point(ScreenPoint p){return {float(p.x),float(p.y)};}
 Renderer::~Renderer()=default;
-void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun,const std::vector<Object>* archive,const std::vector<std::size_t>* archiveIds,int archivePage,const std::vector<std::size_t>* system,const SpatialIndex* generated,const SpatialIndex* streamed){
+void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun,const std::vector<Object>* archive,const std::vector<std::size_t>* archiveIds,int archivePage,const std::vector<std::size_t>* system,const SpatialIndex* generated,const SpatialIndex* streamed,const std::vector<Object>* aggregates){
  hits_.clear();
  auto local=streamed?streamed->select(cam,mode,false,filter,w,h,budget/4):SpatialSelection{};
- auto selection=selectCombined(spatial,generated,cam,mode,gaia,filter,w,h,budget-local.indices.size());
+ std::vector<std::size_t> aggregateIds;
+ if(aggregates&&(filter==0||filter==1)&&mode==Mode::universe){
+  const auto cap=std::min(budget/8,aggregates->size());aggregateIds.reserve(cap);
+  for(std::size_t i=0;i<aggregates->size()&&aggregateIds.size()<cap;++i){
+   const auto& o=(*aggregates)[i];auto p=cam.project(o.position,w,h);
+   if(p&&p->x>=-8&&p->x<=w+8&&p->y>=-8&&p->y<=h+8)aggregateIds.push_back(i);
+  }
+ }
+ auto selection=selectCombined(spatial,generated,cam,mode,gaia,filter,w,h,budget-local.indices.size()-aggregateIds.size());
  selection.indices.insert(selection.indices.end(),local.indices.begin(),local.indices.end());
  selection.tiles+=local.tiles;selection.culled+=local.culled;tiles_=selection.tiles;
  auto allowed=[&](const Object& o){return (!isProcedural(o)||generated)&&inLayer(o,mode,gaia,filter);};
@@ -36,7 +44,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   std::erase_if(selection.indices,[&](auto id){return objects[id].kind==Kind::star&&objects[id].id!="Sun"&&!isProcedural(objects[id]);});
  }
  if(system&&!system->empty())std::erase_if(selection.indices,[&](auto id){return std::find(system->begin(),system->end(),id)!=system->end()||(isProcedural(objects[id])&&objects[id].id==objects[system->front()].hostName);});
- candidates_=selection.indices.size();hits_.reserve(candidates_);
+ candidates_=selection.indices.size()+aggregateIds.size();hits_.reserve(selection.indices.size());
  // The GPU receives stable high/low coordinates; only selected labels and click picking use CPU projection.
  // Adapt only for a resolved inspection target; ordinary catalog photometry remains unchanged.
  double targetExposure=0.;bool inspection=false;
@@ -63,7 +71,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  if(archive&&archiveIds&&archivePage>=0&&(filter==0||filter==1)){
   if(archivePage_!=archivePage){archivePage_=archivePage;archiveStars_.invalidate();}
   // Bound GPU work by the chosen quality budget, while retaining the whole disk page.
-  std::vector<std::size_t> drawIds(archiveIds->begin(),archiveIds->begin()+std::min(budget>selection.indices.size()?budget-selection.indices.size():std::size_t(0),archiveIds->size()));
+  std::vector<std::size_t> drawIds(archiveIds->begin(),archiveIds->begin()+std::min(budget>selection.indices.size()+aggregateIds.size()?budget-selection.indices.size()-aggregateIds.size():std::size_t(0),archiveIds->size()));
   archiveStars_.draw(*archive,drawIds,cam,w,h,false,hdr,catalogHalos,catalogExposure);archiveGlare=archiveStars_.glareActive();candidates_+=drawIds.size();
  }
  // Use the same spatial budget for all observed objects. Only a few nearby
@@ -92,6 +100,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   if(o.kind==Kind::galaxy&&(o.position-cam.position).length()<illustrationRadiusPc(o)*1.05)continue;
   if(o.kind!=Kind::exoplanet&&std::none_of(resolved.begin(),resolved.end(),[&](auto p){return p.second==id;}))points.push_back(id);
  }
+ if(aggregates&&!aggregateIds.empty())galaxyStars_.draw(*aggregates,aggregateIds,cam,w,h,false,hdr,false,catalogExposure);
  stars_.draw(objects,points,cam,w,h,false,hdr,catalogHalos,catalogExposure);
  const bool hasHosts=std::any_of(selection.indices.begin(),selection.indices.end(),[&](auto id){return objects[id].kind==Kind::exoplanet;});
  if(hdr)stellarHdr_.end(catalogExposure,catalogHalos&&((inspection&&!hideSun)||stars_.glareActive()||archiveGlare),.65);

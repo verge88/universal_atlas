@@ -28,6 +28,7 @@
 #include <iterator>
 #include <chrono>
 #include <thread>
+#include <future>
 #include <iostream>
 #include <string>
 #include <filesystem>
@@ -174,6 +175,13 @@ int main(int argc,char** argv){
               <<": median ms "<<timings[timings.size()/2]<<"; p95 ms "<<timings[p95]
               <<"; max ms "<<timings.back()<<"; max points "<<maximum<<"\n";
     }
+   }
+   if(!observedOnly){
+    const auto started=Clock::now();
+    SectorStream stream(objects);Vec observer=cartesian(266.4051,-28.936175,3000.);
+    stream.update(observer);auto fine=stream.population();auto lod=stream.hierarchy(observer,2048);
+    if(stream.residentCount()>sectorResidentLimit||fine.counts.stars>sectorResidentLimit*sectorStarLimit||lod.cells.size()>2048||lod.virtualStars<1e9||lod.points.empty()||std::abs(lod.virtualStars-lod.localStars-lod.representedStars)>lod.virtualStars*1e-9)throw std::runtime_error("Galaxy hierarchy validation failed");
+    std::cout<<"Galaxy LOD: "<<lod.virtualStars<<" virtual stars; "<<lod.cells.size()<<" cells; "<<lod.points.size()<<" proxies; "<<fine.counts.stars<<" local stars; preparation ms "<<ms(Clock::now()-started)<<"\n";
    }
    std::cout<<"Full catalog spatial index validation passed\n";
    return 0;
@@ -682,6 +690,13 @@ int main(int argc,char** argv){
    ProceduralCounts streamedCounts;
    std::vector<std::string> streamedHosts;
    double lastSectorUpdate=-1.;
+   struct SectorSnapshot {ProceduralPopulation population;GalacticLod lod;std::size_t resident{};std::uint64_t revision{};};
+   std::uint64_t workerRevision=0,publishedRevision=0;
+   std::future<SectorSnapshot> sectorJob;
+   std::size_t residentSectors=0;
+   GalacticLod galaxyDetail;
+   Vec lastSectorRequest{};std::optional<Vec> lastSectorPin;
+   bool requestedSectors=false,lastSectorEnabled=false;int lastSectorQuality=-1;
    double jd=std::clamp(2440587.5+std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()/86400,minJD,maxJD),rate=0;
    PlanetEffects effects;SurfaceCamera surface;surface.reset(6371000,42);std::size_t patchBudget=96;ua::Camera savedCamera;int savedSelected=-1;std::string surfaceName="Synthetic world";int linkedBody=0,linkedExo=-1;bool autoLinked=false;int previewExo=-1;SurfaceCamera exoPreview;std::shared_ptr<const ElevationGrid> previewDem;ExoTransitionTarget transitionTarget;std::shared_ptr<const ElevationGrid> marsDem,lunarDem;bool triedMarsDem=false,triedLunarDem=false;
    int quality=(smoke||inputTest)?1:2;bool autoQuality=false;QualityController adaptive;Preferences prefs;prefs.proceduralUniverse=!observedOnly;SettingsMenu settingsMenu;bool menuOpen=false;
@@ -819,28 +834,52 @@ int main(int argc,char** argv){
     if(!sectors)return;
     const bool enabled=prefs.proceduralUniverse;
     if(!force&&enabled&&(terrain||deep||black||flight.active||navExo>=0||pendingExo>=0))return;
-    if(!force&&GetTime()-lastSectorUpdate<.35&&enabled)return;
-    lastSectorUpdate=GetTime();
-    std::string selectedId;std::optional<Vec> pin;
-    if(selected>=0&&std::size_t(selected)>=staticCount&&selected<offset&&std::size_t(selected)<objects.size()){
-     selectedId=objects[std::size_t(selected)].id;pin=objects[std::size_t(selected)].position;
+    auto selection=[&]()->std::pair<std::string,std::optional<Vec>>{
+     if(selected>=0&&std::size_t(selected)>=staticCount&&selected<offset&&std::size_t(selected)<objects.size()){
+      const auto& o=objects[std::size_t(selected)];return {o.id,o.position};
+     }return {};
+    };
+    auto publish=[&](SectorSnapshot result){
+     auto [selectedId,pin]=selection();(void)pin;
+     if(enabled&&!selectedId.empty()&&std::none_of(result.population.objects.begin(),result.population.objects.end(),[&](const Object& o){return o.id==selectedId;})){
+      // The user selected a star after this request began. Keep the old
+      // tail until a snapshot containing the new pinned system is ready.
+      requestedSectors=false;return;
+     }
+     residentSectors=result.resident;galaxyDetail=std::move(result.lod);renderer.invalidateGalaxy();
+     if(result.revision==publishedRevision)return;
+     publishedRevision=result.revision;renderer.invalidateCatalog();
+     for(const auto& key:streamedHosts)exoplanetSystems.erase(key);
+     streamedHosts.clear();objects.resize(staticCount);
+     streamedCounts=result.population.counts;
+     objects.insert(objects.end(),std::make_move_iterator(result.population.objects.begin()),std::make_move_iterator(result.population.objects.end()));
+     for(std::size_t i=staticCount;i<objects.size();++i){const auto& o=objects[i];if(o.kind!=Kind::exoplanet)continue;
+      auto [it,inserted]=exoplanetSystems.try_emplace(o.hostName);if(inserted)streamedHosts.push_back(o.hostName);it->second.push_back(i);
+     }
+     streamedIndex.reset();if(streamedCounts.total())streamedIndex.emplace(objects,true,staticCount,true);
+     if(!selectedId.empty()){
+      auto it=std::find_if(objects.begin()+staticCount,objects.end(),[&](const Object& o){return o.id==selectedId;});
+      selected=it==objects.end()?-1:int(it-objects.begin());
+     }
+     previewExo=-1;previewDem.reset();
+    };
+    if(sectorJob.valid()){
+     if(!force&&sectorJob.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+     try{auto result=sectorJob.get();if(!force&&enabled==lastSectorEnabled)publish(std::move(result));}
+     catch(const std::exception& e){TraceLog(LOG_WARNING,"Sector worker: %s",e.what());requestedSectors=false;}
     }
-    if(!sectors->update(cam.position,enabled,pin))return;
-    renderer.invalidateCatalog();
-    for(const auto& key:streamedHosts)exoplanetSystems.erase(key);
-    streamedHosts.clear();objects.resize(staticCount);
-    auto local=sectors->population();streamedCounts=local.counts;
-    objects.insert(objects.end(),std::make_move_iterator(local.objects.begin()),std::make_move_iterator(local.objects.end()));
-    for(std::size_t i=staticCount;i<objects.size();++i){const auto& o=objects[i];if(o.kind!=Kind::exoplanet)continue;
-     auto [it,inserted]=exoplanetSystems.try_emplace(o.hostName);if(inserted)streamedHosts.push_back(o.hostName);it->second.push_back(i);
-    }
-    streamedIndex.reset();if(streamedCounts.total())streamedIndex.emplace(objects,true,staticCount,true);
-    if(!selectedId.empty()){
-     auto it=std::find_if(objects.begin()+staticCount,objects.end(),[&](const Object& o){return o.id==selectedId;});
-     selected=it==objects.end()?-1:int(it-objects.begin());
-    }
-    // The terrain preview cache is keyed by catalog index, which may be reused.
-    previewExo=-1;previewDem.reset();
+    auto [selectedId,pin]=selection();(void)selectedId;
+    bool samePin=pin.has_value()==lastSectorPin.has_value()&&(!pin||(*pin-*lastSectorPin).length()<1e-10);
+    if(!force&&requestedSectors&&enabled==lastSectorEnabled&&quality==lastSectorQuality&&samePin&&(!enabled||(cam.position-lastSectorRequest).length()<8.))return;
+    if(!force&&GetTime()-lastSectorUpdate<.35&&enabled==lastSectorEnabled)return;
+    lastSectorUpdate=GetTime();lastSectorRequest=cam.position;lastSectorPin=pin;lastSectorEnabled=enabled;lastSectorQuality=quality;requestedSectors=true;
+    auto work=[&,position=cam.position,enabled,pin,lodBudget=std::size_t(quality==0?512:quality==1?2048:4096)]{
+     if(sectors->update(position,enabled,pin))++workerRevision;
+     SectorSnapshot result;result.revision=workerRevision;result.resident=sectors->residentCount();result.population=sectors->population();
+     if(enabled)result.lod=sectors->hierarchy(position,lodBudget);return result;
+    };
+    if(force){try{publish(work());}catch(const std::exception& e){requestedSectors=false;TraceLog(LOG_WARNING,"Sector restore: %s",e.what());}}
+    else sectorJob=std::async(std::launch::async,std::move(work));
    };
    auto restore=[&]{
     auto s=loadSettings(configPath);if(!s)return false;
@@ -1142,7 +1181,7 @@ int main(int argc,char** argv){
        if(navExo==selected||(cam.position-objects[system->second.front()].position).length()<std::max(1e-8,12*radius/pcAu))activeSystem=&system->second;
       }
      }
-     renderer.stellarPhotography(prefs.exposure,prefs.bloom,prefs.hdr&&!safeLaunch,starBackgroundBias,contrastWeight>.001,prefs.autoExposure);renderer.labelScale(uiZoom*prefs.fontScale);renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar,gaia&&gaiaPage.empty()?&gaiaArchive.objects():nullptr,gaia&&gaiaPage.empty()?&gaiaArchive.ids():nullptr,gaiaArchive.page(),activeSystem,prefs.proceduralUniverse?&proceduralSpatial:nullptr,prefs.proceduralUniverse&&streamedIndex?&*streamedIndex:nullptr);
+     renderer.stellarPhotography(prefs.exposure,prefs.bloom,prefs.hdr&&!safeLaunch,starBackgroundBias,contrastWeight>.001,prefs.autoExposure);renderer.labelScale(uiZoom*prefs.fontScale);renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar,gaia&&gaiaPage.empty()?&gaiaArchive.objects():nullptr,gaia&&gaiaPage.empty()?&gaiaArchive.ids():nullptr,gaiaArchive.page(),activeSystem,prefs.proceduralUniverse?&proceduralSpatial:nullptr,prefs.proceduralUniverse&&streamedIndex?&*streamedIndex:nullptr,prefs.proceduralUniverse?&galaxyDetail.points:nullptr);
      if(activeSystem){renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);std::optional<ua::Camera> localHost;if(navExo>=0&&navExo==selected)localHost=exoHostCamera(localExo,exoplanetOffsetAt(exoOrbit(navExo),jd));renderer.exoplanetSystem(objects,*activeSystem,cam,jd,selected,w,h,prefs.atmosphere,prefs.clouds,quality,localHost?&*localHost:nullptr);}
      renderer.atmosphere(prefs.atmosphere);renderer.clouds(prefs.clouds);renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);renderer.nightInspection(prefs.nightInspection);renderer.virtualPlanetColor(prefs.virtualTextures&&!safeLaunch,prefs.textureCacheMiB);
      // Distant catalog volumes and their labels are background, not HUD overlays.
@@ -1228,7 +1267,7 @@ int main(int argc,char** argv){
       if(gaia&&gaiaArchive.available())uiText(TextFormat("%s: %zu/%zu pages | %zu stars",gaiaArchive.release().c_str(),gaiaArchive.residentPages(),gaiaArchive.pages(),gaiaArchive.objects().size()),24,244,12,SKYBLUE);
       uiText(TextFormat("G %s | L %zu | %s",gaia?(gaiaArchive.available()?gaiaArchive.release().c_str():gaiaSampleLabel.c_str()):athygAvailable?"HYG/AT-HYG":gaiaAvailable?"HYG":"HYG (no Gaia)",budget,filter==0?"sky":kindName(Kind(filter-1))),24,225,13,LIGHTGRAY);
       uiText(TextFormat("JD %.2f | %.0f days/sec",jd,rate),24,246,13,LIGHTGRAY);
-      uiText(prefs.proceduralUniverse?TextFormat("U: model ON | %zu local / %zu sectors",streamedCounts.total(),sectors?sectors->residentCount():0):"U: observed only",24,286,13,prefs.proceduralUniverse?ORANGE:LIGHTGRAY);
+      uiText(prefs.proceduralUniverse?TextFormat("U: %zu local / %zu sectors | %.2g virtual",streamedCounts.total(),residentSectors,galaxyDetail.virtualStars):"U: observed only",24,286,13,prefs.proceduralUniverse?ORANGE:LIGHTGRAY);
       uiText(filter==3?"Galaxy hue: redshift | comoving flat LCDM":traced?TextFormat("Path tracing | %d spp | %dx%d",pathRenderer.samples(),pathRenderer.width(),pathRenderer.height()):flight.active?"In flight (manual input cancels)":solar?TextFormat("Map %d | Cloud %d | VT %zu",renderer.orbitalMapWidth(),renderer.cloudMapWidth(),renderer.orbitalColorPages()):"Solar detail appears within 500 AU",24,267,13,SKYBLUE);
      }
      if(prefs.showFps)uiText(TextFormat("%d FPS",GetFPS()),uw-95,12,16,LIME);if(prefs.showProvenance)uiText((dataStatus+" | "+std::to_string(observedCount)+" observed/local objects").c_str(),24,uh-16,12,LIGHTGRAY);

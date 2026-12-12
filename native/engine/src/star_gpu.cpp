@@ -806,7 +806,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
   for(auto id:ids){const auto& o=objects.at(id);auto p=splitPosition(o.position);
    const bool star=o.kind==Kind::star,galaxy=o.kind==Kind::galaxy;
    Vec col=markerTint(o);
-   double mag=star?absoluteDisplayMagnitude(o):99.,radius=star?estimatedRadiusPc(o):0.,temp=stellarTemperature(o);
+   double mag=star?absoluteDisplayMagnitude(o):99.,radius=star&&o.modelPopulation<=0?estimatedRadiusPc(o):0.,temp=stellarTemperature(o);
    double type=star?0.:galaxy?1.:2.;
    if(model){
     // Deterministic illustrative stellar population, never added to the observed catalog.
@@ -814,7 +814,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
     double u=double(seed&65535u)/65535.;col=stellarColor(3000+11000*u*u);
     mag=8.+7.*std::sqrt(1.-u);radius=0.;type=3.;
    }
-   glareFluxAtOnePc_.push_back(star&&!model?stellarGlareFluxAtOnePc(mag):0.);
+   glareFluxAtOnePc_.push_back(star&&!model&&o.modelPopulation<=0?stellarGlareFluxAtOnePc(mag):0.);
    Instance a{};for(int k=0;k<3;++k){a.hi[k]=p.hi[k];a.lo[k]=p.lo[k];}
    a.color[0]=float(col.x);a.color[1]=float(col.y);a.color[2]=float(col.z);
    a.properties[0]=float(mag);a.properties[1]=float(radius);
@@ -831,7 +831,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
  const float forward[]={float(f.x),float(f.y),float(f.z)},right[]={float(r.x),float(r.y),float(r.z)},up[]={float(u.x),float(u.y),float(u.z)};
  const float viewport[]={float(w),float(h)},focal=float(h/(2*std::tan(pi/6)));
  bool hasDisc=false;
- if(!model){const double focalPx=h/(2*std::tan(pi/6));for(auto id:ids){const auto& o=objects[id];if(o.kind!=Kind::star)continue;Vec d=o.position-cam.position;double z=d.dot(cam.forward()),radius=estimatedRadiusPc(o);if(z>0&&d.length()>radius&&radius*focalPx/z>=resolvedStarPixels){hasDisc=true;break;}}}
+ if(!model){const double focalPx=h/(2*std::tan(pi/6));for(auto id:ids){const auto& o=objects[id];if(o.kind!=Kind::star||o.modelPopulation>0)continue;Vec d=o.position-cam.position;double z=d.dot(cam.forward()),radius=estimatedRadiusPc(o);if(z>0&&d.length()>radius&&radius*focalPx/z>=resolvedStarPixels){hasDisc=true;break;}}}
  // Select only the two brightest visible, unresolved stellar sources.
  // Flux at one parsec was cached on the instance upload. Avoid logarithms
  // and exponentiation per catalog object in this per-frame selection.
@@ -1075,7 +1075,7 @@ void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<
  };
  // Compatibility path uses painter ordering only when a resolved disc is present.
  bool resolved=false;
- for(auto id:ids){const auto& o=objects.at(id);if(o.kind!=Kind::star||model)continue;double z=(o.position-cam.position).dot(cam.forward());if(z>0&&estimatedRadiusPc(o)*focal/z>=resolvedStarPixels){resolved=true;break;}}
+ for(auto id:ids){const auto& o=objects.at(id);if(o.kind!=Kind::star||model||o.modelPopulation>0)continue;double z=(o.position-cam.position).dot(cam.forward());if(z>0&&estimatedRadiusPc(o)*focal/z>=resolvedStarPixels){resolved=true;break;}}
  std::vector<std::size_t> sorted;
  if(resolved){sorted=ids;std::sort(sorted.begin(),sorted.end(),[&](auto a,auto b){return (objects[a].position-cam.position).dot(cam.forward())>(objects[b].position-cam.position).dot(cam.forward());});}
  BeginBlendMode(BLEND_ADDITIVE);
@@ -1086,7 +1086,7 @@ void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<
   double mag=star?apparentMagnitudeAt(absoluteDisplayMagnitude(o),dist):10.;
   if(model)mag=12.+5*std::log10(std::max(.1,dist));
   double flux=stellarPointEnergy(1.6*visualFluxRatio(mag-10)*gain);
-  double physical=star&&!model?estimatedRadiusPc(o):0.;
+  double physical=star&&!model&&o.modelPopulation<=0?estimatedRadiusPc(o):0.;
   if(physical>0&&dist<=physical)continue;
   double disc=physical*focal/p->depth;
   bool opaque=disc>=resolvedStarPixels;

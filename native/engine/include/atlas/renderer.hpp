@@ -13,7 +13,7 @@ namespace ua {
 struct Hit {std::size_t index;double x,y;double radius=12;};
 class Renderer {
  std::vector<Hit> hits_;
- StarGpu stars_,archiveStars_,localSun_,exoplanetSun_;
+ StarGpu stars_,archiveStars_,localSun_,exoplanetSun_,galaxyStars_;
  std::vector<Object> exoplanetHost_;
  int archivePage_=-1;
  PlanetHdr stellarHdr_;
@@ -52,8 +52,9 @@ class Renderer {
  Renderer()=default;
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;
- void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun=false,const std::vector<Object>* archive=nullptr,const std::vector<std::size_t>* archiveIds=nullptr,int archivePage=-1,const std::vector<std::size_t>* system=nullptr,const SpatialIndex* generated=nullptr,const SpatialIndex* streamed=nullptr);
+ void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun=false,const std::vector<Object>* archive=nullptr,const std::vector<std::size_t>* archiveIds=nullptr,int archivePage=-1,const std::vector<std::size_t>* system=nullptr,const SpatialIndex* generated=nullptr,const SpatialIndex* streamed=nullptr,const std::vector<Object>* aggregates=nullptr);
  void exoplanetSystem(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& camera,double jd,int selected,int w,int h,bool atmosphere=true,bool clouds=true,int quality=2,const Camera* hostCamera=nullptr);
+ void invalidateGalaxy(){galaxyStars_.invalidate();}
  void invalidateCatalog(){stars_.invalidate();clearHits();}
  void clearHits(){hits_.clear();pickObjects_=nullptr;pickIds_.clear();}
  std::size_t candidates()const{return candidates_;}

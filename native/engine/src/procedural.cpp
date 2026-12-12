@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <unordered_set>
+#include <queue>
 namespace ua {
 namespace {
 std::uint64_t mix(std::uint64_t x){x=(x^(x>>30))*0xbf58476d1ce4e5b9ULL;x=(x^(x>>27))*0x94d049bb133111ebULL;return x^(x>>31);}
@@ -146,11 +147,16 @@ std::uint64_t galaxyId(const std::string& id){std::uint64_t s=0x9e3779b97f4a7c15
 SectorKey fineKey(Vec p){return {0,int(std::floor(p.x/2.)),int(std::floor(p.y/2.)),int(std::floor(p.z/2.))};}
 }
 SectorStream::SectorStream(const std::vector<Object>& catalog,std::uint64_t seed):seed_(seed){
- galaxies_.push_back({0,world({8200,0,0}),16000.,true});
+ galaxies_.push_back({0,world({8200,0,0}),16000.,true,4.,pole,gx,gy});
  for(const auto& o:catalog){
   if(o.kind==Kind::star&&!isProcedural(o)&&o.distancePc<100000.)occupied_.insert(fineKey(o.position));
   if(o.kind==Kind::galaxy&&o.id!="Milky Way"&&o.distancePc>100000.&&o.distancePc<1.42e10)
-   galaxies_.push_back({galaxyId(o.id),o.position,o.extentPc>0?std::clamp(o.extentPc,300.,50000.):10000.,false});
+  {
+   SectorGalaxy g{galaxyId(o.id),o.position,o.extentPc>0?std::clamp(o.extentPc,300.,50000.):10000.,false,o.morphology==99?4.:o.morphology};
+   Random r{g.id};g.normal=Vec{r.signedUnit(),r.signedUnit(),r.signedUnit()}.unit();if(g.normal.length()==0)g.normal={0,1,0};
+   g.right=g.normal.cross(std::abs(g.normal.y)<.9?Vec{0,1,0}:Vec{1,0,0}).unit();g.up=g.normal.cross(g.right).unit();
+   galaxies_.push_back(g);
+  }
  }
  std::sort(galaxies_.begin()+1,galaxies_.end(),[](const auto& a,const auto& b){return a.id<b.id;});
 }
@@ -173,6 +179,9 @@ ProceduralPopulation SectorStream::generate(const SectorGalaxy& g,SectorKey k)co
  if(g.home){auto p=galactic(rel);double rad=std::hypot(p.x,p.y);if(rad>g.radius||std::abs(p.z)>2200.)return out;
   density=.09*std::exp((8200.-rad)/5200.)*(.85*std::exp(-std::abs(p.z)/320.)+.15*std::exp(-std::abs(p.z)/1100.));
  }else{double r=rel.length()/g.radius;if(r>1.)return out;density=.035*std::exp(-2.2*r)+.015;}
+ // Keep all legacy candidate IDs, while adding density-dependent candidates
+ // in the denser structural components. Existing stars retain their seed.
+ density=std::max(density,.18*galacticDensity(g,center).stars());
  double expected=std::min(double(sectorStarLimit),density*sectorSizePc*sectorSizePc*sectorSizePc);
  int n=int(expected);if(rng.unit()<expected-n)++n;
  for(int i=0;i<n;++i){
@@ -202,5 +211,86 @@ ProceduralPopulation SectorStream::population()const{
  ProceduralPopulation p;for(const auto& [key,sector]:resident_){(void)key;p.counts.stars+=sector.counts.stars;p.counts.planets+=sector.counts.planets;
   p.objects.insert(p.objects.end(),sector.objects.begin(),sector.objects.end());}
  return p;
+}
+
+GalacticDensity galacticDensity(const SectorGalaxy& g,Vec p){
+ GalacticDensity f;if(!(g.radius>0))return f;
+ Vec q=(p-g.center)/g.radius;double x=q.dot(g.right),y=q.dot(g.up),z=q.dot(g.normal);
+ double r=std::hypot(x,y),s=std::hypot(r,z);
+ if(r>1.||s>1.12)return f;
+ double edge=std::clamp((1.06-s)/.06,0.,1.);
+ if(g.morphology<0){
+  double e=std::hypot(r,z*1.5);f.bulge=2.8*std::exp(-e*7.);f.halo=.09*std::exp(-e*2.7);
+ }else{
+  double angle=std::atan2(y,x),arms=2.+(g.id%3==0?2.:0.);
+  double spiral=.5+.5*std::cos(arms*(angle-1.6*std::log(std::max(.025,r)))+double(g.id%101)*.063);
+  double lane=std::pow(spiral,5.),vertical=.85*std::exp(-std::abs(z)/.022)+.15*std::exp(-std::abs(z)/.085);
+  f.disk=1.6*std::exp(-r*3.1)*vertical*(.40+1.6*lane);
+  f.bulge=4.*std::exp(-std::hypot(r,z*1.9)*12.);
+  f.halo=.07*std::exp(-s*4.);
+  double knots=.5+.5*std::sin(35*x+7*std::sin(21*y))*std::cos(39*y+5*std::sin(17*x));
+  f.cluster=.48*std::pow(knots,10.)*lane*std::exp(-r*2.)*std::exp(-std::abs(z)/.035);
+  f.dust=.9*lane*std::exp(-r*1.8)*std::exp(-std::abs(z)/.018);
+ }
+ f.disk*=edge;f.bulge*=edge;f.halo*=edge;f.cluster*=edge;f.dust*=edge;return f;
+}
+double virtualStarCount(const SectorGalaxy& g){
+ if(g.home)return 1e11;
+ return std::clamp(6e10*std::pow(std::max(1.,g.radius)/12000.,2.2)*(g.morphology<0?1.5:1.),1e7,2e12);
+}
+GalacticLod galaxyLod(const SectorGalaxy& g,Vec observer,std::size_t budget){
+ GalacticLod out;if(!(g.radius>0)||budget==0)return out;budget=std::min<std::size_t>(budget,8192);
+ out.virtualStars=virtualStarCount(g);
+ struct Node{Vec center;double half,weight;std::uint64_t id;};
+ // All child masses sum to their parent, even when the density is sampled.
+ auto weight=[&](Vec p,double h){
+  double w=galacticDensity(g,p).stars()*2.;
+  for(int k=0;k<8;++k){Vec q=p+Vec{(k&1)?.55:-.55,(k&2)?.55:-.55,(k&4)?.55:-.55}*h;w+=galacticDensity(g,q).stars();}
+  return w;
+ };
+ auto near=[&](const Node& n){
+  Vec q=n.center-observer;double h=n.half;
+  return std::abs(q.x)<h+40.&&std::abs(q.y)<h+40.&&std::abs(q.z)<h+40.;
+ };
+ auto score=[&](const Node& n){
+  double d=std::max(1.,(n.center-observer).length()-n.half*1.732);
+  return (near(n)?1e5:0.)+n.half/d;
+ };
+ auto cmp=[&](const Node& a,const Node& b){double x=score(a),y=score(b);return x==y?a.id>b.id:x<y;};
+ std::priority_queue<Node,std::vector<Node>,decltype(cmp)> queue(cmp);
+ queue.push({g.center,g.radius*1.12,out.virtualStars,1});
+ std::vector<Node> leaves;leaves.reserve(budget);
+ while(!queue.empty()){
+  auto n=queue.top();queue.pop();
+  if(n.half>8.&&leaves.size()+queue.size()+8<=budget&&(near(n)||score(n)>.075)){
+   std::array<Node,8> children{};std::array<double,8> weights{};double sum=0.;
+   for(int k=0;k<8;++k){
+    auto p=n.center+Vec{(k&1)?.5:-.5,(k&2)?.5:-.5,(k&4)?.5:-.5}*n.half;
+    children[k]={p,n.half*.5,0,(n.id<<3)|std::uint64_t(k)};weights[k]=weight(p,n.half*.5);sum+=weights[k];
+   }
+   if(sum>0.){for(int k=0;k<8;++k)if(weights[k]>0){children[k].weight=n.weight*weights[k]/sum;queue.push(children[k]);}continue;}
+  }
+  leaves.push_back(n);
+ }
+ std::sort(leaves.begin(),leaves.end(),[](auto a,auto b){return a.id<b.id;});
+ for(auto n:leaves){
+  out.cells.push_back({n.center,n.half,n.weight,n.id});
+  // Exclude the whole fine-stream neighbourhood conservatively. Unresolved
+  // near cells are counted but not drawn as bright impostor stars.
+  if(near(n)){out.localStars+=n.weight;continue;}
+  out.representedStars+=n.weight;
+  Random r{mix(g.id^n.id^0x4c4f4447414cULL)};Vec p=n.center;double best=galacticDensity(g,p).stars();
+  for(int i=0;i<8;++i){Vec q=n.center+Vec{r.signedUnit(),r.signedUnit(),r.signedUnit()}*(n.half*.9);double w=galacticDensity(g,q).stars();if(w>best){p=q;best=w;}}
+  auto f=galacticDensity(g,p);auto o=make("PGA "+std::to_string(g.id)+"/"+std::to_string(n.id),Kind::star,p);
+  o.modelPopulation=n.weight;o.radiusKm=0;o.temperatureK=4200.+2800.*f.disk/std::max(.001,f.stars());
+  // Display-only luminosity proxy with bounded per-cell energy; not a measured magnitude.
+  o.absoluteMagnitude=4.83-2.5*std::log10(std::clamp(n.weight*.12*std::exp(-2.5*f.dust),.01,2e5));
+  o.note="Unresolved statistical galaxy cell, not an individual star";
+  out.points.push_back(std::move(o));
+ }
+ return out;
+}
+GalacticLod SectorStream::hierarchy(Vec observer,std::size_t budget)const{
+ auto g=nearest(observer);return g?galaxyLod(*g,observer,budget):GalacticLod{};
 }
 }
