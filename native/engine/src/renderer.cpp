@@ -4,6 +4,7 @@
 #include "atlas/stellar.hpp"
 #include "atlas/stellar_surface.hpp"
 #include "atlas/exoplanet.hpp"
+#include "atlas/system_model.hpp"
 #include "atlas/exo_surface.hpp"
 #include "atlas/minor.hpp"
 #include "atlas/additional_visual.hpp"
@@ -43,7 +44,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   // Do not mix unmatched HYG or Gaia sample stars with the active archival page.
   std::erase_if(selection.indices,[&](auto id){return objects[id].kind==Kind::star&&objects[id].id!="Sun"&&!isProcedural(objects[id]);});
  }
- if(system&&!system->empty())std::erase_if(selection.indices,[&](auto id){return std::find(system->begin(),system->end(),id)!=system->end()||(isProcedural(objects[id])&&objects[id].id==objects[system->front()].hostName);});
+ if(system&&!system->empty())std::erase_if(selection.indices,[&](auto id){return std::find(system->begin(),system->end(),id)!=system->end()||(objects[id].kind==Kind::star&&(objects[id].id==objects[system->front()].hostName||objects[id].name==objects[system->front()].hostName)&&(objects[id].position-objects[system->front()].position).length()<1e-4);});
  candidates_=selection.indices.size()+aggregateIds.size();hits_.reserve(selection.indices.size());
  // The GPU receives stable high/low coordinates; only selected labels and click picking use CPU projection.
  // Adapt only for a resolved inspection target; ordinary catalog photometry remains unchanged.
@@ -127,12 +128,31 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
   host.position={};host.distancePc=first.distancePc;host.source=isProcedural(first)?first.source:"NASA Exoplanet Archive";
   for(auto id:ids){const auto& o=objects[id];if(host.radiusKm<=0)host.radiusKm=o.hostRadiusKm;if(host.temperatureK<=0)host.temperatureK=o.temperatureK;}
   if(host.radiusKm>0&&host.temperatureK>0)host.luminositySolar=std::pow(host.radiusKm/solarRadiusKm,2)*std::pow(host.temperatureK/solarTemperature,4);
+  localSystemModel_={};if(isProcedural(first)){std::vector<Object> planets;for(auto id:ids)planets.push_back(objects[id]);localSystemModel_=modelSystem(host,planets);}
   exoplanetHost_={std::move(host)};exoplanetSun_.invalidate();
  }
  const auto& host=exoplanetHost_.front();
  Camera cam=hostCamera?*hostCamera:atlasCam;if(!hostCamera)cam.position=atlasCam.position-first.position;
  const Vec hostWorld=first.position;
  const double focal=h/(2*std::tan(pi/6));
+ // Synthetic system decorations are local-frame objects, not survey entries.
+ auto ring=[&](Vec center,double radius,Color color,Vec normal){
+  Vec u=normal.cross(std::abs(normal.y)<.9?Vec{0,1,0}:Vec{1,0,0}).unit(),v=normal.cross(u).unit();
+  auto previous=cam.project(center+u*radius,w,h);
+  for(int j=1;j<=96;++j){double a=2*pi*j/96;auto next=cam.project(center+(u*std::cos(a)+v*std::sin(a))*radius,w,h);
+   if(previous&&next&&onscreen(*previous,w,h)&&onscreen(*next,w,h))DrawLineEx(point(*previous),point(*next),1.f,color);previous=next;}
+ };
+ companionStars_.clear();std::vector<std::size_t> companions;
+ for(const auto& c:localSystemModel_.companions){
+  auto star=c.star;star.position=modelOrbitPosition(c.orbit,jd,hostWorld);
+  if(star.kind==Kind::blackHole){if(auto p=cam.project(star.position,w,h);p&&onscreen(*p,w,h)){DrawCircleLines(int(p->x),int(p->y),5,ORANGE);ua::drawUiText("Model black hole",int(p->x)+7,int(p->y),11,ORANGE);}}
+  else {companions.push_back(companionStars_.size());companionStars_.push_back(std::move(star));}
+ }
+ if(!companions.empty()){companionGpu_.invalidate();companionGpu_.draw(companionStars_,companions,cam,w,h,false,false,false,starExposure_);}
+ if(localSystemModel_.beltOuterAu>0){
+  Vec normal=hostWorld.unit();if(normal.length()==0)normal={0,0,1};
+  for(int j=0;j<5;++j)ring({},(localSystemModel_.beltInnerAu+(localSystemModel_.beltOuterAu-localSystemModel_.beltInnerAu)*j/4.)/pcAu,Color{144,126,104,50},normal);
+ }
  for(auto id:ids){
   Object o=objects[id];if(o.orbitAu<=0)continue;o.position=hostWorld;
   auto previous=cam.project(exoplanetOrbitOffset(o,0),w,h);
@@ -157,6 +177,14 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
  for(const auto& entry:order){
   auto id=entry.second;Object o=objects[id];o.position=hostWorld;o.position=exoplanetOffsetAt(o,jd);
   double radius=exoplanetSurface(o).radiusM/metresPerPc;
+  auto detail=std::find_if(localSystemModel_.planets.begin(),localSystemModel_.planets.end(),[&](const auto& p){return p.id==o.id;});
+  if(detail!=localSystemModel_.planets.end()){
+   Vec normal=hostWorld.unit();if(normal.length()==0)normal={0,0,1};
+   if(detail->ringOuterKm>0)for(int j=0;j<9;++j)ring(o.position,(detail->ringInnerKm+(detail->ringOuterKm-detail->ringInnerKm)*j/8.)/(auKm*pcAu),Color{175,155,119,95},normal);
+   for(const auto& moon:detail->moons){Vec p=o.position+modelOrbitPosition(moon.orbit,jd,hostWorld);
+    if(auto screen=cam.project(p,w,h);screen&&onscreen(*screen,w,h)&&!hiddenCenter(cam.position,p,blockers,moon.radiusKm/(auKm*pcAu)))
+     DrawCircleV(point(*screen),float(std::clamp(moon.radiusKm/(auKm*pcAu)*focal/screen->depth,1.,15.)),Color{163,169,180,255});}
+  }
   bool rendered=additionalGpu_.draw(o,cam,w,h,starExposure_,additionalAdapt_,blockers,jd,host.position,atmosphere,clouds,quality);
   auto p=cam.project(o.position,w,h);
   if(!p||!onscreen(*p,w,h)||hiddenCenter(cam.position,o.position,blockers,radius))continue;

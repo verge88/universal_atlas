@@ -13,6 +13,7 @@
 #include "atlas/lighting.hpp"
 #include "atlas/stellar.hpp"
 #include "atlas/exoplanet.hpp"
+#include "atlas/system_model.hpp"
 #include "atlas/exo_surface.hpp"
 #include "atlas/stellar_surface.hpp"
 #include "atlas/path_gpu.hpp"
@@ -679,7 +680,7 @@ int main(int argc,char** argv){
    bool sciencePanel=science.prompt();
    double stellarClock=0;
    Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false,evolutionMagnetic=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
-   int selected=-1,filter=0,frames=0;int navExo=-1,pendingExo=-1;ua::Camera localExo;Vec pendingOffset{};std::size_t budget=32768;std::string search,notice;
+   int selected=-1,filter=0,frames=0;int navExo=-1,pendingExo=-1;ua::Camera localExo;Vec pendingOffset{};bool pendingInspect=false;std::string activeHost;std::size_t budget=32768;std::string search,notice;
    // Solar-system picking IDs are disjoint from the bounded, replaceable
    // catalog tail. Never infer them from the current resident object count.
    constexpr int offset=10000000;
@@ -700,14 +701,20 @@ int main(int argc,char** argv){
    double jd=std::clamp(2440587.5+std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()/86400,minJD,maxJD),rate=0;
    PlanetEffects effects;SurfaceCamera surface;surface.reset(6371000,42);std::size_t patchBudget=96;ua::Camera savedCamera;int savedSelected=-1;std::string surfaceName="Synthetic world";int linkedBody=0,linkedExo=-1;bool autoLinked=false;int previewExo=-1;SurfaceCamera exoPreview;std::shared_ptr<const ElevationGrid> previewDem;ExoTransitionTarget transitionTarget;std::shared_ptr<const ElevationGrid> marsDem,lunarDem;bool triedMarsDem=false,triedLunarDem=false;
    int quality=(smoke||inputTest)?1:2;bool autoQuality=false;QualityController adaptive;Preferences prefs;prefs.proceduralUniverse=!observedOnly;SettingsMenu settingsMenu;bool menuOpen=false;
-   auto go=[&](Vec p,double d,bool instant){navExo=pendingExo=-1;cam.roll=0;terrain=false;linkedBody=0;linkedExo=-1;autoLinked=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
+   auto go=[&](Vec p,double d,bool instant){navExo=pendingExo=-1;activeHost.clear();cam.roll=0;terrain=false;linkedBody=0;linkedExo=-1;autoLinked=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
    auto preset=[&](int p,bool instant=false){selected=-1;filter=0;go({},presetDistance(p),instant);};
    auto target=[&](bool inspect=false){if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=eclipticToWorld(solarBodyPosition(i,jd));go(p,i==0?(inspect?bodyFocusDistance(solarRadiusKm):stellarFocusDistance(solarRadiusKm/(auKm*pcAu))):bodyFocusDistance(solarBodyRadius(i)),false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},inspect?bodyFocusDistance(solarRadiusKm):stellarFocusDistance(solarRadiusKm/(auKm*pcAu)),false);return;}if(o.kind==Kind::exoplanet&&o.orbitAu>0){
      auto system=exoplanetSystems.find(o.hostName);Object model=o;
      if(system!=exoplanetSystems.end())model.position=objects[system->second.front()].position;
-     if(inspect){rate=0;double distance=4*exoplanetSurface(o).radiusM/metresPerPc;go(exoplanetPosition(model,jd),distance,false);pendingExo=selected;pendingOffset=Vec{.45,.6,1}*distance;}
-     else go(model.position,std::max(1e-8,3*o.orbitAu/pcAu),false);
+     if(inspect){rate=0;double distance=4*exoplanetSurface(o).radiusM/metresPerPc;go(exoplanetPosition(model,jd),distance,false);pendingExo=selected;pendingOffset=Vec{.45,.6,1}*distance;pendingInspect=true;}
+     else {double distance=std::max(1e-8,3*o.orbitAu/pcAu);go(model.position,distance,false);pendingExo=selected;pendingOffset=Vec{.45,.6,1}*distance;pendingInspect=false;}
      return;
+    }if(o.kind==Kind::star){
+     auto sys=exoplanetSystems.find(o.id);if(sys==exoplanetSystems.end())sys=exoplanetSystems.find(o.name);
+     if(sys!=exoplanetSystems.end()&&!sys->second.empty()){
+      int anchor=int(sys->second.front());double rad=estimatedRadiusPc(o),distance=inspect?4*rad:std::max(stellarFocusDistance(rad),systemRadiusPc(objects,sys->second)/4.);
+      go(objects[std::size_t(anchor)].position,distance,false);pendingExo=anchor;pendingOffset=Vec{.45,.6,1}*distance;pendingInspect=false;return;
+     }
     }double radius=o.kind==Kind::star?estimatedRadiusPc(o):0.;double d=isMinor(o.kind)?std::max(1e-10,4*o.radiusKm/auKm/pcAu):extendedObject(o.kind)?3*illustrationRadiusPc(o):o.kind==Kind::exoplanet?.0001:2.;Vec destination=isMinor(o.kind)?minorPosition(minor.at(std::size_t(selected)-minorStart),jd):o.position;go(destination,radius>0?(inspect?4*radius:stellarFocusDistance(radius)):d,false);}};
    auto bodyCenter=[&](int id){return eclipticToWorld(solarBodyPosition(id,jd));};
    auto exoOrbit=[&](int index){Object p=objects.at(std::size_t(index));auto sys=exoplanetSystems.find(p.hostName);if(sys!=exoplanetSystems.end())p.position=objects[sys->second.front()].position;return p;};
@@ -833,7 +840,7 @@ int main(int argc,char** argv){
    auto updateSectors=[&](bool force=false){
     if(!sectors)return;
     const bool enabled=prefs.proceduralUniverse;
-    if(!force&&enabled&&(terrain||deep||black||flight.active||navExo>=0||pendingExo>=0))return;
+    if(!force&&enabled&&(terrain||deep||black||flight.active||navExo>=0||pendingExo>=0||!activeHost.empty()))return;
     auto selection=[&]()->std::pair<std::string,std::optional<Vec>>{
      if(selected>=0&&std::size_t(selected)>=staticCount&&selected<offset&&std::size_t(selected)<objects.size()){
       const auto& o=objects[std::size_t(selected)];return {o.id,o.position};
@@ -883,7 +890,7 @@ int main(int argc,char** argv){
    };
    auto restore=[&]{
     auto s=loadSettings(configPath);if(!s)return false;
-    navExo=pendingExo=-1;terrain=deep=black=false;linkedBody=0;linkedExo=-1;autoLinked=false;flight.cancel();selected=-1;filter=0;cam=s->camera;jd=s->jd;rate=0;applySettings(*s);
+    navExo=pendingExo=-1;activeHost.clear();terrain=deep=black=false;linkedBody=0;linkedExo=-1;autoLinked=false;flight.cancel();selected=-1;filter=0;cam=s->camera;jd=s->jd;rate=0;applySettings(*s);
     updateSectors(true);
     if(s->exoplanet){
      const auto& b=*s->exoplanet;
@@ -1031,7 +1038,7 @@ int main(int argc,char** argv){
      else{
       const int f=int(IsKeyDown(KEY_W))-int(IsKeyDown(KEY_S)),r=int(IsKeyDown(KEY_D))-int(IsKeyDown(KEY_A)),u=int(IsKeyDown(KEY_E))-int(IsKeyDown(KEY_Q));
       if(f||r||u||wheel||IsMouseButtonDown(MOUSE_BUTTON_RIGHT)){flight.cancel();pendingExo=-1;}
-      if(navExo>=0&&navExo!=selected){navExo=-1;cam.roll=0;}
+      
       if(navExo>=0){
        if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))localExo.turn(delta.x,delta.y);
        const double rad=exoplanetSurface(objects[std::size_t(navExo)]).radiusM/metresPerPc;
@@ -1054,10 +1061,13 @@ int main(int argc,char** argv){
     jd=std::clamp(jd+rate*dt,minJD,maxJD);
     if(!terrain&&!deep&&!black){
      const bool flying=flight.active;flight.advance(cam,dt);
-     if(flying&&!flight.active&&pendingExo>=0&&selected==pendingExo){
-      navExo=pendingExo;localExo=cam;localExo.position=pendingOffset;localExo.lookAt({});pendingExo=-1;
+     if(flying&&!flight.active&&pendingExo>=0){
+      navExo=pendingExo;localExo=cam;
+      const auto orbit=exoOrbit(navExo);Vec shift=exoplanetOffsetAt(orbit,jd);
+      localExo.position=pendingInspect?pendingOffset:pendingOffset-shift;
+      localExo.lookAt(pendingInspect?Vec{}:shift*-1.);activeHost=orbit.hostName;pendingExo=-1;
      }
-     if(navExo>=0&&navExo!=selected){navExo=-1;cam.roll=0;}
+     
      // Acquire a local frame before entering the overlap, including manual approaches.
      if(navExo<0&&!flight.active&&selected>=0&&selected<offset){
       const auto& o=objects[std::size_t(selected)];
@@ -1072,7 +1082,7 @@ int main(int argc,char** argv){
     }
     // Allow flight through the corona, but stop manual motion before the opaque
     // surface of the Sun or the selected resolved star, including fast crossings.
-    if(!smoke&&!terrain&&!deep&&!black&&!flight.active){
+    if(!smoke&&!terrain&&!deep&&!black&&!flight.active&&navExo<0){
      Vec center{};double radius=solarRadiusKm/(auKm*pcAu);
      if(selected>=0&&selected<offset){
       const auto& target=objects[std::size_t(selected)];
@@ -1095,20 +1105,25 @@ int main(int argc,char** argv){
     }
     if(!smoke&&!beganTerrain&&!terrain&&!deep&&!black&&!searching&&!flight.active&&selected>=0&&selected<offset){
      const auto& o=objects[std::size_t(selected)];
-     if(o.kind==Kind::exoplanet&&o.orbitAu>0){
+     if(o.kind==Kind::exoplanet&&o.orbitAu>0&&(navExo<0||exoOrbit(navExo).hostName==o.hostName)){
       const auto model=exoplanetSurface(o);
       const Vec center=exoCenter(selected,jd);
-      const Vec to=navExo==selected?localExo.position:cam.position-center;
-      const Vec from=navExo==selected?(previousNav==selected?previousLocal:to):previousPosition-exoCenter(selected,previousJD);
+      bool sameHost=navExo>=0&&exoOrbit(navExo).hostName==o.hostName;
+      const Vec to=sameHost?exoHostCamera(localExo,exoplanetOffsetAt(exoOrbit(navExo),jd)).position-exoplanetOffsetAt(exoOrbit(selected),jd):cam.position-center;
+      const Vec from=sameHost?(previousNav==navExo?previousLocal+exoplanetOffsetAt(exoOrbit(navExo),previousJD)-exoplanetOffsetAt(exoOrbit(selected),previousJD):to):previousPosition-exoCenter(selected,previousJD);
       if(model.solid()){
        if(auto fraction=exoEntryFraction(from,to,model.radiusM)){
-        Vec rel=from+(to-from)*(*fraction);cam.position=center+rel;enterTerrain(0,rel);
+        Vec rel=from+(to-from)*(*fraction);if(sameHost){navExo=selected;localExo.position=rel;syncExo();}else cam.position=center+rel;enterTerrain(0,rel);
        }
       }else if(auto fraction=approachFraction(from,to,model.radiusM/metresPerPc*1.06);fraction&&from.length()>model.radiusM/metresPerPc*1.06)
-       {Vec guarded=from+(to-from)*std::max(0.,*fraction-1e-8);if(navExo==selected){localExo.position=guarded;syncExo();}else cam.position=center+guarded;}
+       {Vec guarded=from+(to-from)*std::max(0.,*fraction-1e-8);if(sameHost){navExo=selected;localExo.position=guarded;syncExo();}else cam.position=center+guarded;}
      }
     }
-    if(!terrain&&!deep&&!black&&!flight.active&&navExo>=0&&localExo.position.length()>2000*exoplanetSurface(objects[std::size_t(navExo)]).radiusM/metresPerPc){navExo=-1;cam.roll=0;}
+    if(!terrain&&!deep&&!black&&!flight.active&&navExo>=0){
+     auto orbit=exoOrbit(navExo);auto sys=exoplanetSystems.find(orbit.hostName);
+     double limit=sys==exoplanetSystems.end()?1e-5:systemRadiusPc(objects,sys->second);
+     if(!retainSystem(exoHostCamera(localExo,exoplanetOffsetAt(orbit,jd)).position,limit,true)){syncExo();navExo=-1;}
+    }
     if(terrain&&linkedExo>=0){
      effects.actualSun=exoplanetOffsetAt(exoOrbit(linkedExo),jd).unit()*-1.;
      if(beganTerrain&&surface.position.length()>=surface.radiusM*terrainExitRatio)leaveTerrain();
@@ -1120,7 +1135,26 @@ int main(int argc,char** argv){
     // Orbits are updated from their own JPL epoch, never static stellar coordinates.
     static double minorJD=-1;
     if(minorJD!=jd){for(std::size_t i=0;i<minor.size();++i){auto& o=objects[minorStart+i];o.position=minorPosition(minor[i],jd);o.distancePc=o.position.length();}minorJD=jd;}
-    if(!terrain&&!deep&&!black)updateSectors();
+    if(!terrain&&!deep&&!black){
+     if(!prefs.proceduralUniverse){
+      if(navExo>=0&&isProcedural(objects[std::size_t(navExo)])){syncExo();navExo=-1;activeHost.clear();}
+      if(pendingExo>=0&&isProcedural(objects[std::size_t(pendingExo)])){pendingExo=-1;flight.cancel();}
+     }
+     if(navExo>=0)activeHost=exoOrbit(navExo).hostName;
+     else if(!flight.active){
+      auto old=exoplanetSystems.find(activeHost);
+      if(old==exoplanetSystems.end()||old->second.empty()||!retainSystem(cam.position-objects[old->second.front()].position,systemRadiusPc(objects,old->second),true))activeHost.clear();
+      if(activeHost.empty()){
+       double best=1.;
+       for(const auto& [name,ids]:exoplanetSystems){
+        if(ids.empty()||(!prefs.proceduralUniverse&&isProcedural(objects[ids.front()])))continue;
+        const double radius=systemRadiusPc(objects,ids),score=(cam.position-objects[ids.front()].position).length()/radius;
+        if(score<best){best=score;activeHost=name;}
+       }
+      }
+     }else activeHost.clear();
+     updateSectors();
+    }
     const bool solar=!terrain&&!deep&&!black&&solarDetail(cam.position)&&(filter==0||filter==1);
     bool traced=false;
     if(!solar||!prefs.pathTracing)pathRenderer.invalidate();
@@ -1172,17 +1206,9 @@ int main(int argc,char** argv){
      double contrastWeight=prefs.solarSystemContrast&&solar?solarContrastWeight(cam.position):0.;
      double starBackgroundBias=-prefs.solarBackgroundDim*contrastWeight;
      const std::vector<std::size_t>* activeSystem=nullptr;
-     if(selected>=0&&selected<offset){
-      const auto& o=objects[std::size_t(selected)];
-      auto system=exoplanetSystems.find(o.kind==Kind::star&&isProcedural(o)?o.id:o.hostName);
-      if((o.kind==Kind::exoplanet||(o.kind==Kind::star&&isProcedural(o)))&&system!=exoplanetSystems.end()){
-       double radius=o.orbitAu;
-       for(auto id:system->second)radius=std::max(radius,objects[id].orbitAu);
-       if(navExo==selected||(cam.position-objects[system->second.front()].position).length()<std::max(1e-8,12*radius/pcAu))activeSystem=&system->second;
-      }
-     }
+     if(auto sys=exoplanetSystems.find(activeHost);sys!=exoplanetSystems.end()&&!sys->second.empty()&&(prefs.proceduralUniverse||!isProcedural(objects[sys->second.front()])))activeSystem=&sys->second;
      renderer.stellarPhotography(prefs.exposure,prefs.bloom,prefs.hdr&&!safeLaunch,starBackgroundBias,contrastWeight>.001,prefs.autoExposure);renderer.labelScale(uiZoom*prefs.fontScale);renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar,gaia&&gaiaPage.empty()?&gaiaArchive.objects():nullptr,gaia&&gaiaPage.empty()?&gaiaArchive.ids():nullptr,gaiaArchive.page(),activeSystem,prefs.proceduralUniverse?&proceduralSpatial:nullptr,prefs.proceduralUniverse&&streamedIndex?&*streamedIndex:nullptr,prefs.proceduralUniverse?&galaxyDetail.points:nullptr);
-     if(activeSystem){renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);std::optional<ua::Camera> localHost;if(navExo>=0&&navExo==selected)localHost=exoHostCamera(localExo,exoplanetOffsetAt(exoOrbit(navExo),jd));renderer.exoplanetSystem(objects,*activeSystem,cam,jd,selected,w,h,prefs.atmosphere,prefs.clouds,quality,localHost?&*localHost:nullptr);}
+     if(activeSystem){renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);std::optional<ua::Camera> localHost;if(navExo>=0&&exoOrbit(navExo).hostName==activeHost)localHost=exoHostCamera(localExo,exoplanetOffsetAt(exoOrbit(navExo),jd));renderer.exoplanetSystem(objects,*activeSystem,cam,jd,selected,w,h,prefs.atmosphere,prefs.clouds,quality,localHost?&*localHost:nullptr);}
      renderer.atmosphere(prefs.atmosphere);renderer.clouds(prefs.clouds);renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);renderer.nightInspection(prefs.nightInspection);renderer.virtualPlanetColor(prefs.virtualTextures&&!safeLaunch,prefs.textureCacheMiB);
      // Distant catalog volumes and their labels are background, not HUD overlays.
      renderer.additional(objects,extraIds,cam,selected,filter,w,h,!solar);
@@ -1195,7 +1221,7 @@ int main(int argc,char** argv){
       if(!traced){prefs.pathTracing=false;notice="Path tracing unavailable; raster fallback";}
      }
      if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset),traced,&objects,&extraIds,filter,selected<offset?selected:-1);
-     if(navExo>=0&&navExo==selected&&!flight.active){
+     if(navExo>=0&&!flight.active){
       const auto model=exoplanetSurface(objects[std::size_t(navExo)]);
       double ratio=localExo.position.length()*metresPerPc/model.radiusM,alpha=exoTerrainBlend(ratio);
       if(model.solid()&&alpha>0.){

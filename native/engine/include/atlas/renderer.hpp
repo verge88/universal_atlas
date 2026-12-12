@@ -1,5 +1,6 @@
 #pragma once
 #include "atlas/core.hpp"
+#include "atlas/system_model.hpp"
 #include "atlas/spatial.hpp"
 #include "atlas/star_gpu.hpp"
 #include "atlas/terrain_gpu.hpp"
@@ -15,6 +16,9 @@ class Renderer {
  std::vector<Hit> hits_;
  StarGpu stars_,archiveStars_,localSun_,exoplanetSun_,galaxyStars_;
  std::vector<Object> exoplanetHost_;
+ SystemModel localSystemModel_;
+ std::vector<Object> companionStars_;
+ StarGpu companionGpu_;
  int archivePage_=-1;
  PlanetHdr stellarHdr_;
  double starExposure_=0,starBackgroundBias_=0,starAdaptation_=0;
