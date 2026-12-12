@@ -18,6 +18,7 @@ struct ExoSurface {
  double radiusM=6371000,temperatureK=250,irradiance=1,yearDays=365.25;
  bool radiusAssumed=true,temperatureAssumed=true;
  bool solid()const{return biome!=ExoBiome::gas;}
+ bool hasAtmosphere()const{return biome!=ExoBiome::airless&&(biome!=ExoBiome::ice||(radiusM>=1500000&&temperatureK>=100));}
  bool ocean()const{return biome==ExoBiome::temperate||biome==ExoBiome::ocean;}
  int atmosphereProfile()const;
  ExoWeather weather()const;

@@ -43,7 +43,7 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  }
  if(effects.compatibility&&!effects.pathTracing)budget=std::min<std::size_t>(budget,48);
  ++frame_;
- auto tiles=terrainTiles(cam.position/cam.radiusM,budget,.28,19,cam.seed,cam.ocean,cam.dem.get(),cam.radiusM);
+ auto tiles=terrainTiles(cam.position/cam.radiusM,budget,.17,20,cam.seed,cam.ocean,cam.dem.get(),cam.radiusM);
  // The six roots are generated once synchronously, providing a complete fallback.
  if(activeTiles_.empty()){
   activeTiles_=terrainTiles({0,0,30},6);++revision_;

@@ -37,7 +37,13 @@ double relief(const ExoSurface& m,Vec d){
  double mountains=std::pow(ridge,4)*smooth((c+.12)*3);
  // Erosion proxy: soften high slopes into worn ridges and carve narrow valleys.
  double erosion=smooth((ridge-.53)*2.1)*(.35+.65*smooth((c+.25)*2));
- double base=.0015*c+.0013*mountains*(1.-.40*erosion)+.00032*fbm(d*90.,m.seed+317,5);
+ // Seed-dependent tectonic contrast and warped ridge chains, rather than one
+ // uniform noise landscape for every rocky world.
+ double tectonics=.65+1.1*unit(m.seed+2041);
+ Vec warp{noise(d*5.,m.seed+901),noise(d*5.,m.seed+902),noise(d*5.,m.seed+903)};
+ double folds=std::pow(1.-std::abs(fbm(d*26.+warp*2.4,m.seed+1301,5)),5.);
+ double base=.0018*c+tectonics*.0015*mountains*(1.-.40*erosion)+.00032*fbm(d*90.,m.seed+317,5);
+ base+=.00048*tectonics*folds*smooth((c+.22)*3.);
 
  switch(m.biome){
  case ExoBiome::ocean:base-=.00055;break;
@@ -85,11 +91,14 @@ ExoSurface exoplanetSurface(const Object& o){
  double r=m.radiusM/6371000.,q=unit(m.seed+12);
  if(o.localBody&&o.localBody->role!=LocalBodyRole::companion)m.biome=m.temperatureK<150?ExoBiome::ice:ExoBiome::airless;
  else if(r>=2.5)m.biome=ExoBiome::gas;
- else if(m.temperatureK>750)m.biome=ExoBiome::volcanic;
- else if(m.temperatureK<190)m.biome=ExoBiome::ice;
- else if(r<.55||q<.16)m.biome=ExoBiome::airless;
- else if(m.temperatureK>360||m.temperatureK<235||q<.45)m.biome=ExoBiome::desert;
- else if(q<.70)m.biome=ExoBiome::temperate;
+ else if(m.temperatureK>750)m.biome=q<.72?ExoBiome::volcanic:ExoBiome::airless;
+ else if(m.temperatureK<190)m.biome=q<.68?ExoBiome::ice:ExoBiome::airless;
+ else if(r<.38)m.biome=ExoBiome::airless;
+ else if(m.temperatureK>390)m.biome=q<.34?ExoBiome::volcanic:q<.55?ExoBiome::airless:ExoBiome::desert;
+ else if(m.temperatureK<225)m.biome=q<.45?ExoBiome::ice:q<.72?ExoBiome::airless:ExoBiome::desert;
+ else if(q<.12)m.biome=ExoBiome::airless;
+ else if(q<.32)m.biome=ExoBiome::desert;
+ else if(q<.72)m.biome=ExoBiome::temperate;
  else m.biome=ExoBiome::ocean;
  return m;
 }
@@ -156,7 +165,12 @@ ExoRegion classify(const ExoSurface& model,Vec d,double h,const HydroSample& hyd
 double modelHeight(const ExoSurface& m,Vec d,const HydroSample& s,bool fine){
  if(!m.solid())return 0.;
  double h=relief(m,d)+s.bedDelta-s.river*s.riverDepth*(m.biome==ExoBiome::desert?1.8:1.);
- if(fine)h+=.000035*fbm(d*800.,m.seed+999,8)+.000002*fbm(d*30000.,m.seed+731,7);
+ if(fine){
+  h+=.000075*fbm(d*800.,m.seed+999,8)+.000006*fbm(d*30000.,m.seed+731,7);
+  // Metre-scale detail is normalized by radius, not enlarged on giant planets.
+  double f=std::clamp(m.radiusM/32.,100.,1e7);
+  h+=(2.8*fbm(d*f,m.seed+9121,4)+.48*noise(d*std::min(f*8.,2e7),m.seed+9122))/m.radiusM;
+ }
  return std::clamp(h,-.006,.006);
 }
 }
@@ -165,7 +179,7 @@ std::optional<double> exoEntryFraction(Vec from,Vec to,double radiusM){
  const double r=radiusM/metresPerPc*terrainEnterRatio;
  if(!(r>0))return {};
  // No immediate re-entry on outward motion (including after manual exit).
- if(from.length()<=r)return to.length()<=from.length()?std::optional<double>(1.):std::nullopt;
+ if(from.length()<=r)return to.length()<from.length()-1e-18?std::optional<double>(1.):std::nullopt;
  return approachFraction(from,to,r);
 }
 double exoTerrainBlend(double ratio){return smooth((exoBlendOuter-ratio)/(exoBlendOuter-exoBlendInner));}
@@ -197,12 +211,29 @@ Vec ExoSurface::color(Vec d)const{
  switch(biome){
  case ExoBiome::gas:{
   double band=.5+.5*std::sin(d.y*39.+2.8*fbm(d*5.,seed+3,4));
-  return blend({.31,.44,.62},{.86,.75,.56},.65*band+.35*n);
+  const Vec dark[]={{.31,.44,.62},{.52,.25,.13},{.16,.43,.48},{.33,.30,.45}};
+  const Vec light[]={{.86,.75,.56},{.95,.77,.48},{.71,.89,.87},{.81,.72,.84}};
+  auto style=hash(seed+183)%4;return blend(dark[style],light[style],.65*band+.35*n);
  }
- case ExoBiome::airless:return blend({.20,.19,.18},{.61,.58,.52},n);
- case ExoBiome::desert:return blend(blend({.37,.19,.10},{.82,.64,.37},n),{.28,.13,.075},hyd.river*.7);
+ case ExoBiome::airless:{
+  const Vec dark[]={{.13,.14,.16},{.22,.13,.095},{.23,.22,.21},{.17,.23,.21}};
+  const Vec light[]={{.52,.55,.61},{.68,.44,.28},{.72,.70,.65},{.56,.64,.53}};
+  unsigned style=hash(seed+183)%4;double province=smooth((c+.32)*1.8);
+  return blend(dark[style],light[style],.65*province+.35*n);
+ }
+ case ExoBiome::desert:{
+  const Vec dark[]={{.28,.15,.085},{.20,.20,.23},{.29,.21,.15},{.24,.12,.10}};
+  const Vec light[]={{.79,.57,.32},{.72,.71,.64},{.75,.71,.55},{.65,.34,.23}};
+  unsigned style=hash(seed+183)%4;double province=smooth((c+.28)*2.);
+  double strata=.5+.5*std::sin(h*26000.+4.*fbm(d*12.,seed+733,4));
+  return blend(blend(dark[style],light[style],.58*province+.27*n+.15*strata),dark[style]*.72,hyd.river*.55);
+ }
  case ExoBiome::volcanic:return region==ExoRegion::lava?blend({.24,.035,.01},{.8,.24,.055},n):blend({.10,.075,.07},{.34,.19,.12},smooth((c+.5)*1.6)*n);
- case ExoBiome::ice:return blend({.34,.49,.59},{.88,.93,.97},smooth(n+.4*std::abs(d.y)));
+ case ExoBiome::ice:{
+  Vec dark=unit(seed+11)<.5?Vec{.25,.36,.46}:Vec{.30,.29,.27};
+  double fissure=1.-smooth(std::abs(fbm(d*43.,seed+129,5))/.10);
+  return blend(blend(dark,{.87,.91,.94},smooth(.63*n+.55*std::abs(d.y)+.4*c)),dark,.46*fissure);
+ }
  case ExoBiome::temperate:case ExoBiome::ocean:{
   if(h<0)return blend({.035,.13,.26},{.09,.32,.40},smooth(1+h*4500));
   auto r=region;

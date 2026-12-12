@@ -153,18 +153,19 @@ bool blocked(vec3 ray,float hit){
  return false;
 }
 vec4 exoEnvelope(vec3 ray,vec3 perpendicular,float start,float stop){
- if(exoAirDensity<=0.||stop<=start)return vec4(0.);
+ if((exoAirDensity<=0.&&exoCloudParams.y<=exoCloudParams.x)||stop<=start)return vec4(0.);
  float trans=1.;vec3 sum=vec3(0.);
  float ds=(stop-start)/float(max(1,exoCloudSteps));
  for(int i=0;i<64;i++){
   if(i>=exoCloudSteps||trans<.008)break;
   vec3 p=world(perpendicular+ray*(start+(float(i)+.5)*ds))*exoBound;
   float altitude=length(p)-1.;if(altitude<0.)continue;
-  float air=exoAirDensity*exp(-altitude/max(.0001,exoAirScale));
+  float outer=max(.0001,exoBound-1.);
+  float air=exoAirDensity*exp(-altitude/max(.0001,exoAirScale))*(1.-smoothstep(.48*outer,outer,altitude));
   float cloud=1200.*orbitalCloudDensity(p);
   float light=max(0.,dot(normalize(p),sun));
   float shadow=exoCloudSteps>=32&&cloud>.01?orbitalCloudSun(p):1.;
-  vec3 airColor=exoAirTint*(.025+.75*sqrt(light));
+  vec3 airColor=exoAirTint*(.002+.35*sqrt(light));
   vec3 cloudColor=vec3(.055,.075,.12)+light*vec3(.16,.18,.21)*(1.-shadow)+vec3(.98,.94,.88)*light*shadow*cloudPhase(dot(world(ray),sun));
   float density=air+cloud,alpha=1.-exp(-density*ds*exoBound);
   vec3 col=(airColor*air+cloudColor*cloud)/max(.00001,density);
@@ -186,7 +187,10 @@ void main(){
    if(blocked(ray,a))discard;
    vec4 env=exoEnvelope(ray,perpendicular,a-b,e-b);
    if(env.a<.0005)discard;
-   finalColor=vec4(display(flux*primaryVisibility*env.rgb/env.a),env.a);return;
+   // Tone-map the integrated radiance before converting to straight alpha.
+   vec3 glow=display(flux*primaryVisibility*env.rgb);
+   float opacity=clamp(max(env.a*.35,max(glow.r,max(glow.g,glow.b))),.0005,1.);
+   finalColor=vec4(clamp(glow/opacity,0.,1.),opacity);return;
   }
   float lo=(-bb-sqrt(hh))/aa,hi=(-bb+sqrt(hh))/aa;
   lo=max(lo,-b);if(hi<=lo)discard;
@@ -292,7 +296,7 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  const auto air=exo?atmospherePreset(exo->atmosphereProfile()):Atmosphere{};
  const auto weather=exo&&clouds?exo->weather():ExoWeather{};
  const auto climate=exo?exoClimate(*exo,jd):ClimateFrame{};
- const bool envelope=exo&&atmosphere&&(air.rayleigh.length()>0||air.mie>0);
+ const bool envelope=exo&&exo->hasAtmosphere()&&atmosphere&&(air.rayleigh.length()>0||air.mie>0);
  double bound=minor?minorBound(profile):envelope?1.+std::max(air.height,weather.top):1.;
  Texture2D observed{};
  if(minor){unsigned number=minorDesignation(o);if(number&&hasObservedShape(number)){
@@ -325,7 +329,7 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  double flux=minor?1./std::max(1e-12,std::pow(o.position.length()*pcAu,2)):exo?exo->irradiance:1.;
  double peak=std::max({air.rayleigh.x,air.rayleigh.y,air.rayleigh.z,1.});
  v(shader_,"exoAirTint",air.rayleigh/peak);v(shader_,"exoCloudParams",{weather.base,weather.top,weather.coverage});
- scalar(shader_,"exoBound",bound);scalar(shader_,"exoAirScale",air.scaleR);scalar(shader_,"exoAirDensity",envelope?(peak+air.mie)*2.:0.);
+ scalar(shader_,"exoBound",bound);scalar(shader_,"exoAirScale",air.scaleR);scalar(shader_,"exoAirDensity",envelope?(peak+air.mie)*.65:0.);
  auto climate4=[&](const char* name,Vec xyz,double w){float f[]={float(xyz.x),float(xyz.y),float(xyz.z),float(w)};int loc=GetShaderLocation(shader_,name);if(loc>=0)SetShaderValue(shader_,loc,f,SHADER_UNIFORM_VEC4);};
  climate4("climateParams",{climate.enabled?(climate.liquid?2.:1.):0.,climate.meanK,climate.declination},climate.humidity);
  for(int i=0;i<3;++i)climate4(TextFormat("climateStorm%d",i),climate.storms[i].center,climate.storms[i].strength);

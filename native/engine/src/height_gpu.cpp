@@ -40,7 +40,7 @@ bool HeightGpu::prepare(const SurfaceCamera& cam,std::size_t budget){
  if(!init())return false;
  try{
   ++frame_;
-  auto wanted=terrainTiles(cam.position/cam.radiusM,budget,.28,19,cam.seed,cam.ocean,cam.dem.get(),cam.radiusM);
+  auto wanted=terrainTiles(cam.position/cam.radiusM,budget,.17,20,cam.seed,cam.ocean,cam.dem.get(),cam.radiusM);
   auto hierarchy=tileHierarchy(wanted);
   std::unordered_set<std::uint64_t> needed;for(auto t:hierarchy)needed.insert(t.id);
   // All six roots must be available before drawing; subsequent jobs are asynchronous.

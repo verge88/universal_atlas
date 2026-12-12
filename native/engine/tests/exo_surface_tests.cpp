@@ -25,7 +25,9 @@ int main(){try{
  SurfaceCamera cam;cam.reset(m.radiusM,m.seed);cam.dem=dem;cam.ocean=m.ocean();cam.position=d*m.radiusM*.9;cam.clampGround();check(cam.altitude()>1.99,"collision follows procedural field");
  auto map=exoColorMap(m,32,16);check(map.size()==32*16*4&&map==exoColorMap(same,32,16),"deterministic shared color map");
  p.id="Test c";check(exoplanetSurface(p).seed!=m.seed,"different world");
+ ExoSurface smallIce;smallIce.biome=ExoBiome::ice;smallIce.radiusM=500000;smallIce.temperatureK=47;check(!smallIce.hasAtmosphere(),"cold small moon has no artificial atmosphere shell");
  p.radiusKm=50000;auto gas=exoplanetSurface(p);check(!gas.solid()&&!exoElevation(gas)&&gas.height(d)==0,"no gas giant ground");
+ std::set<ExoBiome> biomes;for(int j=0;j<240;++j){Object sample=p;sample.id="diverse "+std::to_string(j);sample.radiusKm=j%6==0?40000:6371;sample.orbitAu=.2+.025*j;biomes.insert(exoplanetSurface(sample).biome);}check(biomes.size()>=6,"planetary population diversity");
  p.radiusKm=0;p.orbitAu=0;auto unknown=exoplanetSurface(p);check(unknown.radiusAssumed&&unknown.temperatureAssumed,"explicit model assumptions");
  // Local metres preserve landing precision even when the atlas is far away.
  SurfaceCamera landing;landing.reset(m.radiusM,m.seed);landing.dem=dem;landing.ocean=m.ocean();
@@ -54,6 +56,7 @@ int main(){try{
  Camera moving=local;moving.lookAt({});moving.speed=1./metresPerPc;moving.move(1,0,0,.1,false);
  check((moving.position-local.position).length()*metresPerPc>.05,"submetre motion at a distant host");
  check(!exoEntryFraction({1.1*r,0,0},{1.5*r,0,0},m.radiusM),"outward crossing cannot re-enter");
+ check(!exoEntryFraction({1.1*r,0,0},{1.1*r,0,0},m.radiusM),"stationary camera cannot trigger entry");
  landing.position=landing.radial()*(landing.groundRadius()+2.);landing.clampGround();check(std::abs(landing.altitude()-2)<1e-6,"local metre precision");
  ExoSurface wet=m;wet.biome=ExoBiome::temperate;
  auto weather=wet.weather();check(weather.top>weather.base&&weather.coverage>0&&weather.coverage<1,"cloud shell");

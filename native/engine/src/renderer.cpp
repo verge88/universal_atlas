@@ -63,8 +63,8 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  if(hideSun&&sunIndex_)inspect(objects[*sunIndex_]);
  if(starAutoExposure_)starAdaptation_+=(targetExposure-starAdaptation_)*(1.-std::exp(-std::clamp(double(GetFrameTime()),0.,.1)*3.));
  else starAdaptation_=0.;
- const double catalogExposure=starExposure_+starBackgroundBias_+(hideSun?0.:starAdaptation_);
- const bool catalogHalos=starHalos_&&!solarContrastActive_;
+ const double catalogExposure=starExposure_+starBackgroundBias_+(hideSun?0.:starAdaptation_)-(system&&!system->empty()?4.:0.);
+ const bool catalogHalos=starHalos_&&!solarContrastActive_&&(!system||system->empty());
  // Forced compatibility uses an RGBA8 cached photosphere, so avoid a second
  // tone map and loss of highlight range in that path.
  const bool hdr=starHdr_&&!stars_.usingFallback()&&stellarHdr_.begin(w,h);

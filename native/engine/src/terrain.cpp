@@ -20,7 +20,7 @@ Vec normalAt(Vec d,unsigned seed,double radius,const ElevationGrid* dem){
 }
 Vec cubeDirection(int face,double u,double v){if(face<0||face>5)throw std::range_error("Cube face");return (normals[face]+axesU[face]*u+axesV[face]*v).unit();}
 std::vector<Tile> terrainTiles(Vec observer,std::size_t budget,double threshold,int maxDepth,unsigned seed,bool ocean,const ElevationGrid* dem,double radiusM){
- budget=std::clamp<std::size_t>(budget,6,240);maxDepth=std::clamp(maxDepth,0,19);
+ budget=std::clamp<std::size_t>(budget,6,240);maxDepth=std::clamp(maxDepth,0,20);
  std::vector<Tile> tiles;for(int f=0;f<6;++f)tiles.push_back({f,0,-1,-1,2,std::uint64_t(f+1)});
  while(tiles.size()+3<=budget){
   std::size_t best=tiles.size();double score=threshold;
@@ -154,6 +154,6 @@ void SurfaceCamera::update(double dt){
  if(!descending){clampGround();return;}
  Vec d=radial();double a=std::max(2.,altitude()),step=std::max(8.,a*1.6)*std::clamp(dt,0.,.1);
  a=std::max(2.,a-step);position=d*(surfaceRadius(d,radiusM,seed,ocean,dem.get())+a);
- if(a<=2.00001){descending=false;pitch=-.18;}
+ if(a<=2.00001){descending=false;pitch=-.12;roll=0;}
 }
 }

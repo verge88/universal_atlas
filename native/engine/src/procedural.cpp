@@ -50,13 +50,14 @@ void addPlanets(ProceduralPopulation& out,const Object& host,double mass,Random&
  // coordinates can resolve planetary radii; distant galaxy stars are visual samples.
  if((!streamed&&host.distancePc>20000)||r.unit()>.12)return;
  const auto begin=out.objects.size();
- int n=1+int(r.unit()*5);double a=.12+.4*r.unit();double inclination=180*r.unit();
+ int n=1+int(r.unit()*5);double habitableScale=std::sqrt(std::clamp(host.luminositySolar,.0001,400.));
+ double a=std::max(.025,(.35+1.05*r.unit())*habitableScale);double inclination=180*r.unit();
  for(int i=0;i<n;++i){
   auto p=make(host.id+" P"+std::to_string(i+1),Kind::exoplanet,host.position);
   p.hostName=host.id;p.hostRadiusKm=host.radiusKm;p.temperatureK=host.temperatureK;
   p.orbitAu=a;p.periodDays=365.25*std::sqrt(a*a*a/mass);p.eccentricity=.16*r.unit();
   p.inclinationDeg=std::clamp(inclination+3*r.signedUnit(),0.,180.);
-  p.radiusKm=6371*(a>1.8&&r.unit()<.3?3+7*r.unit():.45+1.8*r.unit());
+  p.radiusKm=6371*(a>1.8*habitableScale&&r.unit()<.36?3+7*r.unit():.45+1.8*r.unit());
   p.note="Fictional planetary system; illustrative orbit and surface.";
   out.objects.push_back(std::move(p));++out.counts.planets;
   a*=1.8+.6*r.unit();

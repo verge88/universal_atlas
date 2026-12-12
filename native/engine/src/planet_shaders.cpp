@@ -453,6 +453,15 @@ void main(){
    vec3 g=mat.gradient-n*dot(mat.gradient,n);
    n=normalize(n-g);
   }
+  if(planetProfile>=15.&&materialDetail>.5){
+   float pixel=max(length(dFdx(detailPos)),length(dFdy(detailPos)));
+   float stone=uaPlanetNoise(detailPos*.65),grain=uaPlanetNoise(detailPos*7.);
+   float keep=1.-smoothstep(.12,.75,pixel);
+   float micro=1.-smoothstep(.025,.16,pixel);
+   base*=mix(1.,.72+.52*stone,keep)*mix(1.,.84+.32*grain,micro);
+   vec3 gradient=vec3(uaPlanetNoise((detailPos+vec3(.08,0,0))*7.)-grain,uaPlanetNoise((detailPos+vec3(0,.08,0))*7.)-grain,uaPlanetNoise((detailPos+vec3(0,0,.08))*7.)-grain);
+   n=normalize(n-(gradient-n*dot(gradient,n))*.25*micro);
+  }
   if(exoPage){rough=mix(rough,exoResponse.a,.75);vec3 g=exoResponse.rgb*2.-1.;n=normalize(n-(g-n*dot(g,n)));if(abs(planetProfile-18.)<.1)f0=vec3(.018);}
  }
  if(!water&&climateParams.x>.5){
@@ -614,6 +623,7 @@ out vec2 pageUV;
 void main(){normal=vertexNormal;worldPos=patchOrigin+vertexPosition*invRadius;albedo=vertexColor;pageUV=vertexTexCoord;gl_Position=mvp*vec4(vertexPosition,1.);}
 )GLSL";
 constexpr const char* safeFS=R"GLSL(#version 330 core
+uniform float planetProfile;
 uniform vec3 cloudParams;
 uniform float cloudSeed,cloudClock,cloudOn;
 uniform int cloudSamples;
@@ -678,7 +688,13 @@ uniform float airScale,airDensity,solarFlux,lightGain;
 uniform vec3 extraDir[4],extraRgb[4];
 out vec4 finalColor;
 void main(){
- vec3 n=normalize(normal),light=vec3(solarFlux*max(0.,dot(n,sun)));
+ vec3 n=normalize(normal);
+ // Compatibility mode still uses the resident procedural material normal.
+ if(surfacePageOn>.5&&planetProfile>=15.&&albedo.a>.5){
+  vec3 grad=texture(surfacePages,surfacePageTransform.xy+pageUV*surfacePageTransform.zw+vec2(0.,.5)).rgb*2.-1.;
+  n=normalize(n-(grad-n*dot(grad,n)));
+ }
+ vec3 light=vec3(solarFlux*max(0.,dot(n,sun)));
  for(int i=0;i<4;i++)light+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
  vec3 base=albedo.a<.5?vec3(.07,.22,.38):albedo.rgb;
  if(mapOn>.5){vec3 p=normalize(worldPos);vec2 uv=vec2(fract(.5-atan(p.z,p.x)/6.283185307),.5-asin(clamp(p.y,-1.,1.))/3.141592654);base=surfacePageOn>.5?texture(surfacePages,surfacePageTransform.xy+pageUV*surfacePageTransform.zw).rgb:texture(texture0,uv).rgb;}
