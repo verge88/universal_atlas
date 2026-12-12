@@ -17,7 +17,11 @@ struct Vec {
  double length()const{return std::hypot(x,y,z);}
  Vec unit()const{double n=length();return n>0?*this/n:Vec{};}
 };
-enum class Kind {star,exoplanet,galaxy,nebula,asteroid,dwarf,comet,cluster};
+enum class Kind {star,exoplanet,galaxy,nebula,asteroid,dwarf,comet,cluster,galaxyCluster,quasar,pulsar,blackHole};
+inline constexpr int kindCount=12;
+inline bool extragalactic(Kind k){return k==Kind::galaxy||k==Kind::galaxyCluster||k==Kind::quasar;}
+inline bool extendedObject(Kind k){return k==Kind::galaxy||k==Kind::galaxyCluster||k==Kind::nebula||k==Kind::cluster;}
+const char* kindName(Kind k);
 struct Object {
  std::string id,name,source,note;
  Kind kind{};
@@ -27,6 +31,10 @@ struct Object {
  double colorIndex=99; // B-V; 99 means unavailable
  double apparentMagnitude=99,absoluteMagnitude=99,gaiaColor=99;
  double radiusKm=0;
+ double extentPc=0, morphology=99;
+ std::string hostName;
+ double orbitAu=0,periodDays=0,eccentricity=-1,inclinationDeg=-1;
+ double hostRadiusKm=0,temperatureK=0;
 };
 Vec cartesian(double ra,double dec,double distance);
 std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t limit=5000000);

@@ -17,6 +17,7 @@ int main(){
   auto full=idx.select(cam,Mode::local,false,1,1000,800,8192,0);
   std::set<std::size_t> unique(full.indices.begin(),full.indices.end());
   check(unique.size()==full.indices.size(),"no duplicate parent/child samples");
+  check(idx.select(cam,Mode::local,false,1,1000,800,8192,0).indices==full.indices,"stationary frontier ordering");
   for(std::size_t i=0;i<1024;++i)check(unique.contains(i),"visible front star preserved at full refinement");
   check(full.culled>0,"frustum culls rear cells");
   auto limited=idx.select(cam,Mode::local,false,1,1000,800,256,0);
@@ -29,6 +30,16 @@ int main(){
   auto cosmic=idx.select(cam,Mode::cosmic,false,0,1000,800,8192,0);
   check(cosmic.indices.size()==1&&objects[cosmic.indices[0]].kind==Kind::galaxy,"galaxy layer");
   check(idx.select(cam,Mode::local,false,0,1000,800,0).indices.empty(),"zero budget");
+  for(Kind kind:{Kind::nebula,Kind::cluster,Kind::galaxyCluster,Kind::quasar,Kind::pulsar,Kind::blackHole})
+   add({0,0,extragalactic(kind)?9e9:3000},kind,"Observed fixture");
+  SpatialIndex deepIndex(objects);
+  for(Kind kind:{Kind::nebula,Kind::cluster,Kind::galaxyCluster,Kind::quasar,Kind::pulsar,Kind::blackHole}){
+   auto layer=deepIndex.select(cam,Mode::universe,false,int(kind)+1,1000,800,8192,0);
+   check(layer.indices.size()==1&&objects[layer.indices[0]].kind==kind,"observed layer filter");
+  }
+  auto combined=deepIndex.select(cam,Mode::universe,false,0,1000,800,8192,0);
+  for(std::size_t i=objects.size()-6;i<objects.size();++i)
+   check(std::find(combined.indices.begin(),combined.indices.end(),i)!=combined.indices.end(),"observed layer in common atlas");
   std::cout<<"Spatial tests passed: "<<idx.nodeCount()<<" nodes\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }

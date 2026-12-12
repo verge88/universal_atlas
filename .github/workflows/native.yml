@@ -5,6 +5,7 @@ on:
     paths:
       - 'native/engine/**'
       - 'scripts/export_native.py'
+      - 'scripts/fetch_universe.py'
       - 'scripts/fetch_planet_textures.py'
       - 'scripts/build_surface_pages.py'
       - 'scripts/fetch_mola.py'
@@ -20,6 +21,7 @@ on:
     paths:
       - 'native/engine/**'
       - 'scripts/export_native.py'
+      - 'scripts/fetch_universe.py'
       - 'scripts/fetch_planet_textures.py'
       - 'scripts/build_surface_pages.py'
       - 'scripts/fetch_mola.py'
@@ -42,7 +44,7 @@ concurrency:
 jobs:
   data:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -55,6 +57,7 @@ jobs:
           sudo apt-get install -y glslang-tools
           python native/engine/tests/validate_star_glsl.py
           python native/engine/tests/validate_terrain_glsl.py
+          python native/engine/tests/validate_deep_glsl.py
       - uses: actions/cache/restore@v4
         id: catalog-cache
         with:
@@ -97,6 +100,26 @@ jobs:
         with:
           path: build/gaia.json
           key: native-gaia-sample-v1-${{ github.run_id }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: build/universe
+          key: native-observed-v1-${{ github.run_id }}
+          restore-keys: native-observed-v1-
+      - name: Fetch distant Gaia stars
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          mkdir -p build/universe
+          python -m scripts.gaia --distant --limit 30000 --output build/universe/gaia-distant.json
+      - name: Fetch additional observed universe layers
+        timeout-minutes: 12
+        continue-on-error: true
+        run: python -m scripts.fetch_universe --reuse
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: build/universe
+          key: native-observed-v1-${{ github.run_id }}
       - name: Export native data
         run: |
           args=()
@@ -111,7 +134,14 @@ jobs:
           fi
           if [ -f site/galaxies.json ]; then args+=(--galaxies site/galaxies.json); fi
           if [ -f build/gaia.json ]; then args+=(--gaia build/gaia.json); fi
+          for layer in build/universe/*.json; do
+            if [ -f "$layer" ]; then args+=(--observed "$layer"); fi
+          done
           python scripts/export_native.py "${args[@]}"
+          if [ -f build/universe/status.txt ]; then
+            cat build/universe/status.txt >> "$GITHUB_STEP_SUMMARY"
+            cp build/universe/status.txt build/native-data/observed-status.txt
+          fi
           cp native/engine/assets/deep-objects.tsv build/native-data/deep-objects.tsv
           if [ -f site/galaxies.json ]; then status="$status | SDSS"; else status="$status | no SDSS"; fi
           if [ -f build/gaia.json ]; then if [ "${{ steps.fetch-gaia.outcome }}" = success ]; then status="$status | Gaia fresh"; else status="$status | Gaia cached"; fi; else status="$status | no Gaia"; fi

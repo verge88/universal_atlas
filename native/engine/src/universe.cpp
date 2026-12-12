@@ -4,7 +4,7 @@
 namespace ua {
 Vec eclipticToWorld(Vec a){const double c=std::cos(obliquity),s=std::sin(obliquity);return Vec{a.x,a.y*c-a.z*s,a.y*s+a.z*c}/pcAu;}
 Vec worldToEcliptic(Vec p){const double c=std::cos(obliquity),s=std::sin(obliquity);return Vec{p.x,p.y*c+p.z*s,-p.y*s+p.z*c}*pcAu;}
-double presetDistance(int p){switch(p){case 1:return 35/pcAu;case 2:return 35;case 3:return 2500;case 4:return 2e9;default:throw std::range_error("Invalid scale preset");}}
+double presetDistance(int p){switch(p){case 1:return 35/pcAu;case 2:return 35;case 3:return 2500;case 4:return 2e9;case 8:return 1.45e10;default:throw std::range_error("Invalid scale preset");}}
 bool solarDetail(Vec observer){return observer.length()<500/pcAu;}
 void Flight::start(const Camera& cam,Vec destination,Vec lookTarget,double speed,double seconds){
  from=cam.position;to=destination;target=lookTarget;elapsed=0;duration=std::max(.01,seconds);finalSpeed=speed;active=true;

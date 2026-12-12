@@ -13,7 +13,8 @@ namespace ua {
 struct Hit {std::size_t index;double x,y;double radius=12;};
 class Renderer {
  std::vector<Hit> hits_;
- StarGpu stars_,archiveStars_,localSun_;
+ StarGpu stars_,archiveStars_,localSun_,exoplanetSun_;
+ std::vector<Object> exoplanetHost_;
  int archivePage_=-1;
  PlanetHdr stellarHdr_;
  double starExposure_=0,starBackgroundBias_=0;
@@ -34,7 +35,7 @@ class Renderer {
  double labelScale_=1;
  public:
  ~Renderer();
- void stellarSurface(double time,bool detail,bool corona,double activity){stars_.surfaceEffects(time,detail,corona,activity);archiveStars_.surfaceEffects(time,detail,corona,activity);localSun_.surfaceEffects(time,detail,corona,activity);}
+ void stellarSurface(double time,bool detail,bool corona,double activity){stars_.surfaceEffects(time,detail,corona,activity);archiveStars_.surfaceEffects(time,detail,corona,activity);localSun_.surfaceEffects(time,detail,corona,activity);exoplanetSun_.surfaceEffects(time,detail,corona,activity);}
  void stellarPhotography(double ev,bool halos,bool hdr,double backgroundBias=0,bool solarContrast=false){starExposure_=ev;starHalos_=halos;starHdr_=hdr;starBackgroundBias_=backgroundBias;solarContrastActive_=solarContrast;}
  void atmosphere(bool on){globes_.atmosphere(on);}
  void clouds(bool on){globes_.clouds(on);}
@@ -43,7 +44,8 @@ class Renderer {
  Renderer()=default;
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;
- void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun=false,const std::vector<Object>* archive=nullptr,const std::vector<std::size_t>* archiveIds=nullptr,int archivePage=-1);
+ void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun=false,const std::vector<Object>* archive=nullptr,const std::vector<std::size_t>* archiveIds=nullptr,int archivePage=-1,const std::vector<std::size_t>* system=nullptr);
+ void exoplanetSystem(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& camera,double jd,int selected,int w,int h);
  void clearHits(){hits_.clear();pickObjects_=nullptr;pickIds_.clear();}
  std::size_t candidates()const{return candidates_;}
  std::size_t tiles()const{return tiles_;}

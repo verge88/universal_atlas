@@ -1,5 +1,6 @@
 #include "atlas/core.hpp"
 #include "atlas/solar.hpp"
+#include "atlas/exoplanet.hpp"
 #include <stdexcept>
 #include <iostream>
 #include <fstream>
@@ -21,6 +22,13 @@ int main(){
   auto path=std::filesystem::temp_directory_path()/"ua-core-test.tsv";
   {std::ofstream f(path);f<<"UA-CATALOG-1\tid\tname\tkind\tra_deg\tdec_deg\tdistance_pc\tsource\tnote\n"<<"id\tTest\tstar\t90\t0\t5\tFixture\t\n";}
   auto data=loadCatalog(path);check(data.size()==1&&data[0].id=="id"&&visible(data[0],Mode::local)&&!visible(data[0],Mode::cosmic),"catalog");
+  {std::ofstream f(path,std::ios::app);f<<"quasar\tQ\tquasar\t0\t0\t9000000000\tFixture\t\n"<<"cluster\tCluster\tgalaxy_cluster\t0\t0\t100000000\tFixture\tExtentPc=500000;\n";}
+  {std::ofstream f(path,std::ios::app);f<<"planet\tPlanet\tplanet\t0\t0\t10\tNASA\tHost: Star; OrbitAu=2; PeriodDays=300; Ecc=0.5; InclDeg=90; PlanetRadiusKm=6371;\n";}
+  data=loadCatalog(path);check(data.size()==4&&visible(data[1],Mode::cosmic)&&data[2].extentPc==500000,"new catalog types and extent");
+  const auto& exo=data[3];check(exo.hostName=="Star"&&exo.radiusKm==6371&&exo.orbitAu==2,"exoplanet metadata");
+  check(std::abs(exoplanetOrbitOffset(exo,0).length()*pcAu-1)<1e-10,"exoplanet periastron");
+  check(std::abs(exoplanetOrbitOffset(exo,pi).length()*pcAu-3)<1e-10,"exoplanet apastron");
+  check((exoplanetPosition(exo,j2000)-exoplanetPosition(exo,j2000+300)).length()<1e-12,"exoplanet period");
   {std::ofstream f(path,std::ios::app);f<<"bad\tTest\tstar\t0\t91\t5\tFixture\t\n";}
   bool rejected=false;try{loadCatalog(path);}catch(...){rejected=true;}std::filesystem::remove(path);check(rejected,"reject invalid catalog");
   std::cout<<"Native core tests passed\n";return 0;

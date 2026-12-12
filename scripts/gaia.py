@@ -12,12 +12,14 @@ from urllib.parse import urlencode
 from scripts.catalog import download, rows, record
 ROOT = Path(__file__).resolve().parents[1]
 TAP = "https://gea.esac.esa.int/tap-server/tap/async"
-def query(limit):
+def query(limit, distant=False):
     if not 1 <= limit <= 100000:
         raise ValueError("limit must be 1..100000")
+    parallax_filter = "parallax >= 0.05 AND parallax < 1" if distant else "parallax >= 1"
+    random_limit = 10000000
     return (f"SELECT TOP {limit} source_id,ra,dec,parallax,parallax_over_error,phot_g_mean_mag,bp_rp "
-            "FROM gaiadr3.gaia_source WHERE random_index < 10000000 "
-            "AND parallax >= 1 AND parallax_over_error >= 10 "
+            f"FROM gaiadr3.gaia_source WHERE random_index < {random_limit} "
+            f"AND {parallax_filter} AND parallax_over_error >= 10 "
             "AND phot_g_mean_mag IS NOT NULL AND in_galaxy_candidates = 'false' "
             "AND in_qso_candidates = 'false' ORDER BY random_index")
 def convert(row):
@@ -26,13 +28,13 @@ def convert(row):
         snr = float(row["parallax_over_error"])
         mag = float(row["phot_g_mean_mag"])
         sid = row["source_id"].strip()
-        if not sid.isdigit() or not all(map(math.isfinite, (p, snr, mag))) or p < 1 or snr < 10:
+        if not sid.isdigit() or not all(map(math.isfinite, (p, snr, mag))) or p < .05 or snr < 10:
             return None
         obj = record("Gaia DR3 "+sid, "Gaia DR3 "+sid, "star", row["ra"], row["dec"], 1000/p, "ESA Gaia DR3")
         if obj:
             obj.update(mag=mag, parallax_mas=p, parallax_snr=snr, epoch=2016.0)
             try:
-                color = float(row["bp_rp"])
+                color = float(row.get("bp_rp",""))
                 if math.isfinite(color):
                     obj["bp_rp"] = color
             except (ValueError, TypeError):
@@ -78,8 +80,8 @@ def async_csv(adql, limit, timeout=600):
             with request(job, method="DELETE"): pass
         except (HTTPError, URLError, TimeoutError): pass
 
-def build(limit, output):
-    adql = query(limit)
+def build(limit, output, distant=False):
+    adql = query(limit,distant)
     objects = {}
     for row in rows(async_csv(adql, limit)):
         obj = convert(row)
@@ -95,5 +97,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--limit", type=int, default=50000)
     p.add_argument("--output", type=Path, default=ROOT/"build/gaia.json")
+    p.add_argument("--distant", action="store_true", help="Sample high-S/N Gaia parallaxes from 1 to 20 kpc")
     args = p.parse_args()
-    build(args.limit, args.output)
+    build(args.limit, args.output,args.distant)
