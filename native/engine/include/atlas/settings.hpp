@@ -19,12 +19,18 @@ struct Preferences {
  bool atmosphere=true,clouds=true,ocean=true,dust=true,modelStars=true,lensing=true,disk=true,shift=true,diskMotion=true;
 };
 bool validPreferences(const Preferences& p);
+struct ExoBookmark {
+ std::string objectId,source;
+ Camera local;
+ bool surface=false;
+};
 struct Settings {
  Camera camera;
  double jd=2451545.;
  int quality=2;
  bool automatic=false,gaia=false,physical=false,hud=true;
  Preferences prefs;
+ std::optional<ExoBookmark> exoplanet;
 };
 bool validSettings(const Settings& s);
 std::optional<Settings> loadSettings(const std::filesystem::path& path);

@@ -609,7 +609,7 @@ int main(int argc,char** argv){
    bool sciencePanel=science.prompt();
    double stellarClock=0;
    Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false,evolutionMagnetic=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
-   int selected=-1,filter=0,frames=0;int navExo=-1,pendingExo=-1;Camera localExo;Vec pendingOffset{};std::size_t budget=32768;std::string search,notice;
+   int selected=-1,filter=0,frames=0;int navExo=-1,pendingExo=-1;ua::Camera localExo;Vec pendingOffset{};std::size_t budget=32768;std::string search,notice;
    const int offset=int(objects.size());
    double jd=std::clamp(2440587.5+std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()/86400,minJD,maxJD),rate=0;
    PlanetEffects effects;SurfaceCamera surface;surface.reset(6371000,42);std::size_t patchBudget=96;ua::Camera savedCamera;int savedSelected=-1;std::string surfaceName="Synthetic world";int linkedBody=0,linkedExo=-1;bool autoLinked=false;std::shared_ptr<const ElevationGrid> marsDem,lunarDem;bool triedMarsDem=false,triedLunarDem=false;
@@ -717,7 +717,13 @@ int main(int argc,char** argv){
    preset(2,true);
    const auto configPath=settingsPath();
    auto applyQuality=[&]{budget=quality==0?8192:quality==1?32768:131072;patchBudget=quality==0?48:quality==1?96:180;raySteps=quality==0?24:quality==1?48:80;blackView.quality=quality;modelCount=std::min<std::size_t>(budget,65536);};
-   auto capture=[&]{Settings s;s.camera=terrain?(autoLinked?globalSurfaceCamera(false):savedCamera):cam;s.jd=jd;s.quality=quality;s.automatic=autoQuality;s.gaia=gaia;s.physical=physical;s.hud=hud;s.prefs=prefs;s.prefs.fullscreen=IsWindowFullscreen();return s;};
+   auto capture=[&]{
+    Settings s;s.camera=terrain?(autoLinked?globalSurfaceCamera(false):savedCamera):cam;
+    s.camera.speed=std::clamp(s.camera.speed,1e-10,1e11);
+    int id=terrain?linkedExo:(!deep&&!black?navExo:-1);
+    if(id>=0){const auto& o=objects[std::size_t(id)];s.exoplanet=ExoBookmark{o.id,o.source,terrain?leaveExoLocalFrame(surface,false):localExo,terrain};}
+    s.jd=jd;s.quality=quality;s.automatic=autoQuality;s.gaia=gaia;s.physical=physical;s.hud=hud;s.prefs=prefs;s.prefs.fullscreen=IsWindowFullscreen();return s;
+   };
    auto save=[&]{return saveSettings(configPath,capture());};
    auto applySettings=[&](const Settings& s){
     bool resize=prefs.windowSize!=s.prefs.windowSize;
@@ -734,7 +740,26 @@ int main(int argc,char** argv){
     if(prefs.fullscreen&&!IsWindowFullscreen())ToggleFullscreen();
     renderer.clearHits();
    };
-   auto restore=[&]{auto s=loadSettings(configPath);if(!s)return false;navExo=pendingExo=-1;terrain=deep=black=false;linkedBody=0;linkedExo=-1;autoLinked=false;flight.cancel();selected=-1;filter=0;cam=s->camera;jd=s->jd;applySettings(*s);return true;};
+   auto restore=[&]{
+    auto s=loadSettings(configPath);if(!s)return false;
+    navExo=pendingExo=-1;terrain=deep=black=false;linkedBody=0;linkedExo=-1;autoLinked=false;flight.cancel();selected=-1;filter=0;cam=s->camera;jd=s->jd;rate=0;applySettings(*s);
+    if(s->exoplanet){
+     const auto& b=*s->exoplanet;
+     auto it=std::find_if(objects.begin(),objects.end(),[&](const Object& o){return o.kind==Kind::exoplanet&&o.orbitAu>0&&o.id==b.objectId&&o.source==b.source&&(prefs.proceduralUniverse||!isProcedural(o));});
+     if(it!=objects.end()){
+      const auto model=exoplanetSurface(*it);double rad=model.radiusM/metresPerPc,ratio=b.local.position.length()/rad;
+      if(ratio>=.5&&ratio<=2000&&(!b.surface||model.solid())){
+       selected=navExo=int(it-objects.begin());localExo=b.local;syncExo();
+       if(b.surface)enterTerrain(0,b.local.position);
+       else if(ratio<1.006){localExo.position=localExo.position.unit()*(rad*1.08);syncExo();}
+       return true;
+      }
+     }
+     // The catalogue can change between runs. Never restore an unrelated object.
+     TraceLog(LOG_WARNING,"Saved exoplanet unavailable; restored approximate atlas position");
+    }
+    return true;
+   };
    auto openSettings=[&]{settingsMenu.open(capture());menuOpen=true;searching=false;notice.clear();TraceLog(LOG_INFO,"Settings opened");};
    applyQuality();
    if(!smoke&&!inputTest&&!safeLaunch)restore();
@@ -990,7 +1015,7 @@ int main(int argc,char** argv){
       }
      }
      renderer.stellarPhotography(prefs.exposure,prefs.bloom,prefs.hdr&&!safeLaunch,starBackgroundBias,contrastWeight>.001,prefs.autoExposure);renderer.labelScale(uiZoom*prefs.fontScale);renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar,gaia&&gaiaPage.empty()?&gaiaArchive.objects():nullptr,gaia&&gaiaPage.empty()?&gaiaArchive.ids():nullptr,gaiaArchive.page(),activeSystem,prefs.proceduralUniverse?&proceduralSpatial:nullptr);
-     if(activeSystem){renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);std::optional<Camera> localHost;if(navExo>=0&&navExo==selected)localHost=exoHostCamera(localExo,exoplanetOffsetAt(exoOrbit(navExo),jd));renderer.exoplanetSystem(objects,*activeSystem,cam,jd,selected,w,h,prefs.atmosphere,prefs.clouds,quality,localHost?&*localHost:nullptr);}
+     if(activeSystem){renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);std::optional<ua::Camera> localHost;if(navExo>=0&&navExo==selected)localHost=exoHostCamera(localExo,exoplanetOffsetAt(exoOrbit(navExo),jd));renderer.exoplanetSystem(objects,*activeSystem,cam,jd,selected,w,h,prefs.atmosphere,prefs.clouds,quality,localHost?&*localHost:nullptr);}
      renderer.atmosphere(prefs.atmosphere);renderer.clouds(prefs.clouds);renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);renderer.nightInspection(prefs.nightInspection);renderer.virtualPlanetColor(prefs.virtualTextures&&!safeLaunch,prefs.textureCacheMiB);
      // Distant catalog volumes and their labels are background, not HUD overlays.
      renderer.additional(objects,extraIds,cam,selected,filter,w,h,!solar);
