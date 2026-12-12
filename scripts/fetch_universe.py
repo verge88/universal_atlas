@@ -17,8 +17,8 @@ from scripts.catalog import record, ROOT
 from scripts.galaxies import H0, OM, C, download as sdss_download, query as sdss_query
 
 VIZIER = "https://tapvizier1.cds.unistra.fr/TAPVizieR/tap/sync"
-SIMBAD = "https://simbad.cds.unistra.fr/simbad/sim-tap/sync"
-SIMBAD_MIRROR = "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync"
+SIMBAD = "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync"
+SIMBAD_MIRROR = "https://simbad.cds.unistra.fr/simbad/sim-tap/sync"
 # Comoving radial distances: integrate in log(1+z) for a uniform high-z grid.
 STEP = math.log1p(20) / 8192
 def integrand(u):
@@ -182,10 +182,10 @@ def fetch_vizier(source):
                          distance=field("Dist"),period=field("P0",required=False)),5000)
         convert=pulsar_record
     elif source=="simbad":
-        query = ("SELECT TOP 20000 b.main_id,b.ra,b.dec,b.otype,d.dist,d.unit AS dist_unit,d.bibcode "
+        query = ("SELECT TOP 20000 b.main_id,b.ra,b.dec,b.otype,d.dist,d.unit AS dist_unit,d.bibcode AS bibcode "
                  "FROM basic AS b JOIN mesDistance AS d ON b.oid=d.oidref "
                  "WHERE b.otype IN ('PN','HII','SNR','GNe','RNe','DNe','MoC','BH','GlC','OpC') "
-                 "AND d.dist > 0 ORDER BY d.bibcode DESC")
+                 "AND d.dist > 0 ORDER BY bibcode DESC")
         try:
             rows=tap(SIMBAD,query,20000)
         except (OSError,ValueError,RuntimeError) as error:

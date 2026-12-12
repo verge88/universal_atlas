@@ -28,6 +28,20 @@ class ObservedCatalogTests(unittest.TestCase):
         self.assertIsNone(galaxy_record(dict(row,distance="nan")))
         self.assertIsNone(cosmological_record(dict(row,z=""),"quasar","Test"))
         self.assertEqual(simbad_record(dict(main_id="PN",ra="1",dec="2",otype="PN",dist="2",unit="kpc"))["distance"],2000)
+    def test_simbad_distance_query_uses_unqualified_order_alias(self):
+        fixture=[dict(main_id=f"PN {i}", ra="1", dec="2", otype="PN", dist="2",
+                      dist_unit="kpc", bibcode="2024A&A") for i in range(10)]
+        with patch.object(universe,"tap",return_value=fixture) as tap:
+            objects=universe.fetch_vizier("simbad")
+        endpoint, query, limit=tap.call_args.args
+        self.assertEqual(endpoint,universe.SIMBAD)
+        self.assertIn("d.bibcode AS bibcode",query)
+        self.assertIn("ORDER BY bibcode DESC",query)
+        self.assertNotIn("ORDER BY d.",query)
+        self.assertEqual(len(objects),10)
+        self.assertEqual(objects[0]["distance"],2000)
+        self.assertEqual(objects[0]["source"],"SIMBAD / 2024A&A")
+
     def test_native_export(self):
         galaxy=galaxy_record(dict(name="123",ra="90",dec="0",distance="10",size="1",sdss="42"))
         quasar=cosmological_record(dict(name="Q",ra="10",dec="20",z="7"),"quasar","Test")
