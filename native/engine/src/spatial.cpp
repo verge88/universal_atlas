@@ -19,10 +19,10 @@ bool inLayer(const Object& o,Mode mode,bool gaia,int filter){
  // The Sun is a common anchor; never combine unmatched Gaia and HYG sources.
  return o.id=="Sun"||isGaia(o)==gaia;
 }
-SpatialIndex::SpatialIndex(const std::vector<Object>& objects,bool proceduralOnly):proceduralOnly_(proceduralOnly){
+SpatialIndex::SpatialIndex(const std::vector<Object>& objects,bool proceduralOnly,std::size_t first,bool streaming):proceduralOnly_(proceduralOnly),streaming_(streaming){
  roots_.fill(-1);
  std::array<std::vector<std::size_t>,14> groups;
- for(std::size_t i=0;i<objects.size();++i){
+ for(std::size_t i=first;i<objects.size();++i){
   const auto& o=objects[i];if(isMinor(o.kind)||isProcedural(o)!=proceduralOnly_)continue;
   if(o.kind==Kind::nebula){groups[7].push_back(i);continue;}
   if(o.kind==Kind::cluster){groups[8].push_back(i);continue;}
@@ -95,7 +95,7 @@ SpatialSelection SpatialIndex::select(const Camera& cam,Mode mode,bool gaia,int 
   // Host coordinates are survey annotations, not luminous stars. Keep them
   // out of the photographic sky; explicit Hosts mode still selects them.
   if(filter==0||filter==1)addRoot(gaia?4:3);if(filter==2)addRoot(5);if(filter==0||filter==3)addRoot(6);
-  if(proceduralOnly_&&cam.position.length()>100000&&cam.position.length()<5e7)addKind(13,Kind::star);
+  if(proceduralOnly_&&(streaming_||(cam.position.length()>100000&&cam.position.length()<5e7)))addKind(13,Kind::star);
   addKind(7,Kind::nebula);addKind(8,Kind::cluster);for(int k=int(Kind::galaxyCluster);k<kindCount;++k)addKind(9+k-int(Kind::galaxyCluster),Kind(k));
  }else if(mode==Mode::local||mode==Mode::galactic){
   int offset=mode==Mode::local?0:3;if(filter==0||filter==1)addRoot(offset+(gaia?1:0));if(filter==2)addRoot(offset+2);

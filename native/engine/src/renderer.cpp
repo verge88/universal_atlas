@@ -17,8 +17,12 @@ static Color rgba(unsigned rgb){return {static_cast<unsigned char>(rgb>>16),stat
 static bool onscreen(const ScreenPoint& p,int w,int h){return p.x>=0&&p.x<w&&p.y>=0&&p.y<h;}
 static Vector2 point(ScreenPoint p){return {float(p.x),float(p.y)};}
 Renderer::~Renderer()=default;
-void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun,const std::vector<Object>* archive,const std::vector<std::size_t>* archiveIds,int archivePage,const std::vector<std::size_t>* system,const SpatialIndex* generated){
- hits_.clear();auto selection=selectCombined(spatial,generated,cam,mode,gaia,filter,w,h,budget);tiles_=selection.tiles;
+void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun,const std::vector<Object>* archive,const std::vector<std::size_t>* archiveIds,int archivePage,const std::vector<std::size_t>* system,const SpatialIndex* generated,const SpatialIndex* streamed){
+ hits_.clear();
+ auto local=streamed?streamed->select(cam,mode,false,filter,w,h,budget/4):SpatialSelection{};
+ auto selection=selectCombined(spatial,generated,cam,mode,gaia,filter,w,h,budget-local.indices.size());
+ selection.indices.insert(selection.indices.end(),local.indices.begin(),local.indices.end());
+ selection.tiles+=local.tiles;selection.culled+=local.culled;tiles_=selection.tiles;
  auto allowed=[&](const Object& o){return (!isProcedural(o)||generated)&&inLayer(o,mode,gaia,filter);};
  if(selected>=0&&std::size_t(selected)<objects.size()&&!isMinor(objects[std::size_t(selected)].kind)&&allowed(objects[std::size_t(selected)])&&std::find(selection.indices.begin(),selection.indices.end(),std::size_t(selected))==selection.indices.end()&&budget){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(std::size_t(selected));}
  // The orbital pass owns the Sun, including its animated photographic mode.
@@ -74,7 +78,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   if(radius<=0||d.dot(forward)+radius<=0)continue;
   // The home galaxy encloses the Sun. Its external overview is illustrative;
   // avoid painting that large volume over the local observed star field.
-  if(o.id=="Milky Way"&&d.length()<radius*1.05)continue;
+  if(o.kind==Kind::galaxy&&d.length()<radius*1.05)continue;
   const double angular=radius/std::max(radius*.01,d.length());
   if(angular*focal<12.)continue;
   if(o.extentPc<=0&&extragalactic(o.kind)&&angular<.09&&int(id)!=selected)continue;
@@ -83,7 +87,11 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  std::sort(resolved.begin(),resolved.end(),[](auto a,auto b){return a.first>b.first;});
  if(resolved.size()>8)resolved.resize(8);
  std::vector<std::size_t> points;points.reserve(selection.indices.size());
- for(auto id:selection.indices)if(objects[id].kind!=Kind::exoplanet&&std::none_of(resolved.begin(),resolved.end(),[&](auto p){return p.second==id;}))points.push_back(id);
+ for(auto id:selection.indices){
+  const auto& o=objects[id];
+  if(o.kind==Kind::galaxy&&(o.position-cam.position).length()<illustrationRadiusPc(o)*1.05)continue;
+  if(o.kind!=Kind::exoplanet&&std::none_of(resolved.begin(),resolved.end(),[&](auto p){return p.second==id;}))points.push_back(id);
+ }
  stars_.draw(objects,points,cam,w,h,false,hdr,catalogHalos,catalogExposure);
  const bool hasHosts=std::any_of(selection.indices.begin(),selection.indices.end(),[&](auto id){return objects[id].kind==Kind::exoplanet;});
  if(hdr)stellarHdr_.end(catalogExposure,catalogHalos&&((inspection&&!hideSun)||stars_.glareActive()||archiveGlare),.65);

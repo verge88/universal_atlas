@@ -20,10 +20,10 @@ class SpatialIndex {
  };
  std::vector<Node> nodes_;
  std::array<int,14> roots_{};
- bool proceduralOnly_{};
+ bool proceduralOnly_{},streaming_{};
  int build(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,Vec center,double half,int depth);
  public:
- explicit SpatialIndex(const std::vector<Object>& objects,bool proceduralOnly=false);
+ explicit SpatialIndex(const std::vector<Object>& objects,bool proceduralOnly=false,std::size_t first=0,bool streaming=false);
  SpatialSelection select(const Camera& camera,Mode mode,bool gaia,int filter,int width,int height,
                          std::size_t budget=32768,double pixelThreshold=24)const;
  std::size_t nodeCount()const{return nodes_.size();}

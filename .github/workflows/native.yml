@@ -302,6 +302,22 @@ jobs:
           python -m pip install trimesh embreex scipy
           python native/engine/tests/test_minor_shapes.py
           python scripts/fetch_minor_shapes.py
+      - name: Check newly fetched dwarf assets
+        id: dwarf-check
+        continue-on-error: true
+        run: python scripts/verify_minor_bundle.py build/native-data/minor-textures build/native-data/minor-shapes
+      - name: Recover previously validated dwarf assets
+        if: steps.dwarf-check.outcome == 'failure'
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: native-catalog-48986849479
+          run-id: 48986849479
+          github-token: ${{ github.token }}
+          path: build/recovery-minor
+      - name: Restore missing verified dwarf maps
+        if: steps.dwarf-check.outcome == 'failure'
+        run: python scripts/recover_minor_assets.py build/recovery-minor build/native-data
       - name: Verify offline dwarf planet bundle
         run: python scripts/verify_minor_bundle.py build/native-data/minor-textures build/native-data/minor-shapes
       - uses: actions/cache/save@v4

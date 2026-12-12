@@ -43,10 +43,10 @@ Object star(std::string id,Vec p,Random& r,double& mass){
  o.apparentMagnitude=o.absoluteMagnitude+5*std::log10(o.distancePc/10.);
  return o;
 }
-void addPlanets(ProceduralPopulation& out,const Object& host,double mass,Random& r){
+void addPlanets(ProceduralPopulation& out,const Object& host,double mass,Random& r,bool streamed=false){
  // Leave AU-scale simulations in the range where double-precision world
  // coordinates can resolve planetary radii; distant galaxy stars are visual samples.
- if(host.distancePc>20000||r.unit()>.12)return;
+ if((!streamed&&host.distancePc>20000)||r.unit()>.12)return;
  int n=1+int(r.unit()*5);double a=.12+.4*r.unit();double inclination=180*r.unit();
  for(int i=0;i<n;++i){
   auto p=make(host.id+" P"+std::to_string(i+1),Kind::exoplanet,host.position);
@@ -139,5 +139,68 @@ ProceduralPopulation generateUniverse(const std::vector<Object>& observed,std::u
   }
  }
  return out;
+}
+
+namespace {
+std::uint64_t galaxyId(const std::string& id){std::uint64_t s=0x9e3779b97f4a7c15ULL;for(unsigned char ch:id)s=mix(s^ch);return s?s:1;}
+SectorKey fineKey(Vec p){return {0,int(std::floor(p.x/2.)),int(std::floor(p.y/2.)),int(std::floor(p.z/2.))};}
+}
+SectorStream::SectorStream(const std::vector<Object>& catalog,std::uint64_t seed):seed_(seed){
+ galaxies_.push_back({0,world({8200,0,0}),16000.,true});
+ for(const auto& o:catalog){
+  if(o.kind==Kind::star&&!isProcedural(o)&&o.distancePc<100000.)occupied_.insert(fineKey(o.position));
+  if(o.kind==Kind::galaxy&&o.id!="Milky Way"&&o.distancePc>100000.&&o.distancePc<1.42e10)
+   galaxies_.push_back({galaxyId(o.id),o.position,o.extentPc>0?std::clamp(o.extentPc,300.,50000.):10000.,false});
+ }
+ std::sort(galaxies_.begin()+1,galaxies_.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+}
+std::optional<SectorGalaxy> SectorStream::nearest(Vec p)const{
+ const SectorGalaxy* best=nullptr;double score=1.;
+ for(const auto& g:galaxies_){
+  Vec q=p-g.center;double d=q.length()/g.radius;
+  if(g.home){Vec local=galactic(q);d=std::max(std::hypot(local.x,local.y)/g.radius,std::abs(local.z)/2200.);}
+  if(d<score){score=d;best=&g;}
+ }
+ return best?std::optional<SectorGalaxy>(*best):std::nullopt;
+}
+SectorKey SectorStream::key(const SectorGalaxy& g,Vec p)const{
+ auto q=cell(p-g.center,sectorSizePc);return {g.id,q.x,q.y,q.z};
+}
+ProceduralPopulation SectorStream::generate(const SectorGalaxy& g,SectorKey k)const{
+ ProceduralPopulation out;Cell q{k.x,k.y,k.z};Random rng{cellSeed(q,seed_^mix(k.galaxy)^0x534543544f52ULL)};
+ Vec center=g.center+Vec{(k.x+.5)*sectorSizePc,(k.y+.5)*sectorSizePc,(k.z+.5)*sectorSizePc};
+ Vec rel=center-g.center;double density=.04;
+ if(g.home){auto p=galactic(rel);double rad=std::hypot(p.x,p.y);if(rad>g.radius||std::abs(p.z)>2200.)return out;
+  density=.09*std::exp((8200.-rad)/5200.)*(.85*std::exp(-std::abs(p.z)/320.)+.15*std::exp(-std::abs(p.z)/1100.));
+ }else{double r=rel.length()/g.radius;if(r>1.)return out;density=.035*std::exp(-2.2*r)+.015;}
+ double expected=std::min(double(sectorStarLimit),density*sectorSizePc*sectorSizePc*sectorSizePc);
+ int n=int(expected);if(rng.unit()<expected-n)++n;
+ for(int i=0;i<n;++i){
+  Random r{mix(rng.state^std::uint64_t(i+1))};Vec p=g.center+jitter(q,sectorSizePc,r);
+  // Keep the observed solar neighbourhood and known 2pc survey cells clean.
+  if(p.length()<30.||(g.home&&occupied_.contains(fineKey(p))))continue;
+  std::string id="PGS "+std::to_string(k.galaxy)+"/"+cellName(q)+"/"+std::to_string(i);
+  double mass;auto o=star(id,p,r,mass);o.note="Fictional streamed stellar sector; stable model ID.";
+  addPlanets(out,o,mass,r,true);out.objects.push_back(std::move(o));++out.counts.stars;
+ }
+ return out;
+}
+bool SectorStream::update(Vec observer,bool enabled,std::optional<Vec> pin){
+ std::map<SectorKey,SectorGalaxy> wanted;
+ if(enabled){
+  if(auto g=nearest(observer)){auto center=key(*g,observer);
+   for(int z=-1;z<=1;++z)for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x)wanted.emplace(SectorKey{g->id,center.x+x,center.y+y,center.z+z},*g);
+  }
+  if(pin)if(auto g=nearest(*pin))wanted.emplace(key(*g,*pin),*g);
+ }
+ bool changed=false;
+ for(auto it=resident_.begin();it!=resident_.end();){if(!wanted.contains(it->first)){it=resident_.erase(it);changed=true;}else ++it;}
+ for(auto& [k,g]:wanted)if(!resident_.contains(k)){resident_.emplace(k,generate(g,k));changed=true;}
+ return changed;
+}
+ProceduralPopulation SectorStream::population()const{
+ ProceduralPopulation p;for(const auto& [key,sector]:resident_){(void)key;p.counts.stars+=sector.counts.stars;p.counts.planets+=sector.counts.planets;
+  p.objects.insert(p.objects.end(),sector.objects.begin(),sector.objects.end());}
+ return p;
 }
 }
