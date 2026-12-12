@@ -39,8 +39,17 @@ int main(){
   check(data[1].kind==Kind::galaxy&&data[1].hasRedshift&&std::abs(data[1].redshift-.1)<1e-12&&std::abs(data[1].redshiftError-.0002)<1e-12,"parse DESI redshift metadata");
   {std::ofstream f(path,std::ios::app);f<<"quasar\tQ\tquasar\t0\t0\t9000000000\tFixture\t\n"<<"cluster\tCluster\tgalaxy_cluster\t0\t0\t100000000\tFixture\tExtentPc=500000;\n";}
   {std::ofstream f(path,std::ios::app);f<<"planet\tPlanet\tplanet\t0\t0\t10\tNASA\tHost: Star; OrbitAu=2; PeriodDays=300; Ecc=0.5; InclDeg=90; PlanetRadiusKm=6371;\n";}
-  data=loadCatalog(path);check(data.size()==4&&visible(data[1],Mode::cosmic)&&data[2].extentPc==500000,"new catalog types and extent");
-  const auto& exo=data[3];check(exo.hostName=="Star"&&exo.radiusKm==6371&&exo.orbitAu==2,"exoplanet metadata");
+  data=loadCatalog(path);
+  check(data.size()==5,"combined catalog fixture record count");
+  auto byId=[&](const std::string& id)->const Object&{
+   for(const auto& item:data)if(item.id==id)return item;
+   throw std::runtime_error("Missing fixture: "+id);
+  };
+  const auto& quasar=byId("quasar");const auto& cluster=byId("cluster");
+  check(quasar.kind==Kind::quasar&&visible(quasar,Mode::cosmic),"quasar type and cosmic visibility");
+  check(cluster.kind==Kind::galaxyCluster&&visible(cluster,Mode::cosmic)&&cluster.extentPc==500000,"galaxy cluster type and extent");
+  check(byId("DESI DR1 42").hasRedshift,"redshift metadata survives combined fixture");
+  const auto& exo=byId("planet");check(exo.kind==Kind::exoplanet,"exoplanet type");check(exo.hostName=="Star"&&exo.radiusKm==6371&&exo.orbitAu==2,"exoplanet metadata");
   check(std::abs(exoplanetOrbitOffset(exo,0).length()*pcAu-1)<1e-10,"exoplanet periastron");
   check(std::abs(exoplanetOrbitOffset(exo,pi).length()*pcAu-3)<1e-10,"exoplanet apastron");
   check((exoplanetPosition(exo,j2000)-exoplanetPosition(exo,j2000+300)).length()<1e-12,"exoplanet period");

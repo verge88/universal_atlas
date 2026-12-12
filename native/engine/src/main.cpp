@@ -59,10 +59,11 @@ static std::string units(double pc){
 int main(int argc,char** argv){
  std::filesystem::path catalogPath=std::filesystem::path(GetApplicationDirectory())/"data"/"catalog.tsv";
  std::filesystem::path gaiaDir,gaiaPage;
- bool check=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false,colorPageTest=false,orbitalOcclusionTest=false,materialGpuTest=false;int smoke=0;
+ bool check=false,checkIndex=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false,colorPageTest=false,orbitalOcclusionTest=false,materialGpuTest=false;int smoke=0;
  try{
-  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--orbital-occlusion-test")orbitalOcclusionTest=true;else if(a=="--material-gpu-test")materialGpuTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--safe-mode] [--safe-stars] [--smoke frames]");}
+  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--check-index"){check=true;checkIndex=true;}else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--orbital-occlusion-test")orbitalOcclusionTest=true;else if(a=="--material-gpu-test")materialGpuTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--check-index] [--safe-mode] [--safe-stars] [--smoke frames]");}
   if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.11.6 startup");}
+  const auto loadStart=std::chrono::steady_clock::now();
   auto objects=loadCatalog(catalogPath);
   if(!gaiaPage.empty()){auto page=loadCatalog(gaiaPage,100000);for(const auto& o:page)if(!isGaia(o))throw std::runtime_error("Not a Gaia star page");std::erase_if(objects,[](const auto& o){return isGaia(o);});objects.insert(objects.end(),std::make_move_iterator(page.begin()),std::make_move_iterator(page.end()));}
   GaiaPages gaiaArchive(gaiaDir.empty()?catalogPath.parent_path()/"gaia":gaiaDir);
@@ -81,6 +82,51 @@ int main(int argc,char** argv){
   for(const auto& o:objects)++typeCounts[int(o.kind)];
   for(int kind=0;kind<kindCount;++kind)std::cout<<kindName(Kind(kind))<<": "<<typeCounts[kind]<<"\n";
   std::cout<<"Native catalog: "<<objects.size()<<" records\n";
+  if(checkIndex){
+   using Clock=std::chrono::steady_clock;
+   auto ms=[](auto duration){return std::chrono::duration<double,std::milli>(duration).count();};
+   const auto indexStart=Clock::now();
+   const SpatialIndex index(objects);
+   const auto indexEnd=Clock::now();
+   std::cout<<"Catalog load and preparation ms: "<<ms(indexStart-loadStart)<<"\n";
+   std::cout<<"Spatial index build ms: "<<ms(indexEnd-indexStart)<<"; nodes: "<<index.nodeCount()<<"\n";
+   if(index.nodeCount()==0)throw std::runtime_error("Empty spatial index");
+   const bool hasGaia=std::any_of(objects.begin(),objects.end(),isGaia);
+   for(bool useGaia:{false,true}){
+    if(useGaia&&!hasGaia)continue;
+    for(std::size_t budget:{4096u,32768u,131072u}){
+     std::vector<double> timings;
+     std::size_t maximum=0,total=0;
+     for(Vec position:{Vec{},Vec{0,0,-10000},Vec{0,0,-1e9}}){
+      for(Vec direction:{Vec{1,0,0},Vec{-1,0,0},Vec{0,1,0},Vec{0,-1,0},Vec{0,0,1},Vec{0,0,-1}}){
+       ua::Camera camera;camera.position=position;camera.lookAt(position+direction);
+       const auto begin=Clock::now();
+       auto selection=index.select(camera,Mode::universe,useGaia,0,1920,1080,budget);
+       timings.push_back(ms(Clock::now()-begin));
+       if(selection.indices.size()>budget)throw std::runtime_error("Spatial budget exceeded");
+       std::unordered_set<std::size_t> unique;
+       unique.reserve(selection.indices.size());
+       for(auto id:selection.indices){
+        if(id>=objects.size()||!unique.insert(id).second)throw std::runtime_error("Invalid or duplicate spatial ID");
+        if(!inLayer(objects[id],Mode::universe,useGaia,0)||objects[id].kind==Kind::exoplanet||isMinor(objects[id].kind))
+         throw std::runtime_error("Wrong object in photographic sky layer");
+       }
+       if(index.select(camera,Mode::universe,useGaia,0,1920,1080,budget).indices!=selection.indices)
+        throw std::runtime_error("Spatial selection is not deterministic");
+       maximum=std::max(maximum,selection.indices.size());total+=selection.indices.size();
+      }
+     }
+     if(!total)throw std::runtime_error("Spatial selection returned no catalog objects");
+     std::sort(timings.begin(),timings.end());
+     const auto p95=std::size_t(std::ceil(.95*timings.size()))-1;
+     std::cout<<"Spatial selection "<<(useGaia?"Gaia":"HYG/AT-HYG")<<" budget "<<budget
+              <<": median ms "<<timings[timings.size()/2]<<"; p95 ms "<<timings[p95]
+              <<"; max ms "<<timings.back()<<"; max points "<<maximum<<"\n";
+    }
+   }
+   std::cout<<"Full catalog spatial index validation passed\n";
+   return 0;
+  }
   if(check)return 0;
   std::unordered_map<std::string,std::vector<std::size_t>> exoplanetSystems;
   for(std::size_t i=0;i<objects.size();++i){const auto& o=objects[i];if(o.kind==Kind::exoplanet&&!o.hostName.empty()&&o.orbitAu>0)exoplanetSystems[o.hostName].push_back(i);}

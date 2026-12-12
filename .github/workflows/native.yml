@@ -377,8 +377,15 @@ jobs:
           python scripts/verify_native_bundle.py dist/data/catalog.tsv --out-dir dist/data
       - name: Validate data on Windows
         run: |
-          ./dist/UniversalAtlas.exe --catalog dist/data/catalog.tsv --check-data
+          ./dist/UniversalAtlas.exe --catalog dist/data/catalog.tsv --check-index | Tee-Object -FilePath native-index-validation.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content native-index-validation.txt | Add-Content $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-index-validation-${{ github.run_id }}
+          path: native-index-validation.txt
+          if-no-files-found: ignore
       - name: Optional OpenGL Windows regression tests
         if: github.event_name == 'workflow_dispatch' && inputs.graphics_smoke
         working-directory: dist
