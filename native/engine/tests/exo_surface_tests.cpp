@@ -1,0 +1,73 @@
+#include "atlas/exo_surface.hpp"
+#include "atlas/terrain.hpp"
+#include "atlas/height_tiles.hpp"
+#include "atlas/body_visual.hpp"
+#include "atlas/exoplanet.hpp"
+#include <iostream>
+#include <set>
+#include <stdexcept>
+using namespace ua;
+static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
+int main(){try{
+ Object p;p.id="Test b";p.kind=Kind::exoplanet;p.radiusKm=6371;p.hostRadiusKm=695700;p.temperatureK=5772;p.orbitAu=1;
+ auto m=exoplanetSurface(p);check(m.solid()&&!m.radiusAssumed&&!m.temperatureAssumed&&m.temperatureK>240&&m.temperatureK<280,"physical inputs");
+ auto same=exoplanetSurface(p);check(same.seed==m.seed,"stable seed");
+ auto dem=exoElevation(m);check(bool(dem),"analytic terrain");
+ double lo=1e9,hi=-1e9;
+ for(int i=0;i<80;++i){auto d=cartesian(i*4.5,-70+i*1.75,1);double h=m.height(d);check(std::isfinite(h)&&std::abs(h)<=.006*m.radiusM&&dem->sample(d)==h&&same.height(d)==h,"deterministic bounded elevation");lo=std::min(lo,h);hi=std::max(hi,h);}
+ check(hi-lo>100,"varied terrain");
+ Tile t{0,0,-1,-1,2,1};auto mesh=buildPatch(t,m.radiusM,m.seed,12,m.ocean(),dem.get());auto tile=buildHeightTile(t,m.radiusM,m.seed,m.ocean(),dem.get());
+ Vec d=cubeDirection(0,-1,-1);double bedAtCorner=m.height(d);Vec expected=d*(m.radiusM+bedAtCorner+m.waterDepth(d,bedAtCorner));
+ check((mesh.origin+Vec{mesh.positions[0],mesh.positions[1],mesh.positions[2]}-expected).length()<2,"CPU terrain field");
+ check((tile.origin+heightTilePosition(tile,0,0)-expected).length()<.1,"GPU tile terrain field");
+ SurfaceCamera cam;cam.reset(m.radiusM,m.seed);cam.dem=dem;cam.ocean=m.ocean();cam.position=d*m.radiusM*.9;cam.clampGround();check(cam.altitude()>1.99,"collision follows procedural field");
+ auto map=exoColorMap(m,32,16);check(map.size()==32*16*4&&map==exoColorMap(same,32,16),"deterministic shared color map");
+ p.id="Test c";check(exoplanetSurface(p).seed!=m.seed,"different world");
+ p.radiusKm=50000;auto gas=exoplanetSurface(p);check(!gas.solid()&&!exoElevation(gas)&&gas.height(d)==0,"no gas giant ground");
+ p.radiusKm=0;p.orbitAu=0;auto unknown=exoplanetSurface(p);check(unknown.radiusAssumed&&unknown.temperatureAssumed,"explicit model assumptions");
+ // Local metres preserve landing precision even when the atlas is far away.
+ SurfaceCamera landing;landing.reset(m.radiusM,m.seed);landing.dem=dem;landing.ocean=m.ocean();
+ const double r=m.radiusM/metresPerPc;Vec center{12000,-100,200},from{3*r,0,0},to{.9*r,0,0};
+ auto entry=exoEntryFraction(from,to,m.radiusM);check(entry&&*entry>0&&*entry<1,"swept atmospheric entry");
+ Vec relative=from+(to-from)*(*entry);enterExoFrame(landing,relative,{-1,.1,.2});
+ check(std::abs(landing.position.length()/m.radiusM-terrainEnterRatio)<1e-10,"entry radius preserved");
+ auto local=leaveExoLocalFrame(landing,true);
+ check(std::abs(local.position.length()/r-terrainExitRatio)<1e-10,"exact local exit hysteresis");
+ Vec orbitalOffset{.000002,-.000003,.000001};
+ auto hostView=exoHostCamera(local,orbitalOffset),orbit=exoAtlasCamera(local,center,orbitalOffset);
+ check(((hostView.position-orbitalOffset)-local.position).length()*metresPerPc<.001,"host-relative orbit projection is submillimetre");
+ check((orbit.position-(center+hostView.position)).length()==0,"atlas position is explicitly approximate");
+ check(orbit.forward().dot(landing.forward())>.9999,"exit view preserved");
+ check(orbit.up().dot(landing.viewUp())>.9999,"exit camera roll preserved");
+ Camera tilted;tilted.yaw=.7;tilted.pitch=.24;tilted.roll=.8;
+ SurfaceCamera overlap;overlap.reset(m.radiusM,m.seed);overlap.dem=dem;
+ enterExoFrame(overlap,Vec{.7,.4,.6}.unit()*2.2*r,tilted.forward(),tilted.up());
+ check(overlap.forward().dot(tilted.forward())>.99999&&overlap.viewUp().dot(tilted.up())>.99999,"overlap view orientation");
+ check(exoTerrainBlend(exoBlendOuter)==0&&exoTerrainBlend(exoBlendInner)==1&&exoTerrainBlend(terrainEnterRatio)==1&&exoTerrainBlend(terrainExitRatio)==1,"no render discontinuity at flight mode thresholds");
+ double last=0;for(int i=0;i<=100;++i){double a=exoTerrainBlend(3.2-1.45*i/100.);check(a>=last&&a<=1,"monotone transition");last=a;}
+ check(exoTerrainBlend(2.475)>.49&&exoTerrainBlend(2.475)<.51,"transition midpoint");
+ // Re-enter from the same authoritative local frame, never subtract large atlas positions.
+ auto cross=exoEntryFraction(local.position,local.position*.5,m.radiusM);
+ check(cross&&*cross>0&&*cross<1,"local exit and entry round trip");
+ Camera moving=local;moving.lookAt({});moving.speed=1./metresPerPc;moving.move(1,0,0,.1,false);
+ check((moving.position-local.position).length()*metresPerPc>.05,"submetre motion at a distant host");
+ check(!exoEntryFraction({1.1*r,0,0},{1.5*r,0,0},m.radiusM),"outward crossing cannot re-enter");
+ landing.position=landing.radial()*(landing.groundRadius()+2.);landing.clampGround();check(std::abs(landing.altitude()-2)<1e-6,"local metre precision");
+ ExoSurface wet=m;wet.biome=ExoBiome::temperate;
+ auto weather=wet.weather();check(weather.top>weather.base&&weather.coverage>0&&weather.coverage<1,"cloud shell");
+ check(exoWeatherClock(2451546.)>exoWeatherClock(2451545.),"weather time");
+ std::set<int> regions;
+ for(int i=0;i<720;++i){auto d=cartesian(i*137.5-360*std::floor(i*137.5/360),-89+i*178./719,1);regions.insert(int(wet.region(d)));}
+ check(regions.size()>=4,"regional diversity");
+ auto drainage=wet.hydrology();check(drainage&&drainage==wet.hydrology(),"cached immutable drainage grid");
+ bool river=false,lake=false;
+ for(int i=0;i<int(drainage->cells().size());++i){auto& cell=drainage->cells()[i];auto d=drainage->direction(i);
+  if(cell.downstream>=0&&cell.bed>0&&cell.runoff>=6.&&cell.spill-cell.bed<=1e-6&&wet.channel(d)>.9)river=true;
+  double bed=wet.height(d),depth=wet.waterDepth(d,bed);
+  if(bed>0&&cell.spill>cell.bed&&depth>0)lake=true;
+  if(river&&lake)break;
+ }
+ check(river&&lake,"routed river and elevated lake");
+ check(!gas.hydrology()&&gas.waterDepth({1,0,0},-100)==0,"gas has no hydrology");
+ std::cout<<"Exoplanet procedural surface tests passed\n";return 0;
+}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

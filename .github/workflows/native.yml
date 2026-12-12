@@ -7,15 +7,27 @@ on:
       - 'scripts/export_native.py'
       - 'scripts/fetch_universe.py'
       - 'scripts/fetch_planet_textures.py'
+      - 'scripts/verify_planet_bundle.py'
       - 'scripts/build_surface_pages.py'
       - 'scripts/fetch_mola.py'
       - 'scripts/fetch_lola.py'
       - 'scripts/fetch_minor.py'
+      - 'scripts/fetch_minor_textures.py'
+      - 'scripts/fetch_minor_shapes.py'
+      - 'scripts/verify_minor_bundle.py'
+      - 'scripts/verify_native_bundle.py'
       - 'scripts/import_gaia_archive.py'
       - 'scripts/fetch_satellite_maps.py'
       - 'scripts/catalog.py'
       - 'scripts/galaxies.py'
+      - 'scripts/desi_dr1.py'
       - 'scripts/gaia.py'
+      - 'scripts/recover_gaia.py'
+      - 'scripts/gaia_dr4.py'
+      - 'scripts/import_gaia_dr4.py'
+      - 'tests/**'
+      - 'scripts/gaia_dr4.py'
+      - 'scripts/import_gaia_dr4.py'
       - '.github/workflows/native.yml'
   pull_request:
     paths:
@@ -23,11 +35,22 @@ on:
       - 'scripts/export_native.py'
       - 'scripts/fetch_universe.py'
       - 'scripts/fetch_planet_textures.py'
+      - 'scripts/verify_planet_bundle.py'
       - 'scripts/build_surface_pages.py'
       - 'scripts/fetch_mola.py'
       - 'scripts/fetch_lola.py'
       - 'scripts/fetch_minor.py'
+      - 'scripts/fetch_minor_textures.py'
+      - 'scripts/fetch_minor_shapes.py'
+      - 'scripts/verify_minor_bundle.py'
+      - 'scripts/verify_native_bundle.py'
       - 'scripts/import_gaia_archive.py'
+      - 'scripts/desi_dr1.py'
+      - 'scripts/gaia.py'
+      - 'scripts/recover_gaia.py'
+      - 'scripts/gaia_dr4.py'
+      - 'scripts/import_gaia_dr4.py'
+      - 'tests/**'
       - 'scripts/fetch_satellite_maps.py'
       - '.github/workflows/native.yml'
   workflow_dispatch:
@@ -38,6 +61,7 @@ on:
         default: false
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: native-${{ github.ref }}
   cancel-in-progress: true
@@ -51,7 +75,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests
-      - name: Validate stellar and terrain GLSL (no native application build)
+      - name: Test texture preparation before external downloads
+        run: |
+          python -m pip install Pillow numpy
+          python native/engine/tests/test_surface_page_builder.py
+          python native/engine/tests/test_minor_catalog.py
+      - name: Validate stellar, terrain and orbital GLSL (no native application build)
         run: |
           sudo apt-get update
           sudo apt-get install -y glslang-tools
@@ -62,13 +91,15 @@ jobs:
         id: catalog-cache
         with:
           path: site/catalog.json
-          key: native-catalog-v3-${{ github.run_id }}
+          key: native-catalog-v4-${{ github.run_id }}
           restore-keys: |
+            native-catalog-v4-
             native-catalog-v3-
             native-catalog-v2-
             native-catalog-v1-
       - name: Fetch HYG and NASA
         id: fetch-core
+        if: steps.catalog-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         timeout-minutes: 8
         run: python scripts/catalog.py
@@ -76,20 +107,81 @@ jobs:
         if: steps.fetch-core.outcome == 'success'
         with:
           path: site/catalog.json
-          key: native-catalog-v3-${{ github.run_id }}
+          key: native-catalog-v4-${{ github.run_id }}
+      - uses: actions/cache/restore@v4
+        id: restore-sdss
+        with:
+          path: site/galaxies.json
+          key: native-sdss-dr17-v2-${{ github.run_id }}
+          restore-keys: |
+            native-sdss-dr17-v2-
+            native-sdss-dr17-v1-
       - name: Fetch SDSS galaxy catalog
+        id: fetch-sdss
+        if: steps.restore-sdss.outputs.cache-hit != 'true'
         continue-on-error: true
-        timeout-minutes: 5
-        run: python scripts/galaxies.py
+        timeout-minutes: 12
+        run: python scripts/galaxies.py --per-sector 2000
+      - uses: actions/cache/save@v4
+        if: steps.fetch-sdss.outcome == 'success'
+        with:
+          path: site/galaxies.json
+          key: native-sdss-dr17-v2-${{ github.run_id }}
+      - uses: actions/cache/restore@v4
+        id: restore-desi-dr1
+        with:
+          path: site/desi_dr1.json
+          key: native-desi-dr1-v2-${{ github.run_id }}
+          restore-keys: |
+            native-desi-dr1-v2-
+            native-desi-dr1-v1-
+      - name: Fetch DESI DR1 galaxy sample
+        id: fetch-desi-dr1
+        if: steps.restore-desi-dr1.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: python -m scripts.desi_dr1 --limit 10000 --output site/desi_dr1.json --credits-output build/native-data/DESI-DR1-ACKNOWLEDGMENTS.txt
+      - uses: actions/cache/save@v4
+        if: steps.fetch-desi-dr1.outcome == 'success'
+        with:
+          path: site/desi_dr1.json
+          key: native-desi-dr1-v2-${{ github.run_id }}
       - name: Fetch JPL minor bodies
         continue-on-error: true
         timeout-minutes: 8
         run: python scripts/fetch_minor.py
       - uses: actions/cache/restore@v4
+        id: restore-gaia-dr4
+        with:
+          path: |
+            build/gaia-dr4.json
+            build/gaia-dr4.csv
+          key: native-gaia-dr4-sample-v3-${{ github.run_id }}
+          restore-keys: |
+            native-gaia-dr4-sample-v3-
+            native-gaia-dr4-sample-v2-
+            native-gaia-dr4-sample-v1-
+      - name: Fetch Gaia DR4 sample
+        id: fetch-gaia-dr4
+        if: steps.restore-gaia-dr4.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 12
+        run: python -m scripts.gaia_dr4 --limit 10000 --random-window 10000000 --output build/gaia-dr4.json --csv build/gaia-dr4.csv
+      - uses: actions/cache/save@v4
+        if: steps.fetch-gaia-dr4.outcome == 'success'
+        with:
+          path: |
+            build/gaia-dr4.json
+            build/gaia-dr4.csv
+          key: native-gaia-dr4-sample-v3-${{ github.run_id }}
+      - uses: actions/cache/restore@v4
+        id: restore-gaia-dr3
         with:
           path: build/gaia.json
-          key: native-gaia-sample-v1-${{ github.run_id }}
-          restore-keys: native-gaia-sample-v1-
+          key: native-gaia-sample-v2-${{ github.run_id }}
+          restore-keys: |
+            native-gaia-sample-v2-
+            native-gaia-sample-v1-
       - name: Fetch Gaia DR3 sample
         id: fetch-gaia
         continue-on-error: true
@@ -99,7 +191,7 @@ jobs:
         if: steps.fetch-gaia.outcome == 'success'
         with:
           path: build/gaia.json
-          key: native-gaia-sample-v1-${{ github.run_id }}
+          key: native-gaia-sample-v2-${{ github.run_id }}
       - uses: actions/cache/restore@v4
         with:
           path: build/universe
@@ -111,6 +203,34 @@ jobs:
         run: |
           mkdir -p build/universe
           python -m scripts.gaia --distant --limit 30000 --output build/universe/gaia-distant.json
+      - name: Check whether verified Gaia recovery is needed
+        id: gaia-recovery
+        run: |
+          if [ ! -s build/gaia.json ] || [ ! -s build/universe/gaia-distant.json ]; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download previously validated observed atlas catalog
+        if: steps.gaia-recovery.outputs.needed == 'true'
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48957309014
+          name: native-catalog-48957309014
+          path: build/recovery
+      - name: Recover Gaia from validated run 179 when live services fail
+        if: steps.gaia-recovery.outputs.needed == 'true'
+        run: |
+          if [ -f build/recovery/catalog.tsv ]; then
+            python -m scripts.recover_gaia build/recovery/catalog.tsv --provenance https://github.com/verge88/universal_atlas/actions/runs/48957309014 | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Prior Gaia artifact unavailable; strict catalog verification remains enabled"
+          fi
+      - uses: actions/cache/save@v4
+        if: steps.fetch-gaia.outcome != 'success' && steps.gaia-recovery.outputs.needed == 'true' && hashFiles('build/gaia.json') != ''
+        with:
+          path: build/gaia.json
+          key: native-gaia-sample-v2-${{ github.run_id }}
       - name: Fetch additional observed universe layers
         timeout-minutes: 12
         continue-on-error: true
@@ -122,48 +242,76 @@ jobs:
           key: native-observed-v1-${{ github.run_id }}
       - name: Export native data
         run: |
+          set -euo pipefail
           args=()
           mkdir -p build/native-data
-          if [ "${{ steps.fetch-core.outcome }}" = success ]; then
-            status='HYG/NASA fresh'
-          elif [ -f site/catalog.json ]; then
-            status='HYG/NASA cached (source unavailable)'
+          if [ -f site/catalog.json ]; then
+            args+=(--catalog site/catalog.json)
           else
-            status='PARTIAL: starter HYG/NASA only'
             args+=(--catalog site/seed.json)
           fi
+          if [ -f site/desi_dr1.json ]; then args+=(--desi site/desi_dr1.json); fi
           if [ -f site/galaxies.json ]; then args+=(--galaxies site/galaxies.json); fi
           if [ -f build/gaia.json ]; then args+=(--gaia build/gaia.json); fi
+          if [ -f build/gaia-dr4.json ] && [ -f build/gaia-dr4.csv ]; then
+            args+=(--gaia-extra build/gaia-dr4.json)
+            python scripts/import_gaia_dr4.py build/gaia-dr4.csv --out build/native-data/gaia --page-size 5000
+          fi
           for layer in build/universe/*.json; do
             if [ -f "$layer" ]; then args+=(--observed "$layer"); fi
           done
-          python scripts/export_native.py "${args[@]}"
           if [ -f build/universe/status.txt ]; then
             cat build/universe/status.txt >> "$GITHUB_STEP_SUMMARY"
             cp build/universe/status.txt build/native-data/observed-status.txt
           fi
+          if [ -f site/desi_dr1.json ]; then python -c "from scripts.desi_dr1 import ACKNOWLEDGMENT; from pathlib import Path; Path('build/native-data/DESI-DR1-ACKNOWLEDGMENTS.txt').write_text(ACKNOWLEDGMENT, encoding='utf-8')"; fi
+          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          for p in (Path("build/gaia.json"),Path("build/universe/gaia-distant.json"),Path("build/gaia-dr4.json")):
+              if p.is_file():
+                  d=json.loads(p.read_text(encoding="utf-8"))
+                  print(f"{p.name}: {len(d['objects'])} rows | {d.get('access_method', 'ESA TAP')} | {d.get('source_url','')}")
+              else:
+                  print(f"{p.name}: unavailable")
+          PY
+          python scripts/export_native.py "${args[@]}"
           cp native/engine/assets/deep-objects.tsv build/native-data/deep-objects.tsv
-          if [ -f site/galaxies.json ]; then status="$status | SDSS"; else status="$status | no SDSS"; fi
-          if [ -f build/gaia.json ]; then if [ "${{ steps.fetch-gaia.outcome }}" = success ]; then status="$status | Gaia fresh"; else status="$status | Gaia cached"; fi; else status="$status | no Gaia"; fi
-          printf '%s\n' "$status" > build/native-data/catalog-status.txt
-          echo "$status" >> "$GITHUB_STEP_SUMMARY"
-          printf 'Gaia data included: ' >> "$GITHUB_STEP_SUMMARY"
-          if [ -f build/gaia.json ]; then echo yes >> "$GITHUB_STEP_SUMMARY"; else echo no >> "$GITHUB_STEP_SUMMARY"; fi
-      - uses: actions/cache@v4
+          python scripts/verify_native_bundle.py build/native-data/catalog.tsv --out-dir build/native-data | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/restore@v4
+        id: planet-cache
         with:
           path: build/native-data/textures
-          key: native-planet-maps-v2-${{ hashFiles('native/engine/assets/planet-textures.json') }}
-      - name: Fetch and validate planet maps
-        timeout-minutes: 5
+          key: native-planet-maps-v4-${{ hashFiles('native/engine/assets/planet-textures.json') }}
+          restore-keys: |
+            native-planet-maps-v3-
+            native-planet-maps-v2-
+      - name: Fetch and validate bundled planet maps
+        timeout-minutes: 12
         run: |
-          python -m pip install Pillow numpy
           python scripts/fetch_planet_textures.py --strict
+          set -o pipefail
+          python scripts/verify_planet_bundle.py build/native-data/textures | tee -a "$GITHUB_STEP_SUMMARY"
           python scripts/fetch_satellite_maps.py
-      - name: Build bordered surface texture pages
-        timeout-minutes: 8
+      - name: Fetch dwarf planet textures for offline package
+        timeout-minutes: 7
+        run: python scripts/fetch_minor_textures.py
+      - name: Build observed minor-body radial shapes
+        timeout-minutes: 12
         run: |
-          python native/engine/tests/test_surface_page_builder.py
-          python scripts/build_surface_pages.py --max-depth 4
+          python -m pip install trimesh embreex scipy
+          python native/engine/tests/test_minor_shapes.py
+          python scripts/fetch_minor_shapes.py
+      - name: Verify offline dwarf planet bundle
+        run: python scripts/verify_minor_bundle.py build/native-data/minor-textures build/native-data/minor-shapes
+      - uses: actions/cache/save@v4
+        if: steps.planet-cache.outputs.cache-hit != 'true'
+        with:
+          path: build/native-data/textures
+          key: native-planet-maps-v4-${{ hashFiles('native/engine/assets/planet-textures.json') }}
+      - name: Build bordered surface texture pages
+        timeout-minutes: 15
+        run: python scripts/build_surface_pages.py --max-depth 4
       - uses: actions/cache@v4
         with:
           path: build/native-data/elevation
@@ -184,7 +332,6 @@ jobs:
           if-no-files-found: error
   native:
     name: Windows x64 native
-    needs: data
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -196,14 +343,49 @@ jobs:
       - run: cmake --build build/native --config Release --parallel 2
       - run: ctest --test-dir build/native -C Release --output-on-failure
       - run: cmake --install build/native --config Release --prefix dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-compiled-${{ github.run_id }}
+          path: dist/
+          if-no-files-found: error
+  package:
+    name: Windows x64 validated package
+    needs: [data, native]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-compiled-${{ github.run_id }}
+          path: dist
       - uses: actions/download-artifact@v4
         with:
           name: native-catalog-${{ github.run_id }}
           path: dist/data
+      - name: Validate bundled texture checksums on Windows
+        run: python scripts/verify_planet_bundle.py dist/data/textures
+      - name: Verify packaged dwarf planet assets
+        run: python scripts/verify_minor_bundle.py dist/data/minor-textures dist/data/minor-shapes
+      - name: Verify all bundled astronomical catalogs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/verify_native_bundle.py dist/data/catalog.tsv --out-dir dist/data
       - name: Validate data on Windows
         run: |
-          ./dist/UniversalAtlas.exe --catalog dist/data/catalog.tsv --check-data
+          ./dist/UniversalAtlas.exe --catalog dist/data/catalog.tsv --check-index | Tee-Object -FilePath native-index-validation.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content native-index-validation.txt | Add-Content $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-index-validation-${{ github.run_id }}
+          path: native-index-validation.txt
+          if-no-files-found: ignore
       - name: Optional OpenGL Windows regression tests
         if: github.event_name == 'workflow_dispatch' && inputs.graphics_smoke
         working-directory: dist
@@ -212,6 +394,7 @@ jobs:
         run: |
           $cases = @(
             @{arg='--material-gpu-test';log='native-material-gpu.log';match='PBR material maps and terrain pixels validated'},
+            @{arg='--exo-surface-test';log='native-exo-surface.log';match='Exoplanet orbital and terrain cloud pixels validated'},
             @{arg='--orbital-occlusion-test';log='native-orbital-occlusion.log';match='Orbital occlusion pixels and picking validated'},
             @{arg='--surface-pages-test';log='native-surface-pages.log';match='Virtual surface color cache pixels validated'},
             @{arg='--terrain-gpu-test';log='native-terrain-gpu.log';match='Terrain GPU displacement pixels and LOD validated'},

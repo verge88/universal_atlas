@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <unordered_set>
 #include <cstdint>
+#include <limits>
 namespace ua {
 Vec cartesian(double ra,double dec,double d){
  const double a=ra*pi/180,b=dec*pi/180;
@@ -46,15 +47,59 @@ std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t li
   }
   if(o.kind==Kind::star){double l=tag("Lsun=",0),bv=tag("B-V=",99);if(l>0&&l<=1e8)o.luminositySolar=l;if(bv>=-.5&&bv<=3)o.colorIndex=bv;
    double m=tag("AppMag=",99),a=tag("AbsMag=",99),g=tag("BP-RP=",99);if(m>=-30&&m<=40)o.apparentMagnitude=m;if(a>=-30&&a<=40)o.absoluteMagnitude=a;if(g>=-1&&g<=8)o.gaiaColor=g;}
+  const double nan=std::numeric_limits<double>::quiet_NaN();
+  o.astrometryEpochYear=tag("Epoch=",2000.0);
+  o.pmraMasYr=tag("PMRA=",nan);o.pmdecMasYr=tag("PMDEC=",nan);
+  o.radialVelocityKmS=tag("RV=",nan);
+  o.parallaxMas=tag("Parallax=",0.0);o.parallaxErrorMas=tag("ParallaxErr=",0.0);
+  o.hasProperMotion=std::isfinite(o.pmraMasYr)&&std::isfinite(o.pmdecMasYr);
+  o.hasRadialVelocity=std::isfinite(o.radialVelocityKmS);
+  o.redshift=tag("z=",nan);o.redshiftError=tag("zerr=",nan);
+  o.hasRedshift=o.kind==Kind::galaxy&&std::isfinite(o.redshift)&&o.redshift>=0;
+  if(!std::isfinite(o.redshiftError)||o.redshiftError<0)o.redshiftError=0;
   o.position=cartesian(o.ra,o.dec,o.distancePc);out.push_back(std::move(o));
   if(out.size()>limit)throw std::runtime_error("Catalog safety limit exceeded");
  }
  if(out.empty())throw std::runtime_error("Catalog contains no objects");
  return out;
 }
+Object propagateAstrometry(const Object& source,double targetEpochYear){
+ Object out=source;
+ if((!source.hasProperMotion&&!source.hasRadialVelocity)||!std::isfinite(targetEpochYear)||
+    !std::isfinite(source.astrometryEpochYear)||!std::isfinite(source.distancePc)||source.distancePc<=0)return out;
+ const double dt=targetEpochYear-source.astrometryEpochYear;
+ if(std::abs(dt)<1e-12)return out;
+ const double ra=source.ra*pi/180.,dec=source.dec*pi/180.;
+ const Vec radial=source.position.unit();
+ const Vec east{-std::sin(ra),0.,-std::cos(ra)};
+ const Vec north{-std::cos(ra)*std::sin(dec),std::cos(dec),std::sin(ra)*std::sin(dec)};
+ constexpr double masToRad=pi/(180.*3600.*1000.);
+ constexpr double pcKm=3.0856775814913673e13;
+ constexpr double julianYearSeconds=31557600.;
+ Vec velocity{};
+ if(source.hasProperMotion)
+  velocity=(east*(source.pmraMasYr*masToRad)+north*(source.pmdecMasYr*masToRad))*source.distancePc;
+ if(source.hasRadialVelocity)
+  velocity=velocity+radial*(source.radialVelocityKmS*julianYearSeconds/pcKm);
+ const Vec position=source.position+velocity*dt;
+ const double distance=position.length();
+ if(!std::isfinite(distance)||distance<=0)return out;
+ out.position=position;out.distancePc=distance;
+ out.ra=std::atan2(-position.z,position.x)*180./pi;if(out.ra<0)out.ra+=360.;
+ out.dec=std::asin(std::clamp(position.y/distance,-1.,1.))*180./pi;
+ return out;
+}
+Vec galaxyRedshiftColor(const Object& galaxy){
+ if(!galaxy.hasRedshift)return {.96,.59,.88};
+ constexpr Vec stops[]={{.20,.48,.96},{.10,.82,.88},{.26,.86,.55},{.98,.70,.25},{.91,.27,.54}};
+ const double t=std::clamp(std::log1p(galaxy.redshift)/std::log1p(2.0),0.,1.);
+ const double scaled=t*4.;const int i=std::min(3,int(scaled));const double u=scaled-i;
+ return stops[i]*(1.-u)+stops[i+1]*u;
+}
 Vec Camera::forward()const{return {std::cos(pitch)*std::sin(yaw),std::sin(pitch),std::cos(pitch)*std::cos(yaw)};}
-Vec Camera::right()const{return forward().cross({0,1,0}).unit();}
+Vec Camera::right()const{Vec f=forward(),r=f.cross({0,1,0}).unit(),u=r.cross(f).unit();return r*std::cos(roll)-u*std::sin(roll);}
 Vec Camera::up()const{return right().cross(forward()).unit();}
+void Camera::alignUp(Vec desired){roll=0;Vec f=forward(),p=desired-f*desired.dot(f);if(p.length()>1e-8)roll=std::atan2(p.dot(right()),p.dot(up()));}
 void Camera::lookAt(Vec t){Vec d=(t-position).unit();if(d.length()==0)return;yaw=std::atan2(d.x,d.z);pitch=std::clamp(std::asin(std::clamp(d.y,-1.,1.)),-pi*.499,pi*.499);}
 void Camera::turn(double dx,double dy){yaw=std::remainder(yaw-dx*.003,2*pi);pitch=std::clamp(pitch-dy*.003,-pi*.499,pi*.499);}
 void Camera::move(double f,double r,double u,double dt,bool boost){

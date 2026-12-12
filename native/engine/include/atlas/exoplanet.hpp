@@ -16,7 +16,7 @@ inline Vec exoplanetOrbitOffset(const Object& planet,double E){
  const double incl=std::max(0.,planet.inclinationDeg)*pi/180;
  return right*(a*(std::cos(E)-e))+(up*std::cos(incl)+normal*std::sin(incl))*(a*std::sqrt(1-e*e)*std::sin(E));
 }
-inline Vec exoplanetPosition(const Object& planet,double jd){
+inline Vec exoplanetOffsetAt(const Object& planet,double jd){
  std::uint32_t seed=2166136261u;
  for(unsigned char c:planet.id){seed^=c;seed*=16777619u;}
  double phase=2*pi*double(seed)/4294967296.;
@@ -25,6 +25,7 @@ inline Vec exoplanetPosition(const Object& planet,double jd){
  const double e=std::clamp(planet.eccentricity,0.,.999999);
  double lo=-pi,hi=pi;
  for(int i=0;i<48;++i){double mid=(lo+hi)*.5;if(mid-e*std::sin(mid)<phase)lo=mid;else hi=mid;}
- return planet.position+exoplanetOrbitOffset(planet,(lo+hi)*.5);
+ return exoplanetOrbitOffset(planet,(lo+hi)*.5);
 }
+inline Vec exoplanetPosition(const Object& planet,double jd){return planet.position+exoplanetOffsetAt(planet,jd);}
 }

@@ -35,18 +35,27 @@ struct Object {
  std::string hostName;
  double orbitAu=0,periodDays=0,eccentricity=-1,inclinationDeg=-1;
  double hostRadiusKm=0,temperatureK=0;
+ double astrometryEpochYear=2000.0,pmraMasYr=0,pmdecMasYr=0,radialVelocityKmS=0;
+ double parallaxMas=0,parallaxErrorMas=0;
+ double redshift=0,redshiftError=0;
+ bool hasProperMotion=false,hasRadialVelocity=false,hasRedshift=false;
 };
+inline bool isProcedural(const Object& o){return o.source=="Procedural / synthetic";}
+Object propagateAstrometry(const Object& source,double targetEpochYear);
+// Display-only redshift palette for observed galaxy markers (blue = low z, magenta = high z).
+Vec galaxyRedshiftColor(const Object& galaxy);
 Vec cartesian(double ra,double dec,double distance);
 std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t limit=5000000);
 std::string lowercase(std::string s);
 struct ScreenPoint { double x,y,depth; };
 struct Camera {
  Vec position{};
- double yaw{},pitch{},speed=1;
+ double yaw{},pitch{},speed=1,roll=0;
  Vec forward()const;
  Vec right()const;
  Vec up()const;
  void lookAt(Vec target);
+ void alignUp(Vec desired);
  void turn(double dx,double dy);
  void move(double f,double r,double u,double dt,bool boost);
  std::optional<ScreenPoint> project(Vec p,double width,double height,double fov=60)const;

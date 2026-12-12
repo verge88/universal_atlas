@@ -12,24 +12,24 @@ constexpr std::size_t leafCapacity=128;
 constexpr int maxDepth=24;
 std::uint64_t mix(std::uint64_t n){n=(n^(n>>30))*0xbf58476d1ce4e5b9ULL;n=(n^(n>>27))*0x94d049bb133111ebULL;return n^(n>>31);}
 }
-bool isGaia(const Object& o){return o.kind==Kind::star&&o.source=="ESA Gaia DR3";}
+bool isGaia(const Object& o){return o.kind==Kind::star&&o.source.rfind("ESA Gaia DR",0)==0;}
 bool inLayer(const Object& o,Mode mode,bool gaia,int filter){
  if(!visible(o,mode)||(filter&&int(o.kind)+1!=filter))return false;
- if(o.kind!=Kind::star)return true;
+ if(o.kind!=Kind::star||isProcedural(o))return true;
  // The Sun is a common anchor; never combine unmatched Gaia and HYG sources.
  return o.id=="Sun"||isGaia(o)==gaia;
 }
-SpatialIndex::SpatialIndex(const std::vector<Object>& objects){
+SpatialIndex::SpatialIndex(const std::vector<Object>& objects,bool proceduralOnly):proceduralOnly_(proceduralOnly){
  roots_.fill(-1);
- std::array<std::vector<std::size_t>,13> groups;
+ std::array<std::vector<std::size_t>,14> groups;
  for(std::size_t i=0;i<objects.size();++i){
-  const auto& o=objects[i];if(isMinor(o.kind))continue;
+  const auto& o=objects[i];if(isMinor(o.kind)||isProcedural(o)!=proceduralOnly_)continue;
   if(o.kind==Kind::nebula){groups[7].push_back(i);continue;}
   if(o.kind==Kind::cluster){groups[8].push_back(i);continue;}
   if(int(o.kind)>=int(Kind::galaxyCluster)){groups[9+int(o.kind)-int(Kind::galaxyCluster)].push_back(i);continue;}
   if(o.kind==Kind::galaxy){groups[6].push_back(i);continue;}
 
-  if(!visible(o,Mode::galactic))continue;
+  if(!visible(o,Mode::galactic)){if(proceduralOnly_&&o.kind==Kind::star)groups[13].push_back(i);continue;}
   if(o.kind==Kind::exoplanet){groups[5].push_back(i);if(visible(o,Mode::local))groups[2].push_back(i);continue;}
   const bool local=visible(o,Mode::local);
   if(!isGaia(o)||o.id=="Sun"){groups[3].push_back(i);if(local)groups[0].push_back(i);}
@@ -90,11 +90,15 @@ SpatialSelection SpatialIndex::select(const Camera& cam,Mode mode,bool gaia,int 
  };
  auto addRoot=[&](int g){int id=roots_[g];if(id<0)return;if(!intersects(nodes_[id])){++result.culled;return;}append(id);count+=nodes_[id].sample.size();};
  auto addKind=[&](int g,Kind kind){if(filter==0||filter==int(kind)+1)addRoot(g);};
+ if(proceduralOnly_)gaia=false;
  if(mode==Mode::universe){
-  if(filter==0||filter==1)addRoot(gaia?4:3);if(filter==0||filter==2)addRoot(5);if(filter==0||filter==3)addRoot(6);
+  // Host coordinates are survey annotations, not luminous stars. Keep them
+  // out of the photographic sky; explicit Hosts mode still selects them.
+  if(filter==0||filter==1)addRoot(gaia?4:3);if(filter==2)addRoot(5);if(filter==0||filter==3)addRoot(6);
+  if(proceduralOnly_&&cam.position.length()>100000&&cam.position.length()<5e7)addKind(13,Kind::star);
   addKind(7,Kind::nebula);addKind(8,Kind::cluster);for(int k=int(Kind::galaxyCluster);k<kindCount;++k)addKind(9+k-int(Kind::galaxyCluster),Kind(k));
  }else if(mode==Mode::local||mode==Mode::galactic){
-  int offset=mode==Mode::local?0:3;if(filter==0||filter==1)addRoot(offset+(gaia?1:0));if(filter==0||filter==2)addRoot(offset+2);
+  int offset=mode==Mode::local?0:3;if(filter==0||filter==1)addRoot(offset+(gaia?1:0));if(filter==2)addRoot(offset+2);
  }else if(mode==Mode::cosmic){addKind(6,Kind::galaxy);addKind(9,Kind::galaxyCluster);addKind(10,Kind::quasar);}
  // Refine highest projected-size nodes, replacing parents atomically with visible children.
  while(!pending.empty()){
@@ -109,5 +113,14 @@ SpatialSelection SpatialIndex::select(const Camera& cam,Mode mode,bool gaia,int 
  result.tiles=std::count_if(frontier.begin(),frontier.end(),[](Entry e){return e.active;});result.indices.reserve(std::min(count,budget));
  for(auto item:frontier)if(item.active)for(auto id:nodes_[item.id].sample){if(result.indices.size()==budget)return result;result.indices.push_back(id);}
  return result;
+}
+SpatialSelection selectCombined(const SpatialIndex& observed,const SpatialIndex* generated,const Camera& cam,Mode mode,bool gaia,int filter,int w,int h,std::size_t budget){
+ if(!generated||budget<4)return observed.select(cam,mode,gaia,filter,w,h,budget);
+ const auto realBudget=budget-budget/4;
+ auto real=observed.select(cam,mode,gaia,filter,w,h,realBudget);
+ auto model=generated->select(cam,mode,false,filter,w,h,budget-real.indices.size());
+ if(model.indices.empty())return observed.select(cam,mode,gaia,filter,w,h,budget);
+ real.tiles+=model.tiles;real.culled+=model.culled;
+ real.indices.insert(real.indices.end(),model.indices.begin(),model.indices.end());return real;
 }
 }

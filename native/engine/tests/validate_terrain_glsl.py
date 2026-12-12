@@ -29,4 +29,22 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise RuntimeError("GLSL reserved built-in noise function redeclaration")
         fs.write_text(body, encoding="utf-8")
         subprocess.run(["glslangValidator", "-l", str(vs), str(fs)], check=True)
-print("Terrain displacement GLSL validation passed")
+    for name in ("skyBody", "safeSky"):
+        code = block(name)
+        if name == "skyBody":
+            code = "#version 330 core\n" + block("common") + code
+        path = root / (name + ".frag")
+        path.write_text(code, encoding="utf-8")
+        subprocess.run(["glslangValidator", "-S", "frag", str(path)], check=True)
+# Validate the actual embedded orbital and path shaders as part of the same CI job.
+with tempfile.TemporaryDirectory() as tmp:
+    for filename, names in (("body_gpu.cpp", ("fs",)), ("path_gpu.cpp", ("traceFS", "displayFS")), ("additional_gpu.cpp", ("fs",))):
+        code = (Path(__file__).resolve().parents[1] / "src" / filename).read_text(encoding="utf-8")
+        for name in names:
+            match = re.search(r'constexpr const char\* ' + name + r'=R"GLSL\((.*?)\)GLSL";', code, re.S)
+            if not match:
+                raise RuntimeError(f"Missing orbital shader {filename}:{name}")
+            frag = Path(tmp) / (filename + "-" + name + ".frag")
+            frag.write_text(match.group(1), encoding="utf-8")
+            subprocess.run(["glslangValidator", "-S", "frag", str(frag)], check=True)
+print("Terrain, orbital, path and aurora GLSL validation passed")

@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "notes": "Original observational products, not uniformly calibrated albedo. Review each product's map projection, longitude convention, data gaps and credit before conversion.",
+  "maps": [
+    {
+      "body": "mars",
+      "product": "Viking MDIM 2.1 colorized global mosaic",
+      "source": "https://astrogeology.usgs.gov/search/map/mars_viking_colorized_global_mosaic_232m",
+      "download": "https://planetarymaps.usgs.gov/mosaic/Mars_Viking_MDIM21_ClrMosaic_global_232m.tif",
+      "width": 92160,
+      "height": 46080,
+      "credit": "NASA Ames / Viking / USGS Astrogeology",
+      "kind": "colorized visible mosaic; fine detail from monochrome images"
+    },
+    {
+      "body": "earth_daymap",
+      "product": "Blue Marble Next Generation 500 m unshaded",
+      "source": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/",
+      "width": 86400,
+      "height": 43200,
+      "credit": "NASA Earth Observatory / Reto Stöckli / MODIS",
+      "kind": "monthly cloud-free true-color composite; eight 21600-square tiles per month",
+      "tiles": [
+        {
+          "label": "A1",
+          "west": -180,
+          "north": 90,
+          "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x21600x21600.A1_geo.tif"
+        },
+        {
+          "label": "A2",
+          "west": -180,
+          "north": 0,
+          "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x21600x21600.A2_geo.tif"
+        },
+        {
+          "label": "B1",
+          "west": -90,
+          "north": 90,
+          "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x21600x21600.B1_geo.tif"
+        },
+        {
+          "label": "B2",
+          "west": -90,
+          "north": 0,
+          "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x21600x21600.B2_geo.tif"
+        },
+        {
+          "label": "C1",
+          "west": 0,
+          "north": 90,
+          "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x21600x21600.C1_geo.tif"
+        },
+        {
+          "label": "C2",
+          "west": 0,
+          "north": 0,
+          "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x21600x21600.C2_geo.tif"
+        },
+        {
+          "label": "D1",
+          "west": 90,
+          "north": 90,
+          "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x21600x21600.D1_geo.tif"
+        },
+        {
+          "label": "D2",
+          "west": 90,
+          "north": 0,
+          "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x21600x21600.D2_geo.tif"
+        }
+      ],
+      "month": "2004-01"
+    },
+    {
+      "body": "moon",
+      "product": "LRO LROC WAC global morphology mosaic",
+      "source": "https://astrogeology.usgs.gov/search/map/moon_lro_lroc_wac_global_morphology_mosaic_100m",
+      "download": "https://planetarymaps.usgs.gov/mosaic/Lunar_LRO_LROC-WAC_Mosaic_global_100m_June2013.tif",
+      "width": 109164,
+      "credit": "NASA / Arizona State University / USGS Astrogeology",
+      "kind": "monochrome morphology, residual illumination; not calibrated albedo"
+    },
+    {
+      "body": "mercury",
+      "product": "MESSENGER MDIS BDR 166m",
+      "source": "https://astrogeology.usgs.gov/search/map/mercury_messenger_mdis_global_basemap_bdr_166m",
+      "download": "https://planetarymaps.usgs.gov/mosaic/Mercury_MESSENGER_MDIS_Basemap_BDR_Mosaic_Global_166m.tif",
+      "width": 92160,
+      "height": 46080,
+      "credit": "NASA / Johns Hopkins APL / Carnegie Institution / USGS",
+      "kind": "monochrome basemap; inspect photometric normalization"
+    },
+    {
+      "body": "venus_surface",
+      "product": "Magellan SAR FMAP right-look 75 m",
+      "source": "https://astrogeology.usgs.gov/search/map/venus_magellan_sar_fmap_right_look_global_mosaic_75m",
+      "credit": "NASA / JPL / USGS Astrogeology",
+      "kind": "radar backscatter, incomplete coverage; not optical surface color; inspect coverage and projection"
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+#include "atlas/ui_font.hpp"
 #include "atlas/settings_menu.hpp"
 #include "raylib.h"
 #include <algorithm>
@@ -9,11 +10,11 @@ float zoom=1,font=1;
 Vector2 mouse(){auto p=GetMousePosition();return {p.x/zoom,p.y/zoom};}
 int fontSize(int n){return std::max(10,int(std::round(n*font)));}
 bool click(Rectangle r){return CheckCollisionPointRec(mouse(),r)&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT);}
-void text(const char* s,int x,int y,int size=16,Color c=white){DrawText(s,x,y,fontSize(size),c);}
+void text(const char* s,int x,int y,int size=16,Color c=white){ua::drawUiText(s,x,y,fontSize(size),c);}
 bool btn(Rectangle r,const char* s,bool selected=false){
  bool hover=CheckCollisionPointRec(mouse(),r);
  DrawRectangleRounded(r,.18f,8,selected?blue:hover?Color{39,63,88,255}:panel);DrawRectangleLinesEx(r,1,line);
- text(s,int(r.x+(r.width-MeasureText(s,fontSize(15)))*.5f),int(r.y+(r.height-fontSize(15))*.5f),15);
+ text(s,int(r.x+(r.width-ua::measureUiText(s,fontSize(15)))*.5f),int(r.y+(r.height-fontSize(15))*.5f),15);
  return click(r);
 }
 struct Rows{
@@ -63,13 +64,13 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
   r.choice("Quality preset",draft_.quality,quality,3);r.toggle("Automatic quality",draft_.automatic);
   int v=p.fps==30?0:p.fps==60?1:p.fps==120?2:3;r.choice("Frame rate limit",v,fps,4);p.fps= v==0?30:v==1?60:v==2?120:0;
   r.toggle("Vertical sync",p.vsync);
-  text("High: up to 131072 real catalog objects.",x,r.y+10,13,muted);break;
+  text("High: up to 131072 observed + model objects.",x,r.y+10,13,muted);break;
  }
  case 1:r.choice("Window resolution",p.windowSize,sizes,5);r.toggle("Fullscreen",p.fullscreen);text("Fullscreen uses the current display mode.",x,r.y+10,13,muted);break;
  case 2:r.slider("Mouse sensitivity",p.sensitivity,.25,3,.05);r.slider("Movement multiplier",p.movement,.25,3,.05);r.toggle("Invert vertical look",p.invertY);text("WASD / QE fly, RMB look, Shift boost.",x,r.y+10,14,muted);break;
  case 3:r.slider("Play rate (days/sec)",p.timeRate,1,365,1);r.toggle("Use Gaia DR3 layer",draft_.gaia,gaiaAvailable);r.toggle("Physical body markers",draft_.physical);text("Solar ephemerides: 1800-2050, approximate JPL.",x,r.y+10,13,muted);break;
  case 4:{r.toggle("GPU height displacement",p.gpuTerrain);r.toggle("Virtual surface textures",p.virtualTextures,p.gpuTerrain);double cache=p.textureCacheMiB;r.slider("Color atlas budget (MiB)",cache,8,32,8);p.textureCacheMiB=int(cache);r.toggle("Atmospheric scattering",p.atmosphere);r.toggle("Clouds",p.clouds);r.toggle("Oceans (supported worlds)",p.ocean);r.toggle("PBR surface materials",p.materialDetail,!p.compatibility);text("PBR uses advanced mode (Photographic > Compatibility OFF).",x,r.y+5,12,muted);break;}
- case 5:r.toggle("Interstellar dust",p.dust);r.toggle("Synthetic star particles",p.modelStars);text("Model illustrations, not observed internal structure.",x,r.y+10,13,muted);break;
+ case 5:r.toggle("Procedural universe (fictional)",p.proceduralUniverse);r.toggle("Interstellar dust",p.dust);r.toggle("Synthetic star particles",p.modelStars);text("U toggles the model. Synthetic objects are not observations.",x,r.y+10,13,muted);break;
  case 6:r.toggle("Gravitational lensing",p.lensing);r.toggle("Accretion disk",p.disk);r.toggle("Relativistic brightness",p.shift);r.toggle("Disk texture animation",p.diskMotion);break;
  case 8:r.toggle("Compatibility mode",p.compatibility);r.toggle("HDR scene framebuffer",p.hdr);r.slider("Exposure (EV)",p.exposure,-3,3,.1);r.toggle("Optical glow / bloom",p.bloom);r.toggle("Solar-system contrast",p.solarSystemContrast);r.slider("Solar background dim (EV)",p.solarBackgroundDim,0,4,.1);text("Inside 250 AU: dim star background; fade out by 500 AU.",x,r.y+3,12,muted);break;
  case 10:r.toggle("Compatibility star renderer",p.compatibilityStars);r.toggle("Enhanced surface detail",p.starSurfaceDetail);r.toggle("Animate photosphere",p.starAnimation);r.toggle("Corona / prominences",p.starCorona);r.slider("Animation speed",p.starAnimationRate,.1,4,.1);r.slider("Stellar activity (visual)",p.starActivity,0,2,.1);text("Both renderers animate. Physical luminosity unchanged.",x,r.y+3,12,muted);break;
@@ -78,6 +79,7 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
   double b=p.pathBounces;r.slider("Path vertices",b,2,6,1);p.pathBounces=int(b);
   r.slider("Ray tracing render scale",p.pathScale,.25,1,.05);
   r.toggle("Reflected planetary light",p.reflectedLight);r.toggle("Adapt exposure to distance",p.autoExposure);
+  r.toggle("Night-side inspection (visual)",p.nightInspection);
   text("Globes + terrain; atmospheric volumes remain raster.",x,r.y+3,12,muted);break;
  }
  case 7:r.toggle("HUD / navigation menu",draft_.hud);r.toggle("FPS counter",p.showFps);r.toggle("Catalog provenance",p.showProvenance);r.slider("Interface scale",p.uiScale,.75,2.5,.05);r.slider("Font scale",p.fontScale,.75,1.25,.05);text("F10 opens settings even when HUD is hidden.",x,r.y+3,12,muted);break;

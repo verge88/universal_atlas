@@ -19,12 +19,14 @@ class SpatialIndex {
   Node(){children.fill(-1);}
  };
  std::vector<Node> nodes_;
- std::array<int,13> roots_{};
+ std::array<int,14> roots_{};
+ bool proceduralOnly_{};
  int build(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,Vec center,double half,int depth);
  public:
- explicit SpatialIndex(const std::vector<Object>& objects);
+ explicit SpatialIndex(const std::vector<Object>& objects,bool proceduralOnly=false);
  SpatialSelection select(const Camera& camera,Mode mode,bool gaia,int filter,int width,int height,
                          std::size_t budget=32768,double pixelThreshold=24)const;
  std::size_t nodeCount()const{return nodes_.size();}
 };
+SpatialSelection selectCombined(const SpatialIndex& observed,const SpatialIndex* generated,const Camera& camera,Mode mode,bool gaia,int filter,int width,int height,std::size_t budget);
 }

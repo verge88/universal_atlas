@@ -1,4 +1,5 @@
 #include "atlas/deep_gpu.hpp"
+#include "atlas/graphics_assets.hpp"
 #include "rlgl.h"
 #include <numeric>
 #include <stdexcept>
@@ -9,12 +10,21 @@ uniform vec3 observer,viewForward,viewRight,viewUp;
 uniform vec2 viewport;
 uniform float seed;
 uniform int morphology,steps,dustOn;
+uniform sampler2D nebulaVolume;
+uniform int nebulaVolumeOn;
 out vec4 finalColor;
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float n(vec3 p){
  vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
  mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
+}
+float nebulaDensity(vec3 p){
+ vec3 q=clamp(p,0.,1.)*63.;
+ float z=floor(q.z),z1=min(63.,z+1.);
+ vec2 a=(vec2(mod(z,8.),floor(z/8.))*64.+q.xy+.5)/512.;
+ vec2 b=(vec2(mod(z1,8.),floor(z1/8.))*64.+q.xy+.5)/512.;
+ return mix(texture(nebulaVolume,a).r,texture(nebulaVolume,b).r,fract(q.z));
 }
 float fbm(vec3 p){return .58*n(p)+.27*n(p*2.03)+.15*n(p*4.11);}
 void medium(vec3 p,out vec3 emission,out float extinction){
@@ -39,6 +49,7 @@ void medium(vec3 p,out vec3 emission,out float extinction){
   glow=2.2*pow(1.+s*s*24.,-2.5);dust=0.;tint=vec3(1.,.85,.64);
  }else{
   float filaments=smoothstep(.35,.76,fog);
+  if(nebulaVolumeOn==1)filaments=mix(filaments,nebulaDensity(p/2.7+.5),.85);
   glow=filaments*pow(max(0.,1.-s/1.35),1.2)*3.;
   dust=glow*(.5+1.6*n(q*1.7));tint=mix(vec3(.14,.46,1.),vec3(1.,.12,.32),smoothstep(.2,.8,n(q*.7)));
  }
@@ -65,18 +76,101 @@ void main(){
  col+=base*trans;finalColor=vec4(pow(clamp(1.-exp(-col),0.,1.),vec3(1./2.2)),1.);
 }
 )GLSL";
+constexpr const char* evolutionFragment=R"GLSL(#version 330 core
+uniform vec2 viewport;
+uniform float age,clockTime,displayRadius,temperature,shellRadius,flash,zoom;
+uniform int stage,compactKind,steps,magneticMap;
+out vec4 finalColor;
+float hashE(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+float noiseE(vec3 p){
+ vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(mix(hashE(i),hashE(i+vec3(1,0,0)),f.x),mix(hashE(i+vec3(0,1,0)),hashE(i+vec3(1,1,0)),f.x),f.y),
+ mix(mix(hashE(i+vec3(0,0,1)),hashE(i+vec3(1,0,1)),f.x),mix(hashE(i+vec3(0,1,1)),hashE(i+vec3(1,1,1)),f.x),f.y),f.z);
+}
+vec3 tempColor(){
+ return mix(vec3(1.,.43,.16),mix(vec3(1.,.95,.79),vec3(.52,.72,1.),smoothstep(6000.,20000.,temperature)),smoothstep(3500.,6000.,temperature));
+}
+void main(){
+ vec2 uv=(gl_FragCoord.xy-.5*viewport)/viewport.y*2.6/zoom;
+ float r=length(uv);vec3 color=vec3(.001,.002,.006),tint=tempColor();
+ if(stage<=1){
+  float disk=1.-smoothstep(displayRadius-.004,displayRadius+.004,r);
+  vec3 n=vec3(uv/max(displayRadius,.001),sqrt(max(0.,1.-r*r/(displayRadius*displayRadius))));
+  float gran=noiseE(n*(stage==1?13.:28.)+vec3(clockTime*.12,0,0));
+  color+=tint*(disk*(.45+.55*n.z)*(.6+.65*gran)+.09*exp(-max(0.,r-displayRadius)*14.));
+ }else{
+  // Optically thin, clumpy expanding shell; finite forward integration.
+  float R=shellRadius;
+  float h=R*R-r*r;
+  if(h>0.){
+   float chord=sqrt(h),ds=2.*chord/float(max(steps,1));
+   for(int i=0;i<64;i++){
+    if(i>=steps)break;
+    vec3 p=vec3(uv,-chord+(float(i)+.5)*ds);
+    float rad=length(p),band=(rad-R*.83)/max(.04,R*.13);
+    float clump=noiseE(p/max(R,.001)*12.+vec3(age*4.));
+    float filament=noiseE(p/max(R,.001)*27.);
+    float den=exp(-band*band)*(.15+.85*clump*filament)*ds/max(R,.1);
+    color+=mix(vec3(.19,.48,1.),vec3(1.,.22,.08),clump)*den*1.8;
+   }
+  }
+  if(stage==2)color+=vec3(1.,.8,.53)*flash*(2.*exp(-r*r/.022)+.25*exp(-r*4.));
+  else if(compactKind==1){
+   float phase=clockTime*2.4;
+   vec2 axis=normalize(vec2(cos(phase),.5+.35*sin(phase)));
+   float along=dot(uv,axis),across=length(uv-axis*along);
+   float jet=exp(-across*across/max(.0001,.004*abs(along)))*exp(-abs(along)*3.);
+   float pulse=.35+.65*pow(.5+.5*cos(phase),5.);
+   color+=vec3(.45,.72,1.)*(jet*.8*pulse+2.*exp(-r*r/.002));
+   // Analytic charged-particle helices around the moving projected axis.
+   for(int j=0;j<20;j++){
+    float q=fract(clockTime*.23+float(j)/20.);
+    float theta=q*19.+float(j)*2.39996;
+    vec2 pos=axis*(q-.5)*1.25+vec2(-axis.y,axis.x)*(.07*cos(theta)) + axis*(.025*sin(theta));
+    vec2 delta=uv-pos;color+=vec3(.26,.65,1.)*exp(-dot(delta,delta)/.00012)*sin(3.14159265*q)*.14;
+   }
+  }else if(compactKind==2){
+   float ring=(r-.055)/.015;color+=vec3(1.,.49,.18)*exp(-ring*ring)*.7;
+  }else color+=vec3(.65,.83,1.)*exp(-r*r/.0012);
+ }
+ // Optional illustrative projected dipole map, rotating with the magnetic axis.
+ if(magneticMap==1&&(stage<=1||compactKind==1)){
+  float coreR=stage<=1?displayRadius:.045;
+  float angle=clockTime*.45;
+  vec2 axis=normalize(vec2(.45*cos(angle),1.));
+  float mu=dot(uv,axis)/max(r,.001);
+  float L=r/max(.025,1.-mu*mu);
+  float field=pow(coreR/max(r,coreR),3.)*sqrt(1.+3.*mu*mu);
+  float lines=1.-smoothstep(.035,.12,abs(fract(L*8.)-.5));
+  float mask=smoothstep(coreR,coreR+.02,r)*(1.-smoothstep(.85,1.15,r));
+  color+=mix(vec3(.12,.22,.85),vec3(.16,.95,.62),sqrt(clamp(field,0.,1.)))*lines*mask*(.07+.65*sqrt(field));
+ }
+ finalColor=vec4(pow(clamp(1.-exp(-max(color,vec3(0.))),0.,1.),vec3(1./2.2)),1.);
+}
+)GLSL";
 void vec(Shader s,const char* name,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};SetShaderValue(s,GetShaderLocation(s,name),a,SHADER_UNIFORM_VEC3);}
 void integer(Shader s,const char* name,int x){SetShaderValue(s,GetShaderLocation(s,name),&x,SHADER_UNIFORM_INT);}
 }
-DeepGpu::~DeepGpu(){if(volume_.id)UnloadShader(volume_);}
+DeepGpu::~DeepGpu(){if(nebulaVolume_.id)UnloadTexture(nebulaVolume_);if(volume_.id)UnloadShader(volume_);if(evolution_.id)UnloadShader(evolution_);}
+bool DeepGpu::drawEvolution(double mass,double age,double time,int quality,double zoom,bool magneticMap){
+ if(evolutionFailed_)return false;
+ if(!evolution_.id){evolution_=LoadShaderFromMemory(nullptr,evolutionFragment);if(!evolution_.id||evolution_.id==rlGetShaderIdDefault()){evolution_={};evolutionFailed_=true;return false;}}
+ auto state=stellarEvolution(mass,age);
+ auto scalar=[&](const char* n,double x){float v=float(x);SetShaderValue(evolution_,GetShaderLocation(evolution_,n),&v,SHADER_UNIFORM_FLOAT);};
+ float vp[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(evolution_,GetShaderLocation(evolution_,"viewport"),vp,SHADER_UNIFORM_VEC2);
+ scalar("age",age);scalar("clockTime",time);scalar("temperature",state.temperatureK);scalar("shellRadius",state.shellRadius);scalar("flash",state.pulse);scalar("zoom",zoom);
+ scalar("displayRadius",std::clamp(.15+.12*std::log10(std::max(.1,state.radiusSolar)),.08,.65));
+ integer(evolution_,"magneticMap",magneticMap?1:0);integer(evolution_,"stage",int(state.stage));integer(evolution_,"compactKind",state.neutronStar?1:state.blackHole?2:0);integer(evolution_,"steps",24+20*std::clamp(quality,0,2));
+ BeginShaderMode(evolution_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();return true;
+}
 void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool showStars){
- if(!volume_.id){volume_=LoadShaderFromMemory(nullptr,fragment);if(!volume_.id||volume_.id==rlGetShaderIdDefault()){volume_={};throw std::runtime_error("Deep space shader compilation failed");}}
+ if(!volume_.id){volume_=LoadShaderFromMemory(nullptr,fragment);if(!volume_.id||volume_.id==rlGetShaderIdDefault()){volume_={};throw std::runtime_error("Deep space shader compilation failed");}nebulaVolume_=loadFloatAsset("nebula.uaf",512,512);}
  vec(volume_,"observer",cam.position);vec(volume_,"viewForward",cam.forward());vec(volume_,"viewRight",cam.right());vec(volume_,"viewUp",cam.up());
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())},s=float(seed%8192u)*.031f;
  SetShaderValue(volume_,GetShaderLocation(volume_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
  SetShaderValue(volume_,GetShaderLocation(volume_,"seed"),&s,SHADER_UNIFORM_FLOAT);
  integer(volume_,"morphology",int(kind));integer(volume_,"steps",steps);integer(volume_,"dustOn",dust?1:0);
- BeginShaderMode(volume_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();
+ BeginShaderMode(volume_);integer(volume_,"nebulaVolumeOn",nebulaVolume_.id?1:0);if(nebulaVolume_.id)SetShaderValueTexture(volume_,GetShaderLocation(volume_,"nebulaVolume"),nebulaVolume_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();
  if(!showStars)return;
  if(kind!=kind_||seed!=seed_||count!=count_){
   auto positions=generateDeepPoints(kind,seed,count);

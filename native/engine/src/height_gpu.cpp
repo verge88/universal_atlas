@@ -15,7 +15,7 @@ void HeightGpu::reset(){
 bool HeightGpu::init(){
  if(failed_)return false;if(atlas_.id&&grid_.vaoId)return true;
  constexpr int size=heightSide*heightAtlasColumns;
- atlas_={rlLoadTexture(nullptr,size,size,PIXELFORMAT_UNCOMPRESSED_R32,1),size,size,1,PIXELFORMAT_UNCOMPRESSED_R32};
+ atlas_={rlLoadTexture(nullptr,size,size,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32,1),size,size,1,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32};
  if(!atlas_.id){failed_=true;TraceLog(LOG_WARNING,"Height atlas unavailable; CPU terrain retained");return false;}
  SetTextureFilter(atlas_,TEXTURE_FILTER_POINT);SetTextureWrap(atlas_,TEXTURE_WRAP_CLAMP);
  auto data=sharedTerrainGrid();grid_.vertexCount=int(data.vertices.size()/3);grid_.triangleCount=int(data.indices.size()/3);
@@ -31,8 +31,9 @@ bool HeightGpu::init(){
 bool HeightGpu::upload(HeightTile tile){
  if(cache_.contains(tile.tile.id))return true;if(free_.empty())return false;
  int slot=free_.back();free_.pop_back();int x=(slot%heightAtlasColumns)*heightSide,y=(slot/heightAtlasColumns)*heightSide;
- UpdateTextureRec(atlas_,{float(x),float(y),float(heightSide),float(heightSide)},tile.heights.data());
- auto id=tile.tile.id;std::vector<float>().swap(tile.heights);
+ std::vector<float> packed(tile.heights.size()*4,0.f);for(std::size_t i=0;i<tile.heights.size();++i){packed[4*i]=tile.heights[i];packed[4*i+1]=tile.waterDepths[i];}
+ UpdateTextureRec(atlas_,{float(x),float(y),float(heightSide),float(heightSide)},packed.data());
+ auto id=tile.tile.id;std::vector<float>().swap(tile.heights);std::vector<float>().swap(tile.waterDepths);
  cache_.emplace(id,Resident{std::move(tile),slot,frame_});return true;
 }
 bool HeightGpu::prepare(const SurfaceCamera& cam,std::size_t budget){
