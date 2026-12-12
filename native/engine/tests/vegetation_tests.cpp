@@ -18,6 +18,10 @@ int main(){try{
  for(auto& x:moved.instances)if(auto it=ids.find(x.id);it!=ids.end()){++common;check((x.position-it->second.position).length()==0,"no swimming when camera moves");}
  check(common>100,"stable overlap across cube seam");
  auto low=scatterSurface(42,r,p,0,forest);check(low.instances.size()<=410,"quality cap");
+ auto dryGrass=scatterSurface(42,r,p,2,[](Vec){return ScatterSite{0,0,ExoRegion::grasslike,0};});
+ auto bankGrass=scatterSurface(42,r,p,2,[](Vec){return ScatterSite{0,0,ExoRegion::grasslike,1};});
+ auto trees=[](const ScatterBatch& b){std::size_t n=0;for(auto& x:b.instances)if(x.kind==ScatterKind::tree)++n;return n;};
+ check(trees(bankGrass)>trees(dryGrass),"riparian tree density");
  auto water=scatterSurface(42,r,p,2,[](Vec){return ScatterSite{-2,2,ExoRegion::lake};});check(water.instances.empty(),"no underwater objects");
  auto desert=scatterSurface(42,r,p,1,[](Vec){return ScatterSite{0,0,ExoRegion::dunes};});check(!desert.instances.empty(),"desert rocks");for(auto& x:desert.instances)check(x.kind==ScatterKind::rock,"no desert trees");
  ExoSurface gas;gas.biome=ExoBiome::gas;check(exoScatter(gas,p,2).instances.empty(),"no gas giant scatter");

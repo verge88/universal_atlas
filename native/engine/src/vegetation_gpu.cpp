@@ -83,7 +83,7 @@ struct Builder {
  }
 };
 }
-void VegetationGpu::releaseMesh(){if(mesh_.vertices)UnloadMesh(mesh_);mesh_={};count_=0;}
+void VegetationGpu::releaseMesh(){if(mesh_.vertices)UnloadMesh(mesh_);mesh_={};count_=meshCount_=0;}
 VegetationGpu::~VegetationGpu(){reset();if(material_.maps){material_.shader={rlGetShaderIdDefault(),rlGetShaderLocsDefault()};UnloadMaterial(material_);}if(shader_.id)UnloadShader(shader_);}
 void VegetationGpu::reset(){
  if(pending_.valid()){try{(void)pending_.get();}catch(...){}}
@@ -103,7 +103,7 @@ void VegetationGpu::upload(const ScatterBatch& batch){
  mesh_.vertexCount=int(b.p.size()/3);mesh_.triangleCount=mesh_.vertexCount/3;
  mesh_.vertices=copy(b.p);mesh_.normals=copy(b.n);mesh_.texcoords=copy(b.uv);mesh_.colors=copy(b.colors);
  if(!mesh_.vertices||!mesh_.normals||!mesh_.texcoords||!mesh_.colors){releaseMesh();return;}
- UploadMesh(&mesh_,false);count_=batch.instances.size();
+ UploadMesh(&mesh_,false);count_=meshCount_=batch.instances.size();
 }
 void VegetationGpu::draw(const SurfaceCamera& cam,double scale,const PlanetEffects& e){
  if(!e.exoplanet||!e.surfaceScatter||!e.exoplanet->solid()||cam.altitude()>700.){count_=0;return;}
@@ -119,6 +119,7 @@ void VegetationGpu::draw(const SurfaceCamera& cam,double scale,const PlanetEffec
   requested_=cam.position;requestedValid_=true;pending_=std::async(std::launch::async,[model,p=requested_,quality]{return exoScatter(model,p,quality);});
  }
  if(!valid_||!mesh_.vaoId||(anchor_-cam.position).length()>250.){count_=0;return;}
+ count_=meshCount_;
  Vec delta=anchor_-cam.position,sun=e.actualSun.length()>0?e.actualSun.unit():sunDirection(e.sunAngle);
  auto vec=[&](const char* name,Vec v){float a[]={float(v.x),float(v.y),float(v.z)};SetShaderValue(shader_,GetShaderLocation(shader_,name),a,SHADER_UNIFORM_VEC3);};
  auto scalar=[&](const char* name,double v){float f=float(v);SetShaderValue(shader_,GetShaderLocation(shader_,name),&f,SHADER_UNIFORM_FLOAT);};

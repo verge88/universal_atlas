@@ -41,13 +41,13 @@ ScatterBatch scatterSurface(unsigned seed,double radius,Vec observer,int quality
     if((d-center).length()*radius>range)continue;
     auto site=sample(d);if(!std::isfinite(site.bed)||!std::isfinite(site.water)||site.water>.01)continue;
     Vec position=d*(radius+site.bed);double distance=(position-observer).length();if(distance>range)continue;
-    auto r=site.region;double density=rand01(id+4);ScatterKind kind=ScatterKind::rock;
+    auto r=site.region;double density=rand01(id+4),bank=std::clamp(site.riparian,0.,1.);ScatterKind kind=ScatterKind::rock;
     if(tier==0){
      if(r==ExoRegion::forestlike&&density<.86)kind=ScatterKind::tree;
-     else if(r==ExoRegion::grasslike&&density<.09)kind=ScatterKind::tree;
+     else if(r==ExoRegion::grasslike&&density<.09+.18*bank)kind=ScatterKind::tree;
      else if(density>(green(r)?.16:.47)||r==ExoRegion::lava||r==ExoRegion::deepWater||r==ExoRegion::shallowWater||r==ExoRegion::lake||r==ExoRegion::river)continue;
-    }else if(tier==1){if(!green(r)||density>(r==ExoRegion::forestlike?.55:.32))continue;kind=ScatterKind::shrub;}
-    else{if(!green(r)||density>(r==ExoRegion::tundra?.22:.68))continue;kind=ScatterKind::grass;}
+    }else if(tier==1){if(!green(r)||density>std::min(.95,(r==ExoRegion::forestlike?.55:.32)+.28*bank))continue;kind=ScatterKind::shrub;}
+    else{if(!green(r)||density>std::min(.96,(r==ExoRegion::tundra?.22:.68)+.23*bank))continue;kind=ScatterKind::grass;}
     // Reject steep terrain using fixed metre offsets, independent of terrain LOD.
     Vec east=(std::abs(d.y)<.9?Vec{0,1,0}:Vec{1,0,0}).cross(d).unit(),north=d.cross(east);
     if(kind==ScatterKind::tree||kind==ScatterKind::shrub){
@@ -77,6 +77,11 @@ ScatterBatch scatterSurface(unsigned seed,double radius,Vec observer,int quality
 }
 ScatterBatch exoScatter(const ExoSurface& model,Vec observer,int quality){
  if(!model.solid())return {observer,{}};
- return scatterSurface(model.seed,model.radiusM,observer,quality,[&](Vec d){double h=model.height(d);return ScatterSite{h,model.waterDepth(d,h),model.region(d)};});
+ auto hydro=model.ocean()?model.hydrology():nullptr;
+ return scatterSurface(model.seed,model.radiusM,observer,quality,[&](Vec d){
+  double h=model.height(d),bank=0.;
+  if(hydro){auto s=hydro->sample(d);bank=std::clamp((s.runoff-3.)/24.,0.,1.);}
+  return ScatterSite{h,model.waterDepth(d,h),model.region(d),bank};
+ });
 }
 }

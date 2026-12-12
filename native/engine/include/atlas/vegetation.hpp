@@ -8,7 +8,7 @@ struct SurfaceInstance {
  Vec position{},color{};
  double height{},width{},angle{};
 };
-struct ScatterSite {double bed{},water{};ExoRegion region=ExoRegion::bareRock;};
+struct ScatterSite {double bed{},water{};ExoRegion region=ExoRegion::bareRock;double riparian=0.;};
 struct ScatterBatch {Vec anchor{};std::vector<SurfaceInstance> instances;};
 using ScatterSampler=std::function<ScatterSite(Vec)>;
 // Stable cube-sphere cells, in metres; only a bounded neighbourhood is evaluated.
