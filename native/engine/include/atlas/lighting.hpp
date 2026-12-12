@@ -23,7 +23,7 @@ inline double visibleDisc(double source,double blocker,double separation){
 inline std::vector<StellarEmitter> brightestEmitters(const std::vector<Object>& objects,Vec observerPc={}){
  Vec observer=worldToEcliptic(observerPc);
  std::vector<StellarEmitter> result;
- for(const auto& o:objects)if(o.kind==Kind::star&&o.distancePc>.01&&o.luminositySolar>0){
+ for(const auto& o:objects)if(!isProcedural(o)&&o.kind==Kind::star&&o.distancePc>.01&&o.luminositySolar>0){
   auto p=worldToEcliptic(o.position);
   StellarEmitter e{p,o.luminositySolar,stellarEmissionTint(o)};
   if(result.size()<8||stellarFlux(e.luminosity,(e.positionAu-observer).length())>stellarFlux(result.back().luminosity,(result.back().positionAu-observer).length())){

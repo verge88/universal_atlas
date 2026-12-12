@@ -40,6 +40,7 @@ struct Object {
  double redshift=0,redshiftError=0;
  bool hasProperMotion=false,hasRadialVelocity=false,hasRedshift=false;
 };
+inline bool isProcedural(const Object& o){return o.source=="Procedural / synthetic";}
 Object propagateAstrometry(const Object& source,double targetEpochYear);
 // Display-only redshift palette for observed galaxy markers (blue = low z, magenta = high z).
 Vec galaxyRedshiftColor(const Object& galaxy);

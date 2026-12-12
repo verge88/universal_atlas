@@ -16,9 +16,10 @@ static Color rgba(unsigned rgb){return {static_cast<unsigned char>(rgb>>16),stat
 static bool onscreen(const ScreenPoint& p,int w,int h){return p.x>=0&&p.x<w&&p.y>=0&&p.y<h;}
 static Vector2 point(ScreenPoint p){return {float(p.x),float(p.y)};}
 Renderer::~Renderer()=default;
-void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun,const std::vector<Object>* archive,const std::vector<std::size_t>* archiveIds,int archivePage,const std::vector<std::size_t>* system){
- hits_.clear();auto selection=spatial.select(cam,mode,gaia,filter,w,h,budget);tiles_=selection.tiles;
- if(selected>=0&&std::size_t(selected)<objects.size()&&!isMinor(objects[std::size_t(selected)].kind)&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)&&std::find(selection.indices.begin(),selection.indices.end(),std::size_t(selected))==selection.indices.end()&&budget){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(std::size_t(selected));}
+void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun,const std::vector<Object>* archive,const std::vector<std::size_t>* archiveIds,int archivePage,const std::vector<std::size_t>* system,const SpatialIndex* generated){
+ hits_.clear();auto selection=selectCombined(spatial,generated,cam,mode,gaia,filter,w,h,budget);tiles_=selection.tiles;
+ auto allowed=[&](const Object& o){return (!isProcedural(o)||generated)&&inLayer(o,mode,gaia,filter);};
+ if(selected>=0&&std::size_t(selected)<objects.size()&&!isMinor(objects[std::size_t(selected)].kind)&&allowed(objects[std::size_t(selected)])&&std::find(selection.indices.begin(),selection.indices.end(),std::size_t(selected))==selection.indices.end()&&budget){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(std::size_t(selected));}
  // The orbital pass owns the Sun, including its animated photographic mode.
  sunRendered_=false;
  if(hideSun){
@@ -27,9 +28,9 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  }
  if(archive&&archiveIds&&!archiveIds->empty()&&archivePage>=0&&(filter==0||filter==1)){
   // Do not mix unmatched HYG or Gaia sample stars with the active archival page.
-  std::erase_if(selection.indices,[&](auto id){return objects[id].kind==Kind::star&&objects[id].id!="Sun";});
+  std::erase_if(selection.indices,[&](auto id){return objects[id].kind==Kind::star&&objects[id].id!="Sun"&&!isProcedural(objects[id]);});
  }
- if(system)std::erase_if(selection.indices,[&](auto id){return std::find(system->begin(),system->end(),id)!=system->end();});
+ if(system&&!system->empty())std::erase_if(selection.indices,[&](auto id){return std::find(system->begin(),system->end(),id)!=system->end()||(isProcedural(objects[id])&&objects[id].id==objects[system->front()].hostName);});
  candidates_=selection.indices.size();hits_.reserve(candidates_);
  // The GPU receives stable high/low coordinates; only selected labels and click picking use CPU projection.
  // Adapt only for a resolved inspection target; ordinary catalog photometry remains unchanged.
@@ -94,7 +95,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  std::sort(resolved.begin(),resolved.end(),[&](auto a,auto b){return (objects[a.second].position-cam.position).dot(forward)>(objects[b.second].position-cam.position).dot(forward);});
  for(auto entry:resolved)additionalBody(objects[entry.second],entry.second,cam,selected,w,h);
  pickObjects_=&objects;pickIds_=std::move(selection.indices);pickCamera_=cam;pickWidth_=w;pickHeight_=h;
- if(!system&&selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)){
+ if(!system&&selected>=0&&std::size_t(selected)<objects.size()&&allowed(objects[std::size_t(selected)])){
   const auto& o=objects[std::size_t(selected)];auto p=cam.project(o.position,w,h);
   if(p&&onscreen(*p,w,h)){DrawCircleLines(int(p->x),int(p->y),12,SKYBLUE);ua::drawUiText(o.name.c_str(),int(p->x+14*labelScale_),int(p->y-7*labelScale_),int(14*labelScale_),RAYWHITE);}
  }
@@ -105,7 +106,7 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
  const Object& first=objects[ids.front()];
  if(exoplanetHost_.empty()||exoplanetHost_.front().id!=first.hostName){
   Object host;host.id=first.hostName;host.name=first.hostName;host.kind=Kind::star;
-  host.position=first.position;host.distancePc=first.distancePc;host.source="NASA Exoplanet Archive";
+  host.position=first.position;host.distancePc=first.distancePc;host.source=isProcedural(first)?first.source:"NASA Exoplanet Archive";
   for(auto id:ids){const auto& o=objects[id];if(host.radiusKm<=0)host.radiusKm=o.hostRadiusKm;if(host.temperatureK<=0)host.temperatureK=o.temperatureK;}
   if(host.radiusKm>0&&host.temperatureK>0)host.luminositySolar=std::pow(host.radiusKm/solarRadiusKm,2)*std::pow(host.temperatureK/solarTemperature,4);
   exoplanetHost_={std::move(host)};exoplanetSun_.invalidate();

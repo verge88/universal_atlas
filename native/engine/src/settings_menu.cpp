@@ -64,13 +64,13 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
   r.choice("Quality preset",draft_.quality,quality,3);r.toggle("Automatic quality",draft_.automatic);
   int v=p.fps==30?0:p.fps==60?1:p.fps==120?2:3;r.choice("Frame rate limit",v,fps,4);p.fps= v==0?30:v==1?60:v==2?120:0;
   r.toggle("Vertical sync",p.vsync);
-  text("High: up to 131072 real catalog objects.",x,r.y+10,13,muted);break;
+  text("High: up to 131072 observed + model objects.",x,r.y+10,13,muted);break;
  }
  case 1:r.choice("Window resolution",p.windowSize,sizes,5);r.toggle("Fullscreen",p.fullscreen);text("Fullscreen uses the current display mode.",x,r.y+10,13,muted);break;
  case 2:r.slider("Mouse sensitivity",p.sensitivity,.25,3,.05);r.slider("Movement multiplier",p.movement,.25,3,.05);r.toggle("Invert vertical look",p.invertY);text("WASD / QE fly, RMB look, Shift boost.",x,r.y+10,14,muted);break;
  case 3:r.slider("Play rate (days/sec)",p.timeRate,1,365,1);r.toggle("Use Gaia DR3 layer",draft_.gaia,gaiaAvailable);r.toggle("Physical body markers",draft_.physical);text("Solar ephemerides: 1800-2050, approximate JPL.",x,r.y+10,13,muted);break;
  case 4:{r.toggle("GPU height displacement",p.gpuTerrain);r.toggle("Virtual surface textures",p.virtualTextures,p.gpuTerrain);double cache=p.textureCacheMiB;r.slider("Color atlas budget (MiB)",cache,8,32,8);p.textureCacheMiB=int(cache);r.toggle("Atmospheric scattering",p.atmosphere);r.toggle("Clouds",p.clouds);r.toggle("Oceans (supported worlds)",p.ocean);r.toggle("PBR surface materials",p.materialDetail,!p.compatibility);text("PBR uses advanced mode (Photographic > Compatibility OFF).",x,r.y+5,12,muted);break;}
- case 5:r.toggle("Interstellar dust",p.dust);r.toggle("Synthetic star particles",p.modelStars);text("Model illustrations, not observed internal structure.",x,r.y+10,13,muted);break;
+ case 5:r.toggle("Procedural universe (fictional)",p.proceduralUniverse);r.toggle("Interstellar dust",p.dust);r.toggle("Synthetic star particles",p.modelStars);text("U toggles the model. Synthetic objects are not observations.",x,r.y+10,13,muted);break;
  case 6:r.toggle("Gravitational lensing",p.lensing);r.toggle("Accretion disk",p.disk);r.toggle("Relativistic brightness",p.shift);r.toggle("Disk texture animation",p.diskMotion);break;
  case 8:r.toggle("Compatibility mode",p.compatibility);r.toggle("HDR scene framebuffer",p.hdr);r.slider("Exposure (EV)",p.exposure,-3,3,.1);r.toggle("Optical glow / bloom",p.bloom);r.toggle("Solar-system contrast",p.solarSystemContrast);r.slider("Solar background dim (EV)",p.solarBackgroundDim,0,4,.1);text("Inside 250 AU: dim star background; fade out by 500 AU.",x,r.y+3,12,muted);break;
  case 10:r.toggle("Compatibility star renderer",p.compatibilityStars);r.toggle("Enhanced surface detail",p.starSurfaceDetail);r.toggle("Animate photosphere",p.starAnimation);r.toggle("Corona / prominences",p.starCorona);r.slider("Animation speed",p.starAnimationRate,.1,4,.1);r.slider("Stellar activity (visual)",p.starActivity,0,2,.1);text("Both renderers animate. Physical luminosity unchanged.",x,r.y+3,12,muted);break;
