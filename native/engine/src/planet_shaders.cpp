@@ -205,6 +205,7 @@ uniform vec3 patchOrigin,patchRelative,detailOrigin;
 uniform float invRadius,cloudClock,waveOn,waveGrid;
 out vec3 worldPos,normal,relativePos,detailPos;
 out vec4 albedo;
+in vec2 vertexTexCoord;
 out vec2 pageUV;
 float waveHeight(vec3 p,float time,float spacing){
  float a=sin(dot(p,vec3(2.,0.,1.))*.0981747704-time*1.1)*.36*(1.-smoothstep(6.,14.,spacing));
@@ -221,7 +222,7 @@ void main(){
  worldPos=patchOrigin+v*invRadius;
  relativePos=patchRelative+v*invRadius;
  detailPos=detailOrigin+v;
- normal=vertexNormal;albedo=vertexColor;pageUV=vec2(0.);
+ normal=vertexNormal;albedo=vertexColor;pageUV=vertexTexCoord;
  gl_Position=mvp*vec4(v,1.);
 }
 )GLSL";
@@ -551,8 +552,9 @@ uniform vec3 patchOrigin;
 uniform float invRadius;
 out vec3 normal,worldPos;
 out vec4 albedo;
+in vec2 vertexTexCoord;
 out vec2 pageUV;
-void main(){normal=vertexNormal;worldPos=patchOrigin+vertexPosition*invRadius;albedo=vertexColor;pageUV=vec2(0.);gl_Position=mvp*vec4(vertexPosition,1.);}
+void main(){normal=vertexNormal;worldPos=patchOrigin+vertexPosition*invRadius;albedo=vertexColor;pageUV=vertexTexCoord;gl_Position=mvp*vec4(vertexPosition,1.);}
 )GLSL";
 constexpr const char* safeFS=R"GLSL(#version 330 core
 uniform vec3 cloudParams;
@@ -652,6 +654,7 @@ void PlanetShaders::init(bool compatibility,bool displacement){
    TraceLog(LOG_WARNING,"Compatibility planet shader failed; default material fallback");
   }
  }
+ for(Shader target:{ground_,safeGround_})if(target.id&&target.id!=rlGetShaderIdDefault())target.locs[SHADER_LOC_MAP_NORMAL]=GetShaderLocation(target,"surfacePages");
  if(displacement){
   Shader& target=safe_?safeHeightGround_:heightGround_;
   bool& failed=safe_?safeHeightFailed_:heightFailed_;

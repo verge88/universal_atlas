@@ -1,5 +1,6 @@
 #pragma once
 #include "atlas/surface_pages.hpp"
+#include "atlas/exo_surface.hpp"
 #include "raylib.h"
 #include <future>
 #include <unordered_map>
@@ -11,6 +12,9 @@ class ColorGpu {
  Texture2D atlas_{},table_{};
  bool tableDirty_=true;
  std::filesystem::path source_;
+ std::optional<ExoSurface> model_;
+ int modelDepth_=-1;
+ void prepareImpl(const std::filesystem::path&,int,Vec,const std::vector<Tile>&,const std::optional<ExoSurface>&,int);
  std::unordered_map<std::uint64_t,Resident> cache_;
  std::unordered_set<std::uint64_t> failed_;
  std::vector<int> free_;
@@ -26,6 +30,7 @@ class ColorGpu {
  void reset();
  void prepare(const std::filesystem::path& source,int mib,const SurfaceCamera& camera,const std::vector<Tile>& active);
  void prepareObserver(const std::filesystem::path& source,int mib,Vec observer,const std::vector<Tile>& active);
+ void prepareModel(const ExoSurface& model,int quality,int mib,Vec observer,const std::vector<Tile>& active);
  Texture2D pageTable();
  int depth()const{return depth_;}
  std::uint64_t revision()const{return revision_;}

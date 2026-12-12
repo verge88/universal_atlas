@@ -22,7 +22,8 @@ uniform vec3 exoAirTint,exoCloudParams;
 uniform float exoBound,exoAirScale,exoAirDensity,exoCloudSeed,exoClock;
 uniform int exoCloudSteps;
 uniform int form,mapOn,observedOn,mapRelative;
-uniform sampler2D surfaceMap,observedMap;
+uniform sampler2D surfaceMap,observedMap,orbitalAtlas,orbitalTable;
+uniform int orbitalOn,orbitalDepth,orbitalColumns;
 uniform int shape,blockerCount;
 uniform vec4 opaqueBodies[15];
 out vec4 finalColor;
@@ -38,6 +39,33 @@ vec3 rotateBody(vec3 p,float angle){float c=cos(angle),s=sin(angle);return vec3(
 vec3 rotateTilt(vec3 p,float a){float c=cos(a),s=sin(a);return vec3(c*p.x-s*p.y,s*p.x+c*p.y,p.z);}
 vec3 local(vec3 p){return rotateBody(rotateTilt(world(p),-axialTilt),spin)/axes;}
 vec2 minorUV(vec3 n){return vec2(fract(.5-atan(n.z,n.x)/6.2831853),.5-asin(clamp(n.y,-1.,1.))/3.14159265);}
+vec3 cubeUV(vec3 p){
+ vec3 a=abs(p);vec2 uv;float face;
+ if(a.x>=a.y&&a.x>=a.z){face=p.x>=0.?0.:1.;uv=vec2(p.x>=0.?-p.z:p.z,p.y)/max(a.x,1e-8);}
+ else if(a.y>=a.z){face=p.y>=0.?2.:3.;uv=vec2(p.x,p.y>=0.?-p.z:p.z)/max(a.y,1e-8);}
+ else{face=p.z>=0.?4.:5.;uv=vec2(p.z>=0.?p.x:-p.x,p.y)/max(a.z,1e-8);}
+ return vec3(clamp(uv*.5+.5,vec2(0.),vec2(.99999994)),face);
+}
+vec3 orbitalLevel(vec3 cube,int level,vec3 base){
+ int n=1<<level,maxSide=1<<orbitalDepth;
+ ivec2 ij=ivec2(floor(cube.xy*float(n)));
+ int row=int(cube.z)*(2*maxSide-1)+n-1+ij.y;
+ ivec4 entry=ivec4(floor(texelFetch(orbitalTable,ivec2(ij.x,row),0)*255.+.5));
+ if(entry.a==0)return base;
+ vec2 local=fract(cube.xy*float(1<<entry.b));
+ vec2 uv=(vec2(entry.xy)*130.+1.+local*128.)/(float(orbitalColumns)*130.);
+ return textureLod(orbitalAtlas,uv,0.).rgb;
+}
+vec3 orbitalMaterial(vec3 p,vec3 base,float resolution){
+ if(orbitalOn==0)return base;
+ vec3 cube=cubeUV(p);
+ // One cube-face spans roughly two normal-coordinate units. Continuous
+ // adjacent-level blending reduces visible transitions during zoom.
+ float lod=clamp(log2(max(1.,2.*resolution/128.)),0.,float(orbitalDepth));
+ int lo=int(floor(lod)),hi=min(orbitalDepth,lo+1);
+ return mix(orbitalLevel(cube,lo,base),orbitalLevel(cube,hi,base),fract(lod));
+}
+
 float shapeRadius(vec3 n){
  if(observedOn==1){vec2 radialBytes=textureLod(observedMap,minorUV(n),0.).rg;return dot(radialBytes,vec2(65280.,255.))/65535.;}
  float r=1.+irregular*(2.*uaFbm(n*3.+vec3(seed))-1.);
@@ -153,6 +181,7 @@ void main(){
   if(mapOn==1){
    vec2 uv=minorUV(dir);
    vec3 tex=texture(surfaceMap,uv).rgb;
+   if(orbitalOn!=0)tex=orbitalMaterial(dir,tex,1./max(1e-8,max(length(dFdx(dir)),length(dFdy(dir)))));
    vec3 lin=mix(tex/12.92,pow((tex+.055)/1.055,vec3(2.4)),step(vec3(.04045),tex));
    if(max(tex.r,max(tex.g,tex.b))>.015)albedo=mapRelative==1?tint*(.35+1.5*tex):lin*.65;
   }
@@ -274,11 +303,24 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
   }
   map=it->second;
  }
+ Texture2D table{},atlas{};
+ if(planet&&virtualColor_&&virtualFocus_==o.id&&cloudQuality>0){
+  Vec observer=exoBodyVector(o,jd,(cam.position-o.position)/radius);
+  double focal=h/(2*std::tan(pi/6));
+  auto wanted=orbitalColorTiles(observer,focal,cloudQuality==2?96:42,exoColorDepth(cloudQuality));
+  orbitalColor_.prepareModel(*exo,cloudQuality,colorBudget_,observer,wanted);
+  if(orbitalColor_.cached()){table=orbitalColor_.pageTable();atlas=orbitalColor_.texture();}
+ }
+ int orbitalOn=table.id&&atlas.id?1:0;
+ int depth=orbitalColor_.depth(),columns=orbitalColor_.columns();
+ SetShaderValue(shader_,GetShaderLocation(shader_,"orbitalOn"),&orbitalOn,SHADER_UNIFORM_INT);
+ SetShaderValue(shader_,GetShaderLocation(shader_,"orbitalDepth"),&depth,SHADER_UNIFORM_INT);
+ SetShaderValue(shader_,GetShaderLocation(shader_,"orbitalColumns"),&columns,SHADER_UNIFORM_INT);
  int mapOn=map.id?1:0,observedOn=observed.id?1:0;SetShaderValue(shader_,GetShaderLocation(shader_,"mapOn"),&mapOn,SHADER_UNIFORM_INT);
  int mapRelative=minor&&(minorDesignation(o)==1||minorDesignation(o)==4||minorDesignation(o)==101955)?1:0;
  SetShaderValue(shader_,GetShaderLocation(shader_,"mapRelative"),&mapRelative,SHADER_UNIFORM_INT);
  SetShaderValue(shader_,GetShaderLocation(shader_,"observedOn"),&observedOn,SHADER_UNIFORM_INT);
- BeginShaderMode(shader_);if(map.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"surfaceMap"),map);if(observed.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"observedMap"),observed);DrawRectangleRec({float(bounds->x0),float(bounds->y0),float(bounds->x1-bounds->x0),float(bounds->y1-bounds->y0)},WHITE);EndShaderMode();return true;
+ BeginShaderMode(shader_);if(orbitalOn){SetShaderValueTexture(shader_,GetShaderLocation(shader_,"orbitalAtlas"),atlas);SetShaderValueTexture(shader_,GetShaderLocation(shader_,"orbitalTable"),table);}if(map.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"surfaceMap"),map);if(observed.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"observedMap"),observed);DrawRectangleRec({float(bounds->x0),float(bounds->y0),float(bounds->x1-bounds->x0),float(bounds->y1-bounds->y0)},WHITE);EndShaderMode();return true;
 }
 
 // Optical-depth slab at the planet's equator; all lengths normalized by

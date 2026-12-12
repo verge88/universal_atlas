@@ -1,10 +1,12 @@
 #include "atlas/exo_surface.hpp"
+#include "atlas/surface_pages.hpp"
 #include "atlas/terrain.hpp"
 #include "atlas/height_tiles.hpp"
 #include "atlas/body_visual.hpp"
 #include "atlas/exoplanet.hpp"
 #include <iostream>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 using namespace ua;
 static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
@@ -69,5 +71,17 @@ int main(){try{
  }
  check(river&&lake,"routed river and elevated lake");
  check(!gas.hydrology()&&gas.waterDepth({1,0,0},-100)==0,"gas has no hydrology");
+ check(exoFaceResolution(1)==8192&&exoFaceResolution(2)==16384,"8K and 16K virtual face resolution");
+ ExoSurface detail;detail.seed=123;detail.biome=ExoBiome::airless;
+ Tile root{0,0,-1,-1,2,1};for(int i=0;i<6;++i)root=tileChildren(root)[0];
+ auto children=tileChildren(root);auto p0=exoColorPage(detail,children[0]),p1=exoColorPage(detail,children[1]);
+ std::ostringstream ppm;writeExoColorMap(detail,32,ppm);auto raw=ppm.str();auto rgba=exoColorMap(detail,32,16);std::string prefix="P6\n32 16\n255\n";
+ check(raw.starts_with(prefix)&&raw.size()==prefix.size()+32*16*3,"streamed full-map dimensions");
+ for(std::size_t i=0;i<32*16;++i)for(int k=0;k<3;++k)check(static_cast<unsigned char>(raw[prefix.size()+3*i+k])==rgba[4*i+k],"export and map identical");
+ check(p0.size()==colorPageBytes&&p0==exoColorPage(detail,children[0]),"deterministic high resolution page");
+ for(int y=0;y<colorSide;++y)for(int k=0;k<4;++k){
+  check(p0[(y*colorSide+colorSide-1)*4+k]==p1[(y*colorSide+1)*4+k],"shared right gutter");
+  check(p0[(y*colorSide+colorSide-2)*4+k]==p1[(y*colorSide)*4+k],"shared left gutter");
+ }
  std::cout<<"Exoplanet procedural surface tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

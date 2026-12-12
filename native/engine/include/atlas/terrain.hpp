@@ -10,7 +10,7 @@ struct Tile {
 };
 struct SurfaceMesh {
  Vec origin;
- std::vector<float> positions,normals;
+ std::vector<float> positions,normals,texcoords;
  std::vector<unsigned char> colors;
  std::vector<unsigned short> indices;
 };

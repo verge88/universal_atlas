@@ -4,6 +4,8 @@
 #include <array>
 namespace ua {
 inline constexpr int colorResolution=128,colorSide=130;
+inline int exoColorDepth(int quality){return quality<=0?4:quality==1?6:7;}
+inline int exoFaceResolution(int quality){return colorResolution*(1<<exoColorDepth(quality));}
 inline constexpr std::size_t colorPageBytes=colorSide*colorSide*4;
 inline int colorAtlasColumns(int mib){
  return int(std::sqrt(double(std::clamp(mib,8,32))*1024*1024/colorPageBytes));

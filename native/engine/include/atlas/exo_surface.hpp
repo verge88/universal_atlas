@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include <iosfwd>
 namespace ua {
 class ElevationGrid;
 struct SurfaceCamera;
@@ -27,6 +28,7 @@ struct ExoSurface {
  double channel(Vec direction)const;
  double height(Vec direction)const;
  Vec color(Vec direction)const;
+ Vec detailedColor(Vec direction,double angularFootprint)const;
 };
 double exoWeatherClock(double jd);
 std::optional<double> exoEntryFraction(Vec previousRelativePc,Vec currentRelativePc,double radiusM);
@@ -42,5 +44,8 @@ Camera leaveExoFrame(const SurfaceCamera& surface,Vec centerPc,bool outside);
 ExoSurface exoplanetSurface(const Object& planet);
 const char* exoBiomeName(ExoBiome b);
 std::shared_ptr<const ElevationGrid> exoElevation(const ExoSurface& model);
+struct Tile;
+std::vector<unsigned char> exoColorPage(const ExoSurface& model,const Tile& tile);
+void writeExoColorMap(const ExoSurface& model,int width,std::ostream& out);
 std::vector<unsigned char> exoColorMap(const ExoSurface& model,int width=512,int height=256);
 }

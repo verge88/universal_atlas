@@ -7,7 +7,7 @@ void ColorGpu::reset(){
  if(pending_.valid()){try{(void)pending_.get();}catch(...){}}
  if(atlas_.id)UnloadTexture(atlas_);
  if(table_.id)UnloadTexture(table_);table_={};tableDirty_=true;++revision_;
- atlas_={};source_.clear();cache_.clear();failed_.clear();free_.clear();columns_=budget_=0;depth_=-1;frame_=0;
+ atlas_={};source_.clear();model_.reset();modelDepth_=-1;cache_.clear();failed_.clear();free_.clear();columns_=budget_=0;depth_=-1;frame_=0;
 }
 bool ColorGpu::upload(const Page& p){
  if(p.bytes.size()!=colorPageBytes||free_.empty())return false;
@@ -19,10 +19,20 @@ void ColorGpu::prepare(const std::filesystem::path& source,int mib,const Surface
  prepareObserver(source,mib,camera.position/camera.radiusM,active);
 }
 void ColorGpu::prepareObserver(const std::filesystem::path& source,int mib,Vec observer,const std::vector<Tile>& active){
- if(source!=source_||mib!=budget_){
-  reset();source_=source;budget_=mib;if(source.empty())return;
-  std::ifstream index(source/"index.txt");std::string magic;int width=0,height=0;
-  if(!(index>>magic>>depth_>>width>>height)||magic!="UA-COLOR-1"||depth_<0||depth_>7||width<256||height<128){depth_=-1;return;}
+ prepareImpl(source,mib,observer,active,{},-1);
+}
+void ColorGpu::prepareModel(const ExoSurface& model,int quality,int mib,Vec observer,const std::vector<Tile>& active){
+ prepareImpl({},mib,observer,active,model,exoColorDepth(quality));
+}
+void ColorGpu::prepareImpl(const std::filesystem::path& source,int mib,Vec observer,const std::vector<Tile>& active,const std::optional<ExoSurface>& model,int modelDepth){
+ bool sameModel=model.has_value()==model_.has_value()&&(!model||(model->seed==model_->seed&&model->biome==model_->biome&&model->radiusM==model_->radiusM));
+ if(source!=source_||mib!=budget_||!sameModel||modelDepth!=modelDepth_){
+  reset();source_=source;budget_=mib;model_=model;modelDepth_=modelDepth;if(source.empty()&&!model)return;
+  int width=0,height=0;
+  if(model){depth_=modelDepth;width=height=colorResolution*(1<<depth_);}
+  else{std::ifstream index(source/"index.txt");std::string magic;
+   if(!(index>>magic>>depth_>>width>>height)||magic!="UA-COLOR-1"||depth_<0||depth_>7||width<256||height<128){depth_=-1;return;}}
+
   columns_=colorAtlasColumns(mib);int side=columns_*colorSide;
   atlas_={rlLoadTexture(nullptr,side,side,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,1),side,side,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
   if(!atlas_.id){columns_=0;depth_=-1;TraceLog(LOG_WARNING,"Surface color atlas unavailable; global map retained");return;}
@@ -40,7 +50,24 @@ void ColorGpu::prepareObserver(const std::filesystem::path& source,int mib,Vec o
   auto distance=[&](Tile t){return (cubeDirection(t.face,t.u+t.size*.5,t.v+t.size*.5)-observer).length();};
   double x=distance(a),y=distance(b);return x==y?a.id<b.id:x<y;
  });
- if(wanted.size()>std::size_t(columns_*columns_))wanted.resize(columns_*columns_);
+ if(model_&&wanted.size()>std::size_t(columns_*columns_)){
+  // Reserve roots, then full chains for the nearest visible patches.
+  // This avoids exhausting the cache on shallow ancestors before any
+  // high-resolution pages can become resident.
+  std::unordered_map<std::uint64_t,Tile> chosen;
+  for(int f=0;f<6;++f)chosen.emplace(std::uint64_t(f+1),Tile{f,0,-1.,-1.,2.,std::uint64_t(f+1)});
+  std::vector<Tile> leaves=active;
+  auto distance=[&](Tile t){return (cubeDirection(t.face,t.u+t.size*.5,t.v+t.size*.5)-observer).length();};
+  std::sort(leaves.begin(),leaves.end(),[&](Tile a,Tile b){double x=distance(a),y=distance(b);return x==y?a.id<b.id:x<y;});
+  for(auto t:leaves){
+   std::vector<Tile> chain;t=colorAncestor(t,depth_);
+   while(!chosen.contains(t.id)){chain.push_back(t);if(!t.depth)break;t=parentTile(t);}
+   if(chosen.size()+chain.size()>std::size_t(columns_*columns_))continue;
+   for(auto node:chain)chosen.emplace(node.id,node);
+  }
+  wanted.clear();for(auto& [id,t]:chosen)wanted.push_back(t);
+  std::sort(wanted.begin(),wanted.end(),[&](Tile a,Tile b){if(a.depth!=b.depth)return a.depth<b.depth;double x=distance(a),y=distance(b);return x==y?a.id<b.id:x<y;});
+ }else if(wanted.size()>std::size_t(columns_*columns_))wanted.resize(columns_*columns_);
  std::unordered_set<std::uint64_t> needed;for(auto t:wanted){needed.insert(t.id);if(cache_.contains(t.id))cache_.at(t.id).used=frame_;}
  auto room=[&]{
   if(!free_.empty())return true;auto old=cache_.end();
@@ -53,10 +80,10 @@ void ColorGpu::prepareObserver(const std::filesystem::path& source,int mib,Vec o
  }
  if(!pending_.valid()){
   std::vector<Tile> missing;for(auto t:wanted)if(!cache_.contains(t.id)&&!failed_.contains(t.id)){missing.push_back(t);if(missing.size()==4)break;}
-  if(!missing.empty())pending_=std::async(std::launch::async,[source=source_,tiles=std::move(missing)]{
+  if(!missing.empty())pending_=std::async(std::launch::async,[source=source_,model=model_,tiles=std::move(missing)]{
    std::vector<Page> result;
    for(auto t:tiles){
-    Page p{t,{}};std::ifstream in(source/(std::to_string(t.id)+".rgba"),std::ios::binary|std::ios::ate);
+    Page p{t,{}};if(model){p.bytes=exoColorPage(*model,t);result.push_back(std::move(p));continue;}std::ifstream in(source/(std::to_string(t.id)+".rgba"),std::ios::binary|std::ios::ate);
     if(in&&in.tellg()==std::streamoff(colorPageBytes)){p.bytes.resize(colorPageBytes);in.seekg(0);if(!in.read(reinterpret_cast<char*>(p.bytes.data()),std::streamsize(p.bytes.size())))p.bytes.clear();}
     result.push_back(std::move(p));
    }return result;

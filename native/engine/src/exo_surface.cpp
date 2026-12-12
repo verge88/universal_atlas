@@ -2,12 +2,15 @@
 #include "atlas/elevation.hpp"
 #include "atlas/stellar.hpp"
 #include "atlas/terrain.hpp"
+#include "atlas/surface_pages.hpp"
 #include "atlas/body_visual.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <mutex>
 #include <list>
+#include <ostream>
+#include <future>
 namespace ua {
 namespace {
 std::uint32_t hash(std::uint32_t x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;return x^(x>>16);}
@@ -213,17 +216,68 @@ Vec ExoSurface::color(Vec d)const{
  }
  }return {1,0,1};
 }
+Vec ExoSurface::detailedColor(Vec d,double footprint)const{
+ d=d.unit();Vec base=color(d);
+ // Band-limit each octave to the actual angular texel size, so fine
+ // procedural color is evaluated, not interpolated from the global map.
+ double detail=0.;
+ for(int i=0;i<8;++i){
+  double frequency=64.*std::pow(2.,i);
+  double weight=1.-smooth((frequency*footprint-.25)/.55);
+  if(weight<=0.)break;
+  detail+=noise(d*frequency,seed+941u+unsigned(i)*31337u)*weight*std::pow(.75,i);
+ }
+ bool water=ocean()&&base.z>base.x*1.35&&base.z>base.y*1.03;
+ double amplitude=water?.025:biome==ExoBiome::gas?.07:.15;
+ if(!water&&biome==ExoBiome::desert){
+  double dunes=1.-smooth((320.*footprint-.25)/.55);
+  detail+=.35*dunes*std::sin(320.*d.x+170.*d.z+4.*noise(d*48.,seed+332));
+ }
+ return {std::clamp(base.x*(1.+amplitude*detail),0.,1.),std::clamp(base.y*(1.+amplitude*detail),0.,1.),std::clamp(base.z*(1.+amplitude*detail),0.,1.)};
+}
+std::vector<unsigned char> exoColorPage(const ExoSurface& m,const Tile& t){
+ if(t.face<0||t.face>=6||t.depth<0||t.depth>7||!(t.size>0.))throw std::range_error("Invalid exoplanet color page");
+ std::vector<unsigned char> pixels;pixels.reserve(colorPageBytes);
+ double step=t.size/colorResolution;
+ // One-texel gutters sample the same spherical field across tile boundaries.
+ for(int y=0;y<colorSide;++y)for(int x=0;x<colorSide;++x){
+  Vec d=cubeDirection(t.face,t.u+(x-.5)*step,t.v+(y-.5)*step);
+  Vec c=m.detailedColor(d,step);
+  for(double v:{c.x,c.y,c.z})pixels.push_back(static_cast<unsigned char>(std::lround(255*std::clamp(v,0.,1.))));pixels.push_back(255);
+ }
+ return pixels;
+}
 std::shared_ptr<const ElevationGrid> exoElevation(const ExoSurface& m){
  if(!m.solid())return {};
  return std::make_shared<const ElevationGrid>(std::function<double(Vec)>([m](Vec p){return m.height(p);}),std::function<double(Vec,double)>([m](Vec p,double bed){return m.waterDepth(p,bed);}));
 }
 std::vector<unsigned char> exoColorMap(const ExoSurface& m,int w,int h){
- if(w<4||h<2||w>2048||h>1024||w!=2*h)throw std::range_error("Invalid model map dimensions");
+ if(w<4||h<2||w>16384||h>8192||w!=2*h)throw std::range_error("Invalid model map dimensions");
  std::vector<unsigned char> pixels;pixels.reserve(std::size_t(w)*h*4);
  for(int y=0;y<h;++y){double lat=pi*(.5-(y+.5)/h),cl=std::cos(lat);
   for(int x=0;x<w;++x){double lon=2*pi*(.5-(x+.5)/w);Vec d{cl*std::cos(lon),std::sin(lat),cl*std::sin(lon)};
-   auto c=m.color(d);for(double v:{c.x,c.y,c.z})pixels.push_back(static_cast<unsigned char>(std::lround(255*std::clamp(v,0.,1.))));pixels.push_back(255);
+   auto c=m.detailedColor(d,2*pi/w);for(double v:{c.x,c.y,c.z})pixels.push_back(static_cast<unsigned char>(std::lround(255*std::clamp(v,0.,1.))));pixels.push_back(255);
   }
  }return pixels;
+}
+
+void writeExoColorMap(const ExoSurface& model,int w,std::ostream& out){
+ if(w<4||w>16384||w%2)throw std::range_error("Invalid export width");
+ int h=w/2;out<<"P6\n"<<w<<" "<<h<<"\n255\n";
+ // Four independent row blocks; bounded memory regardless of resolution.
+ constexpr int rows=8,workers=4;
+ auto block=[&](int first){
+  std::vector<unsigned char> data;data.reserve(std::size_t(w)*rows*3);
+  for(int y=first;y<std::min(h,first+rows);++y){double lat=pi*(.5-(y+.5)/h),cl=std::cos(lat);
+   for(int x=0;x<w;++x){double lon=2*pi*(.5-(x+.5)/w);Vec d{cl*std::cos(lon),std::sin(lat),cl*std::sin(lon)};
+    auto col=model.detailedColor(d,2*pi/w);for(double v:{col.x,col.y,col.z})data.push_back(static_cast<unsigned char>(std::lround(255*std::clamp(v,0.,1.))));
+   }
+  }return data;
+ };
+ for(int y=0;y<h;y+=rows*workers){
+  std::vector<std::future<std::vector<unsigned char>>> jobs;
+  for(int k=0;k<workers&&y+k*rows<h;++k)jobs.push_back(std::async(std::launch::async,block,y+k*rows));
+  for(auto& job:jobs){auto pixels=job.get();out.write(reinterpret_cast<const char*>(pixels.data()),std::streamsize(pixels.size()));if(!out)throw std::runtime_error("Exoplanet map write failed");}
+ }
 }
 }

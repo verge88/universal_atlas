@@ -182,6 +182,15 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
  std::vector<std::pair<double,std::size_t>> order;
  for(auto id:ids){Object o=objects[id];o.position=hostWorld;if(o.orbitAu>0&&o.kind==Kind::exoplanet)order.push_back({(exoplanetOffsetAt(o,jd)-cam.position).dot(cam.forward()),id});}
  std::sort(order.begin(),order.end(),[](auto a,auto b){return a.first>b.first;});
+ // Stream only the largest visible disc, avoiding cache churn between
+ // neighbouring worlds. Other planets retain their small global maps.
+ std::string textureFocus;double bestPixels=64.;
+ for(const auto& entry:order){const auto& o=objects[entry.second];Vec p=exoplanetOffsetAt(o,jd);double radius=exoplanetSurface(o).radiusM/metresPerPc;
+  Vec delta=p-cam.position;Vec view{delta.dot(cam.right()),delta.dot(cam.up()),delta.dot(cam.forward())};
+  double pixels=radius*focal/std::max(radius,delta.length());
+  if(pixels>bestPixels&&bodyBounds(view,radius,w,h)){bestPixels=pixels;textureFocus=o.id;}
+ }
+ additionalGpu_.virtualFocus(textureFocus);
  for(const auto& entry:order){
   auto id=entry.second;Object o=objects[id];o.position=hostWorld;o.position=exoplanetOffsetAt(o,jd);
   double radius=exoplanetSurface(o).radiusM/metresPerPc;

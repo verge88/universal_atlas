@@ -45,6 +45,7 @@ SurfaceMesh buildPatch(const Tile& t,double radiusM,unsigned seed,int n,bool oce
   std::array<int,3> c=h<-.001?std::array<int,3>{48,91,130}:h>.002?std::array<int,3>{208,215,223}:std::array<int,3>{102,140,83};
   for(double a:{p.x,p.y,p.z})m.positions.push_back(float(a));
   for(double a:{normal.x,normal.y,normal.z})m.normals.push_back(float(a));
+  m.texcoords.push_back(float(x)/n);m.texcoords.push_back(float(y)/n);
   for(int a:c)m.colors.push_back(static_cast<unsigned char>(a));m.colors.push_back(water?0:255);
  };
  const int stride=n+1;

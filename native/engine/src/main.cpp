@@ -99,10 +99,10 @@ static std::string units(double pc){
 }
 int main(int argc,char** argv){
  std::filesystem::path catalogPath=std::filesystem::path(GetApplicationDirectory())/"data"/"catalog.tsv";
- std::filesystem::path gaiaDir,gaiaPage;
+ std::filesystem::path gaiaDir,gaiaPage,exportMap;std::string exportId;int exportWidth=8192;
  bool check=false,checkIndex=false,observedOnly=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false,colorPageTest=false,orbitalOcclusionTest=false,materialGpuTest=false,exoGpuTest=false,vegetationTest=false;int smoke=0;
  try{
-  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--check-data")check=true;else if(a=="--check-index"){check=true;checkIndex=true;}else if(a=="--observed-only")observedOnly=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--orbital-occlusion-test")orbitalOcclusionTest=true;else if(a=="--material-gpu-test")materialGpuTest=true;else if(a=="--exo-surface-test")exoGpuTest=true;else if(a=="--vegetation-test")vegetationTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--check-index] [--observed-only] [--safe-mode] [--safe-stars] [--smoke frames]");}
+  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--export-exo-map"&&i+3<argc){exportId=argv[++i];exportWidth=std::stoi(argv[++i]);exportMap=argv[++i];if(exportWidth!=8192&&exportWidth!=16384&&exportWidth!=2048&&exportWidth!=4096)throw std::runtime_error("Map width must be 2048, 4096, 8192 or 16384");}else if(a=="--check-data")check=true;else if(a=="--check-index"){check=true;checkIndex=true;}else if(a=="--observed-only")observedOnly=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--orbital-occlusion-test")orbitalOcclusionTest=true;else if(a=="--material-gpu-test")materialGpuTest=true;else if(a=="--exo-surface-test")exoGpuTest=true;else if(a=="--vegetation-test")vegetationTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--check-index] [--observed-only] [--safe-mode] [--safe-stars] [--smoke frames]");}
   if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.11.6 startup");}
   const auto loadStart=std::chrono::steady_clock::now();
   auto objects=loadCatalog(catalogPath);
@@ -134,6 +134,17 @@ int main(int argc,char** argv){
   std::cout<<"Procedural (not observed): "<<generatedCounts.total()<<" | stars "<<generatedCounts.stars
            <<" | galaxies "<<generatedCounts.galaxies<<" | planets "<<generatedCounts.planets
            <<" | nebulae "<<generatedCounts.nebulae<<" | clusters "<<generatedCounts.clusters<<"\n";
+  if(!exportMap.empty()){
+   auto it=std::find_if(objects.begin(),objects.end(),[&](const Object& o){return o.kind==Kind::exoplanet&&o.id==exportId;});
+   if(it==objects.end())throw std::runtime_error("Exoplanet ID not found in resident catalog");
+   if(std::filesystem::exists(exportMap))throw std::runtime_error("Refusing to overwrite an existing export");
+   auto temporary=exportMap;temporary+=".part";if(std::filesystem::exists(temporary))throw std::runtime_error("Temporary export already exists");
+   try{std::ofstream file(temporary,std::ios::binary);if(!file)throw std::runtime_error("Cannot open export path");
+    writeExoColorMap(exoplanetSurface(*it),exportWidth,file);file.close();if(!file)throw std::runtime_error("Cannot finalize export");
+    std::filesystem::rename(temporary,exportMap);
+   }catch(...){std::error_code ec;std::filesystem::remove(temporary,ec);throw;}
+   std::cout<<"Exported synthetic map "<<exportId<<": "<<exportWidth<<"x"<<exportWidth/2<<" PPM\n";return 0;
+  }
   if(checkIndex){
    using Clock=std::chrono::steady_clock;
    auto ms=[](auto duration){return std::chrono::duration<double,std::milli>(duration).count();};
@@ -397,6 +408,17 @@ int main(int argc,char** argv){
       Color c=pixel(*a),p=pixel(*b);ok=ok&&c.g==203&&c.r==29&&p.r==211&&p.g==31;UnloadImage(im);}
     }else ok=false;
     cache.prepare({},8,camera,{base});ok=ok&&!cache.texture().id&&!cache.lookup(child);
+    ExoSurface model;model.seed=17;model.biome=ExoBiome::airless;Tile deep=base;
+    for(int k=0;k<7;++k)deep=tileChildren(deep)[0];
+    for(int i=0;i<2000&&cache.cached()<8;++i){cache.prepareModel(model,2,8,camera.position/camera.radiusM,{deep});WaitTime(.005);}
+    auto high=cache.lookup(deep);
+    ok=ok&&cache.depth()==7&&cache.cached()>=8&&cache.bytes()<=8*1048576&&high&&std::abs((*high)[2]*cache.texture().width-128.)<.01;
+    if(high){Image im=LoadImageFromTexture(cache.texture());if(!im.data)ok=false;else{
+      auto generated=exoColorPage(model,deep);int x=int((*high)[0]*im.width+.5f),y=int((*high)[1]*im.height+.5f);
+      Color pixel=GetImageColor(im,x+64,y+64);std::size_t i=(65*colorSide+65)*4;
+      ok=ok&&pixel.r==generated[i]&&pixel.g==generated[i+1]&&pixel.b==generated[i+2];UnloadImage(im);
+    }}
+    TraceLog(LOG_INFO,"Procedural 16K face pages: %zu / depth %d",cache.cached(),cache.depth());
    }
    std::filesystem::remove_all(root);ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Virtual surface color regression");
    TraceLog(LOG_INFO,"Virtual surface color cache pixels validated");return 0;
@@ -1296,7 +1318,7 @@ int main(int argc,char** argv){
       if(effects.exoplanet){auto cf=exoClimate(*effects.exoplanet,jd);auto cw=sampleClimate(cf,surface.radial(),surface.groundRadius()-surface.radiusM);
        if(cf.enabled){uiText(TextFormat("Weather %.0f K | wind %.1f m/s | %s",cw.temperatureK,cw.wind.length(),cw.snow>.12?"snow":cw.rain>.12?"rain":cw.fog>.12?"fog":"clear"),24,306,12,SKYBLUE);uiText("Space: time / [ ]: season and weather rate",24,321,12,LIGHTGRAY);}
       }
-      uiText(renderer.terrainPathActive()?TextFormat("Terrain path | %d spp | %zu patches",renderer.terrainPathSamples(),renderer.terrainTiles()):TextFormat("%s LOD %zu patches | %zu props",renderer.terrainGpuActive()?"GPU":"CPU",renderer.terrainTiles(),renderer.terrainScatterCount()),24,204,13,LIGHTGRAY);
+      uiText(renderer.terrainPathActive()?TextFormat("Terrain path | %d spp | %zu patches",renderer.terrainPathSamples(),renderer.terrainTiles()):TextFormat("%s %zu patches | %zu pages | %zu props",renderer.terrainGpuActive()?"GPU":"CPU",renderer.terrainTiles(),renderer.terrainColorCache(),renderer.terrainScatterCount()),24,204,13,LIGHTGRAY);
       uiText(effects.exoplanet?"P descend | O/B orbit":"P descend | O orbit | B return | N seed",24,225,13,LIGHTGRAY);
       
       uiText("WASD tangent | Q/E down/up | L detail",24,246,13,LIGHTGRAY);

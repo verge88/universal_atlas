@@ -50,7 +50,8 @@ class Renderer {
  void labelScale(double scale){labelScale_=scale;}
  void lighting(bool reflected,bool adapt,double ev,const std::vector<StellarEmitter>& stars){globes_.lighting(reflected,adapt,ev,stars);additionalAdapt_=adapt;}
  void nightInspection(bool on){globes_.nightInspection(on);}
- void virtualPlanetColor(bool on,int mib){globes_.virtualColor(on,mib);}
+ void virtualPlanetColor(bool on,int mib){globes_.virtualColor(on,mib);additionalGpu_.virtualColor(on,mib);}
+ std::size_t exoOrbitalPages()const{return additionalGpu_.orbitalPages();}
  std::size_t orbitalColorPages()const{return globes_.orbitalPages();}
  int orbitalMapWidth()const{return globes_.orbitalMapWidth();}
  int cloudMapWidth()const{return globes_.cloudMapWidth();}
