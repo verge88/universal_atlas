@@ -24,7 +24,7 @@ struct PlanetEffects {
  Vec actualSun{};
  Vec magneticAxis{0,1,0};
  double auroraActivity=0,auroraTime=0;
- int auroraSamples=8;
+ int auroraSamples=8,cloudSamples=12;
  Lighting lighting;
  bool pathTracing=false,pathReflected=true;
  int pathBounces=4;

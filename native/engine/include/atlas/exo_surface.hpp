@@ -5,6 +5,10 @@
 #include <vector>
 namespace ua {
 class ElevationGrid;
+struct SurfaceCamera;
+struct ExoWeather {double base{},top{},coverage{},seed{};};
+enum class ExoRegion {bareRock,dunes,grasslike,forestlike,tundra,snow,glacier,basalt,lava,river,canyon,shallowWater,deepWater,cloudBands};
+const char* exoRegionName(ExoRegion region);
 enum class ExoBiome {airless,desert,temperate,ocean,ice,volcanic,gas};
 struct ExoSurface {
  std::uint32_t seed{};
@@ -14,9 +18,16 @@ struct ExoSurface {
  bool solid()const{return biome!=ExoBiome::gas;}
  bool ocean()const{return biome==ExoBiome::temperate||biome==ExoBiome::ocean;}
  int atmosphereProfile()const;
+ ExoWeather weather()const;
+ ExoRegion region(Vec direction)const;
+ double channel(Vec direction)const;
  double height(Vec direction)const;
  Vec color(Vec direction)const;
 };
+double exoWeatherClock(double jd);
+std::optional<double> exoEntryFraction(Vec previousRelativePc,Vec currentRelativePc,double radiusM);
+void enterExoFrame(SurfaceCamera& surface,Vec relativePc,Vec forward);
+Camera leaveExoFrame(const SurfaceCamera& surface,Vec centerPc,bool outside);
 ExoSurface exoplanetSurface(const Object& planet);
 const char* exoBiomeName(ExoBiome b);
 std::shared_ptr<const ElevationGrid> exoElevation(const ExoSurface& model);

@@ -1,6 +1,8 @@
 #include "atlas/exo_surface.hpp"
 #include "atlas/terrain.hpp"
 #include "atlas/height_tiles.hpp"
+#include "atlas/body_visual.hpp"
+#include "atlas/exoplanet.hpp"
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -23,5 +25,22 @@ int main(){try{
  p.id="Test c";check(exoplanetSurface(p).seed!=m.seed,"different world");
  p.radiusKm=50000;auto gas=exoplanetSurface(p);check(!gas.solid()&&!exoElevation(gas)&&gas.height(d)==0,"no gas giant ground");
  p.radiusKm=0;p.orbitAu=0;auto unknown=exoplanetSurface(p);check(unknown.radiusAssumed&&unknown.temperatureAssumed,"explicit model assumptions");
+ // Local metres preserve landing precision even when the atlas is far away.
+ SurfaceCamera landing;landing.reset(m.radiusM,m.seed);landing.dem=dem;landing.ocean=m.ocean();
+ const double r=m.radiusM/metresPerPc;Vec center{12000,-100,200},from{3*r,0,0},to{.9*r,0,0};
+ auto entry=exoEntryFraction(from,to,m.radiusM);check(entry&&*entry>0&&*entry<1,"swept atmospheric entry");
+ Vec relative=from+(to-from)*(*entry);enterExoFrame(landing,relative,{-1,.1,.2});
+ check(std::abs(landing.position.length()/m.radiusM-terrainEnterRatio)<1e-10,"entry radius preserved");
+ auto orbit=leaveExoFrame(landing,center,true);
+ check(std::abs((orbit.position-center).length()/r-terrainExitRatio)<.001,"exit hysteresis at distant host");
+ check(orbit.forward().dot(landing.forward())>.9999,"exit view preserved");
+ check(!exoEntryFraction({1.1*r,0,0},{1.5*r,0,0},m.radiusM),"outward crossing cannot re-enter");
+ landing.position=landing.radial()*(landing.groundRadius()+2.);landing.clampGround();check(std::abs(landing.altitude()-2)<1e-6,"local metre precision");
+ ExoSurface wet=m;wet.biome=ExoBiome::temperate;
+ auto weather=wet.weather();check(weather.top>weather.base&&weather.coverage>0&&weather.coverage<1,"cloud shell");
+ check(exoWeatherClock(2451546.)>exoWeatherClock(2451545.),"weather time");
+ std::set<int> regions;double maxChannel=0.;
+ for(int i=0;i<720;++i){auto d=cartesian(i*137.5-360*std::floor(i*137.5/360),-89+i*178./719,1);regions.insert(int(wet.region(d)));maxChannel=std::max(maxChannel,wet.channel(d));}
+ check(regions.size()>=4&&maxChannel>.5,"regional diversity and drainage-like channels");
  std::cout<<"Exoplanet procedural surface tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

@@ -1,6 +1,7 @@
 #include "atlas/additional_gpu.hpp"
 #include "atlas/additional_visual.hpp"
 #include "atlas/exo_surface.hpp"
+#include "atlas/atmosphere.hpp"
 #include "atlas/body_visual.hpp"
 #include "atlas/deep_space.hpp"
 #include "atlas/minor.hpp"
@@ -15,6 +16,9 @@ uniform vec3 center,axisRight,axisUp,axisForward,sun,tint;
 uniform vec2 viewport;
 uniform float seed,flux,gain,irregular,spin;
 uniform vec3 axes;
+uniform vec3 exoAirTint,exoCloudParams;
+uniform float exoBound,exoAirScale,exoAirDensity,exoCloudSeed,exoClock;
+uniform int exoCloudSteps;
 uniform int form,mapOn,observedOn,mapRelative;
 uniform sampler2D surfaceMap,observedMap;
 uniform int shape,blockerCount;
@@ -40,6 +44,46 @@ float shapeRadius(vec3 n){
 }
 float field(vec3 p){float l=length(p);return l-shapeRadius(p/max(l,1e-6));}
 vec3 display(vec3 c){c=max(c*gain,vec3(0));c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);return mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));}
+float exoWeatherField(vec3 p,float seed,float clock){
+ vec3 q=normalize(p)*8.+vec3(clock+seed,seed*.37,seed*.73);
+ q+=.9*vec3(uaNoise(q*.47+vec3(3,0,0)),uaNoise(q*.47+vec3(0,7,0)),uaNoise(q*.47+vec3(0,0,13)));
+ return .6*uaNoise(q)+.3*uaNoise(q*2.1)+.1*uaNoise(q*4.3);
+}
+bool blocked(vec3 ray,float hit){
+ for(int j=0;j<15;j++){
+  if(j>=blockerCount)break;
+  vec4 body=opaqueBodies[j];if(body.w<=0.)continue;
+  vec3 q=body.xyz/body.w;float k=dot(q,ray);
+  if(k<=0.)continue;
+  vec3 p=q-k*ray;float h2=1.-dot(p,p);if(h2<0.)continue;
+  float t=(k-sqrt(h2))*body.w;if(t<=0.)t=(k+sqrt(h2))*body.w;
+  if(t>0.&&t<hit)return true;
+ }
+ return false;
+}
+vec4 exoEnvelope(vec3 ray,vec3 perpendicular,float start,float stop){
+ if(exoAirDensity<=0.||stop<=start)return vec4(0.);
+ float trans=1.;vec3 sum=vec3(0.);
+ float ds=(stop-start)/float(max(1,exoCloudSteps));
+ for(int i=0;i<32;i++){
+  if(i>=exoCloudSteps||trans<.008)break;
+  vec3 p=world(perpendicular+ray*(start+(float(i)+.5)*ds))*exoBound;
+  float altitude=length(p)-1.;if(altitude<0.)continue;
+  float air=exoAirDensity*exp(-altitude/max(.0001,exoAirScale));
+  float cloud=0.;
+  if(exoCloudParams.y>exoCloudParams.x&&altitude>=exoCloudParams.x&&altitude<=exoCloudParams.y){
+   float h=(altitude-exoCloudParams.x)/(exoCloudParams.y-exoCloudParams.x);
+   cloud=1200.*smoothstep(exoCloudParams.z,min(.99,exoCloudParams.z+.24),exoWeatherField(p,exoCloudSeed,exoClock))*smoothstep(0.,.20,h)*(1.-smoothstep(.65,1.,h));
+  }
+  float light=max(0.,dot(normalize(p),sun));
+  vec3 airColor=exoAirTint*(.025+.75*sqrt(light));
+  vec3 cloudColor=mix(vec3(.055,.075,.12),vec3(.98,.94,.88),sqrt(light));
+  float density=air+cloud,alpha=1.-exp(-density*ds*exoBound);
+  vec3 col=(airColor*air+cloudColor*cloud)/max(.00001,density);
+  sum+=trans*alpha*col;trans*=1.-alpha;
+ }
+ return vec4(sum,1.-trans);
+}
 void main(){
  vec3 ray=normalize(vec3((gl_FragCoord.xy-.5*viewport)*1.1547005/viewport.y,1.));
  float b=dot(ray,center);vec3 perpendicular=ray*b-center;
@@ -49,7 +93,13 @@ void main(){
   // Intersect a conservative bounding ellipsoid in body coordinates.
   vec3 d=local(ray),p=local(perpendicular);
   float aa=dot(d,d),bb=dot(p,d),outer=(1.+irregular)*(form==1?1.12:1.);
-  float hh=bb*bb-aa*(dot(p,p)-outer*outer);if(hh<0.)discard;
+  float hh=bb*bb-aa*(dot(p,p)-outer*outer);
+  if(hh<0.){
+   if(blocked(ray,a))discard;
+   vec4 env=exoEnvelope(ray,perpendicular,a-b,e-b);
+   if(env.a<.0005)discard;
+   finalColor=vec4(display(flux*env.rgb/env.a),env.a);return;
+  }
   float lo=(-bb-sqrt(hh))/aa,hi=(-bb+sqrt(hh))/aa;
   lo=max(lo,-b);if(hi<=lo)discard;
   float t=lo;bool found=false;
@@ -71,15 +121,7 @@ void main(){
   }
   if(!found||b+t<=0.)discard;
   float hit=b+t;
-  for(int j=0;j<15;j++){
-   if(j>=blockerCount)break;
-   vec4 body=opaqueBodies[j];if(body.w<=0.)continue;
-   vec3 q=body.xyz/body.w;float k=dot(q,ray);
-   if(k<=0.)continue;
-   vec3 p=q-k*ray;float h2=1.-dot(p,p);if(h2<0.)continue;
-   float t=(k-sqrt(h2))*body.w;if(t<=0.)t=(k+sqrt(h2))*body.w;
-   if(t>0.&&t<hit)discard;
-  }
+  if(blocked(ray,hit))discard;
   vec3 point=p+d*t,dir=normalize(point);
   float eps=.002;vec3 normal=dir;
   if(observedOn==1||irregular>0.||form!=0)normal=normalize(vec3(field(point+vec3(eps,0,0))-field(point-vec3(eps,0,0)),field(point+vec3(0,eps,0))-field(point-vec3(0,eps,0)),field(point+vec3(0,0,eps))-field(point-vec3(0,0,eps))));
@@ -97,7 +139,8 @@ void main(){
   float mu=max(0.,dot(n,v));
   float diffuse=mix(nl,2.*nl/max(.025,nl+mu),.55);
   float spec=.008*pow(max(0.,dot(n,halfDir)),16.)*nl;
-  vec3 c=flux*(albedo*diffuse+vec3(spec));
+  vec4 env=exoEnvelope(ray,perpendicular,a-b,t);
+  vec3 c=flux*((albedo*diffuse+vec3(spec))*(1.-env.a)+env.rgb);
   finalColor=vec4(display(c),1.);return;
  }
  vec3 radiance=vec3(0.);float trans=1.,ds=(e-a)/32.;
@@ -139,15 +182,19 @@ void v(Shader s,const char* n,Vec p){float a[]={float(p.x),float(p.y),float(p.z)
 void scalar(Shader s,const char* n,double x){float a=float(x);SetShaderValue(s,GetShaderLocation(s,n),&a,SHADER_UNIFORM_FLOAT);}
 }
 AdditionalGpu::~AdditionalGpu(){for(auto& [id,tex]:exoMaps_)if(tex.id)UnloadTexture(tex);for(auto& [key,texture]:maps_)if(texture.id)UnloadTexture(texture);for(auto& [key,entry]:shapes_)if(entry.texture.id)UnloadTexture(entry.texture);if(shader_.id)UnloadShader(shader_);}
-bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev,bool adaptive,std::span<const OpaqueSphere> blockers,double jd,Vec lamp){
+bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev,bool adaptive,std::span<const OpaqueSphere> blockers,double jd,Vec lamp,bool atmosphere,bool clouds,int cloudQuality){
  if(failed_)return false;bool minor=isMinor(o.kind),planet=o.kind==Kind::exoplanet,solid=minor||planet;
- double radius=solid?o.radiusKm/(auKm*pcAu):illustrationRadiusPc(o);
+ const auto exo=planet?std::optional<ExoSurface>(exoplanetSurface(o)):std::nullopt;
+ double radius=exo?exo->radiusM/metresPerPc:solid?o.radiusKm/(auKm*pcAu):illustrationRadiusPc(o);
  if(radius<=0)return false;
  Vec f=cam.forward(),r=cam.right(),u=cam.up(),d=o.position-cam.position,c{d.dot(r),d.dot(u),d.dot(f)};
  if(solid&&d.length()<=radius)return false;
  if(c.z>0&&radius*h/(2*std::tan(pi/6)*c.z)<3.)return false;
  auto profile=minor?minorVisual(o):MinorVisual{};if(!minor)profile.irregular=0.;
- double bound=minor?minorBound(profile):1.;
+ const auto air=exo?atmospherePreset(exo->atmosphereProfile()):Atmosphere{};
+ const auto weather=exo&&clouds?exo->weather():ExoWeather{};
+ const bool envelope=exo&&atmosphere&&(air.rayleigh.length()>0||air.mie>0);
+ double bound=minor?minorBound(profile):envelope?1.+std::max(air.height,weather.top):1.;
  Texture2D observed{};
  if(minor){unsigned number=minorDesignation(o);if(number&&hasObservedShape(number)){
   auto [it,inserted]=shapes_.try_emplace(number);auto& entry=it->second;
@@ -176,7 +223,12 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  SetShaderValue(shader_,GetShaderLocation(shader_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
  SetShaderValue(shader_,GetShaderLocation(shader_,"shape"),&shape,SHADER_UNIFORM_INT);
  v(shader_,"center",c/(radius*bound));v(shader_,"axisRight",r);v(shader_,"axisUp",u);v(shader_,"axisForward",f);v(shader_,"sun",(lamp-o.position).unit());v(shader_,"tint",tint);
- double flux=minor?1./std::max(1e-12,std::pow(o.position.length()*pcAu,2)):planet?exoplanetSurface(o).irradiance:1.;
+ double flux=minor?1./std::max(1e-12,std::pow(o.position.length()*pcAu,2)):exo?exo->irradiance:1.;
+ double peak=std::max({air.rayleigh.x,air.rayleigh.y,air.rayleigh.z,1.});
+ v(shader_,"exoAirTint",air.rayleigh/peak);v(shader_,"exoCloudParams",{weather.base,weather.top,weather.coverage});
+ scalar(shader_,"exoBound",bound);scalar(shader_,"exoAirScale",air.scaleR);scalar(shader_,"exoAirDensity",envelope?(peak+air.mie)*2.:0.);
+ scalar(shader_,"exoCloudSeed",weather.seed);scalar(shader_,"exoClock",exoWeatherClock(jd));int cloudSteps=cloudQuality<=0?12:cloudQuality==1?20:32;
+ SetShaderValue(shader_,GetShaderLocation(shader_,"exoCloudSteps"),&cloudSteps,SHADER_UNIFORM_INT);
  scalar(shader_,"flux",flux);scalar(shader_,"gain",std::exp2(ev)*(solid&&adaptive?1./flux:1.));
  scalar(shader_,"seed",double(deepSeed(o.id)%8192u)*.031);
  v(shader_,"axes",observed.id?Vec{1.,1.,1.}:profile.axes/bound);scalar(shader_,"irregular",profile.irregular);
@@ -188,7 +240,7 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
   auto it=exoMaps_.find(o.id);
   if(it==exoMaps_.end()){
    if(exoMaps_.size()>=8){auto old=exoMaps_.begin();if(old->second.id)UnloadTexture(old->second);exoMaps_.erase(old);}
-   auto pixels=exoColorMap(exoplanetSurface(o),256,128);Image im{pixels.data(),256,128,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+   auto pixels=exoColorMap(*exo,256,128);Image im{pixels.data(),256,128,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
    Texture2D texture=LoadTextureFromImage(im);if(texture.id){GenTextureMipmaps(&texture);SetTextureFilter(texture,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(texture,TEXTURE_WRAP_REPEAT);rlTextureParameters(texture.id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);}
    it=exoMaps_.emplace(o.id,texture).first;
   }

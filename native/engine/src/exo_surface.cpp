@@ -1,6 +1,8 @@
 #include "atlas/exo_surface.hpp"
 #include "atlas/elevation.hpp"
 #include "atlas/stellar.hpp"
+#include "atlas/terrain.hpp"
+#include "atlas/body_visual.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -25,10 +27,22 @@ double broad(const ExoSurface& m,Vec d){
  Vec q=d*3.1;Vec warp{noise(q,m.seed+9),noise(q,m.seed+19),noise(q,m.seed+29)};
  return fbm(q+warp*.9,m.seed,5);
 }
+double channelField(const ExoSurface& m,Vec d){
+ // Analytic drainage-like networks, not an integrated hydrological simulation.
+ // Domain warp keeps valleys winding; a multiscale zero contour branches.
+ Vec q=d*22.;
+ Vec warp{fbm(q*.23,m.seed+101,3),fbm(q*.23,m.seed+103,3),fbm(q*.23,m.seed+107,3)};
+ double f=std::abs(fbm(q+warp*3.2,m.seed+743,4));
+ return (1-smooth(f/.075))*smooth((broad(m,d)+.12)*5.);
+}
 double relief(const ExoSurface& m,Vec d){
  double c=broad(m,d),ridge=1-std::abs(fbm(d*14.,m.seed+77,4));
  double mountains=std::pow(ridge,4)*smooth((c+.12)*3);
- double base=.0015*c+.0013*mountains+.00032*fbm(d*90.,m.seed+317,5);
+ // Erosion proxy: soften high slopes into worn ridges and carve narrow valleys.
+ double erosion=smooth((ridge-.53)*2.1)*(.35+.65*smooth((c+.25)*2));
+ double base=.0015*c+.0013*mountains*(1.-.40*erosion)+.00032*fbm(d*90.,m.seed+317,5);
+ if(m.biome==ExoBiome::temperate||m.biome==ExoBiome::ocean||m.biome==ExoBiome::desert)
+  base-=channelField(m,d)*(m.biome==ExoBiome::desert?.00055:.00028);
  switch(m.biome){
  case ExoBiome::ocean:base-=.00055;break;
  case ExoBiome::temperate:base-=.00024;break;
@@ -79,6 +93,58 @@ ExoSurface exoplanetSurface(const Object& o){
  else m.biome=ExoBiome::ocean;
  return m;
 }
+ExoWeather ExoSurface::weather()const{
+ double s=double(seed%4096u)/37.;
+ switch(biome){
+ case ExoBiome::temperate:return {.007,.012,.49+.08*unit(seed+421),s};
+ case ExoBiome::ocean:return {.007,.014,.42+.06*unit(seed+421),s};
+ case ExoBiome::volcanic:return {.009,.017,.61,s};
+ default:return {0,0,1,s};
+ }
+}
+double exoWeatherClock(double jd){return (jd-2451545.)*.025;}
+double ExoSurface::channel(Vec d)const{return channelField(*this,d.unit());}
+const char* exoRegionName(ExoRegion b){
+ switch(b){case ExoRegion::bareRock:return "Bare rock";case ExoRegion::dunes:return "Dunes";case ExoRegion::grasslike:return "Grassland-like";case ExoRegion::forestlike:return "Forest-like";case ExoRegion::tundra:return "Tundra";case ExoRegion::snow:return "Snow";case ExoRegion::glacier:return "Glacier";case ExoRegion::basalt:return "Basalt";case ExoRegion::lava:return "Hot lava-like";case ExoRegion::river:return "River-like valley";case ExoRegion::canyon:return "Dry canyon";case ExoRegion::shallowWater:return "Shallow water";case ExoRegion::deepWater:return "Deep water";case ExoRegion::cloudBands:return "Cloud bands";}return "Unknown";
+}
+ExoRegion ExoSurface::region(Vec d)const{
+ d=d.unit();double h=relief(*this,d),lat=std::abs(d.y);
+ double wet=.5+.5*fbm(d*7.,seed+661,4),detail=.5+.5*fbm(d*28.,seed+561,4);
+ switch(biome){
+ case ExoBiome::gas:return ExoRegion::cloudBands;
+ case ExoBiome::airless:return ExoRegion::bareRock;
+ case ExoBiome::desert:return channel(d)>.55?ExoRegion::canyon:detail>.47?ExoRegion::dunes:ExoRegion::bareRock;
+ case ExoBiome::volcanic:return detail>.67&&h>.0004?ExoRegion::lava:ExoRegion::basalt;
+ case ExoBiome::ice:return wet>.4?ExoRegion::glacier:ExoRegion::snow;
+ case ExoBiome::temperate:case ExoBiome::ocean:
+  if(h<0)return h<-.00045?ExoRegion::deepWater:ExoRegion::shallowWater;
+  if(lat+h*140>.86)return ExoRegion::snow;
+  if(lat+h*140>.67)return ExoRegion::tundra;
+  if(channel(d)>.78&&wet>.35)return ExoRegion::river;
+  return wet>.57?ExoRegion::forestlike:wet>.30?ExoRegion::grasslike:ExoRegion::dunes;
+ }return ExoRegion::bareRock;
+}
+std::optional<double> exoEntryFraction(Vec from,Vec to,double radiusM){
+ const double r=radiusM/metresPerPc*terrainEnterRatio;
+ if(!(r>0))return {};
+ // No immediate re-entry on outward motion (including after manual exit).
+ if(from.length()<=r)return to.length()<=from.length()?std::optional<double>(1.):std::nullopt;
+ return approachFraction(from,to,r);
+}
+void enterExoFrame(SurfaceCamera& s,Vec relativePc,Vec forward){
+ s.position=relativePc*metresPerPc;
+ if(s.position.length()<s.radiusM*.5)s.position=Vec{1,0,0}*s.radiusM;
+ Vec f=forward.unit(),n=s.north(),e=n.cross(s.radial()).unit();
+ s.pitch=std::clamp(std::asin(std::clamp(f.dot(s.radial()),-1.,1.)),-pi/2+.003,pi/2-.003);
+ s.yaw=std::atan2(f.dot(e),f.dot(n));s.clampGround();
+}
+Camera leaveExoFrame(const SurfaceCamera& s,Vec center,bool outside){
+ Camera cam;Vec p=s.position;
+ if(outside&&p.length()<s.radiusM*terrainExitRatio)p=s.radial()*(s.radiusM*terrainExitRatio);
+ cam.position=center+p/metresPerPc;
+ Vec f=s.forward();cam.yaw=std::atan2(f.x,f.z);cam.pitch=std::clamp(std::asin(std::clamp(f.y,-1.,1.)),-pi*.499,pi*.499);
+ cam.speed=std::max(1e-10,s.radiusM/metresPerPc*.1);return cam;
+}
 double ExoSurface::height(Vec d)const{
  if(!solid())return 0.;d=d.unit();
  // Analytic spherical field; fine octaves are evaluated only for requested
@@ -95,12 +161,17 @@ Vec ExoSurface::color(Vec d)const{
   return blend({.31,.44,.62},{.86,.75,.56},.65*band+.35*n);
  }
  case ExoBiome::airless:return blend({.20,.19,.18},{.61,.58,.52},n);
- case ExoBiome::desert:return blend({.37,.19,.10},{.82,.64,.37},n);
- case ExoBiome::volcanic:return blend({.10,.075,.07},{.55,.18,.07},smooth((c+.5)*1.6)*n);
+ case ExoBiome::desert:return blend(blend({.37,.19,.10},{.82,.64,.37},n),{.28,.13,.075},channel(d)*.7);
+ case ExoBiome::volcanic:return region(d)==ExoRegion::lava?blend({.24,.035,.01},{.8,.24,.055},n):blend({.10,.075,.07},{.34,.19,.12},smooth((c+.5)*1.6)*n);
  case ExoBiome::ice:return blend({.34,.49,.59},{.88,.93,.97},smooth(n+.4*std::abs(d.y)));
  case ExoBiome::temperate:case ExoBiome::ocean:{
   if(h<0)return blend({.035,.13,.26},{.09,.32,.40},smooth(1+h*4500));
-  Vec land=blend({.37,.30,.18},{.20,.43,.22},n);
+  auto r=region(d);
+  Vec land=r==ExoRegion::forestlike?blend({.11,.25,.13},{.26,.42,.18},n):
+           r==ExoRegion::grasslike?blend({.27,.39,.17},{.48,.49,.25},n):
+           r==ExoRegion::river?Vec{.12,.29,.34}:
+           r==ExoRegion::tundra?blend({.32,.32,.27},{.56,.54,.42},n):
+           r==ExoRegion::snow?Vec{.84,.89,.92}:blend({.42,.30,.15},{.69,.55,.31},n);
   return blend(land,{.84,.89,.92},smooth((std::abs(d.y)-.63)*3.2+h*210));
  }
  }return {1,0,1};

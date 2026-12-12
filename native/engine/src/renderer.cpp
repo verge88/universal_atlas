@@ -4,6 +4,7 @@
 #include "atlas/stellar.hpp"
 #include "atlas/stellar_surface.hpp"
 #include "atlas/exoplanet.hpp"
+#include "atlas/exo_surface.hpp"
 #include "atlas/minor.hpp"
 #include "atlas/additional_visual.hpp"
 #include "atlas/universe.hpp"
@@ -101,7 +102,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  }
 
 }
-void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,double jd,int selected,int w,int h){
+void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,double jd,int selected,int w,int h,bool atmosphere,bool clouds,int quality){
  if(ids.empty())return;
  const Object& first=objects[ids.front()];
  if(exoplanetHost_.empty()||exoplanetHost_.front().id!=first.hostName){
@@ -136,8 +137,8 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
  std::sort(order.begin(),order.end(),[](auto a,auto b){return a.first>b.first;});
  for(const auto& entry:order){
   auto id=entry.second;Object o=objects[id];o.position=host.position;o.position=exoplanetPosition(o,jd);
-  double radius=o.radiusKm/(auKm*pcAu);
-  bool rendered=additionalGpu_.draw(o,cam,w,h,starExposure_,true,blockers,jd,host.position);
+  double radius=exoplanetSurface(o).radiusM/metresPerPc;
+  bool rendered=additionalGpu_.draw(o,cam,w,h,starExposure_,additionalAdapt_,blockers,jd,host.position,atmosphere,clouds,quality);
   auto p=cam.project(o.position,w,h);
   if(!p||!onscreen(*p,w,h)||hiddenCenter(cam.position,o.position,blockers,radius))continue;
   float marker=float(std::clamp(radius*focal/p->depth,3.,1200.));
