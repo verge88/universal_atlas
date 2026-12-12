@@ -1,6 +1,7 @@
 #pragma once
 #include "atlas/core.hpp"
 #include "atlas/exo_surface.hpp"
+#include "atlas/climate.hpp"
 #include "atlas/lighting.hpp"
 #include <array>
 namespace ua {
@@ -23,6 +24,8 @@ struct PlanetEffects {
  int textureCacheMiB=16;
  bool surfaceScatter=true;
  int scatterQuality=2;
+ ClimateFrame climate;
+ ClimateSample localWeather;
  Vec actualSun{};
  Vec magneticAxis{0,1,0};
  double auroraActivity=0,auroraTime=0;

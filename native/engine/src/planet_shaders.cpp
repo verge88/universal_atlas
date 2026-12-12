@@ -98,10 +98,28 @@ float uaPlanetNoise(vec3 p){
  vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
 }
+
+uniform vec4 climateParams,climateStorm0,climateStorm1,climateStorm2;
+uniform vec3 climateFront;
+uniform float climateRadius,climateFog;
+vec3 climateField(vec3 p,float h){
+ vec3 d=normalize(p);float lat=d.y-climateParams.z;
+ float front=1.-smoothstep(.035,.22,abs(dot(d,climateFront)-.16*sin(d.y*11.)));
+ float storm=max(smoothstep(.79,.995,dot(d,climateStorm0.xyz))*climateStorm0.w,max(smoothstep(.79,.995,dot(d,climateStorm1.xyz))*climateStorm1.w,smoothstep(.79,.995,dot(d,climateStorm2.xyz))*climateStorm2.w));
+ float humidity=clamp(climateParams.w-.19*abs(lat)+.24*front+.40*storm,0.,1.);
+ float cloud=clamp(.65*front+.95*storm+.35*humidity,0.,1.);
+ float temp=climateParams.y+18.-58.*lat*lat-.0045*max(0.,h);
+ float snow=1.-smoothstep(268.,276.,temp);
+ float cover=climateParams.x>1.5||climateParams.y<240.?snow*(.22+.78*humidity):0.;
+ float rain=smoothstep(.54,.91,humidity+.28*storm+.12*front)*(1.-snow);
+ float wet=climateParams.x>1.5?clamp(.55*rain+.35*humidity,0.,1.):0.;
+ return vec3(cloud,wet,cover)*step(.5,climateParams.x);
+}
+
 float weatherField(vec3 p,float seed,float clock){
  vec3 q=normalize(p)*8.+vec3(clock+seed,seed*.37,seed*.73);
  q+=.9*vec3(uaPlanetNoise(q*.47+vec3(3,0,0)),uaPlanetNoise(q*.47+vec3(0,7,0)),uaPlanetNoise(q*.47+vec3(0,0,13)));
- return .6*uaPlanetNoise(q)+.3*uaPlanetNoise(q*2.1)+.1*uaPlanetNoise(q*4.3);
+ return clamp(.6*uaPlanetNoise(q)+.3*uaPlanetNoise(q*2.1)+.1*uaPlanetNoise(q*4.3)+.36*(climateField(p,0.).x-.45)*step(.5,climateParams.x),0.,1.);
 }
 float cloudField(vec3 p){return weatherField(p,cloudSeed,cloudClock);}
 vec4 clouds(vec3 d,float limit){
@@ -174,7 +192,9 @@ void main(){
  vec3 base=limit<1e5?vec3(0.):vec3(.001,.002,.006)+vec3(6.,5.2,3.8)*disc;
  vec4 cl=clouds(d,limit);
  vec3 aurora=surfaceAurora(observer,d,sun,limit)*tr*(1.-cl.a);
- finalColor=vec4(finishColor((base*tr*(1.-cl.a)+cl.rgb*tr+air)*solarFlux*lightGain+aurora),1.);
+ vec3 result=(base*tr*(1.-cl.a)+cl.rgb*tr+air)*solarFlux*lightGain+aurora;
+ result=mix(result,vec3(.33,.39,.45)*solarFlux*lightGain*(.12+.88*max(0.,dot(normalize(observer),sun))),clamp(climateFog*.65,0.,1.));
+ finalColor=vec4(finishColor(result),1.);
 }
 )GLSL";
 constexpr const char* groundVS=R"GLSL(#version 330 core
@@ -377,6 +397,12 @@ void main(){
    n=normalize(n-g);
   }
  }
+ if(!water&&climateParams.x>.5){
+  vec3 weather=climateField(radial,h*climateRadius);
+  base=mix(base,base*.57,weather.y);rough=mix(rough,.30,weather.y*.75);
+  float snow=weather.z*(1.-smoothstep(.15,.55,slope));
+  base=mix(base,vec3(.69,.75,.80),snow);rough=mix(rough,.62,snow);
+ }
  float nl=max(0.,dot(n,sun)),nv=max(0.,dot(n,v));
  float day=smoothstep(-.025,.08,dot(radial,sun));
  // No invented sky irradiance on airless bodies or with atmosphere disabled.
@@ -399,7 +425,10 @@ void main(){
  }
  vec3 tr;vec3 air=scatter(d,distanceToSurface,tr);
  vec4 cl=clouds(d,distanceToSurface);
- finalColor=vec4(finishColor((color*tr*(1.-cl.a)+(cl.rgb*tr+air)*solarFlux)*lightGain),1.);
+ vec3 result=(color*tr*(1.-cl.a)+(cl.rgb*tr+air)*solarFlux)*lightGain;
+ float mist=1.-exp(-climateFog*min(distanceToSurface*climateRadius,12000.)*.0014);
+ result=mix(result,vec3(.33,.39,.45)*solarFlux*lightGain*(.12+.88*day),mist);
+ finalColor=vec4(finishColor(result),1.);
 }
 )GLSL";
 constexpr const char* safeSky=R"GLSL(#version 330 core
@@ -411,9 +440,27 @@ float scNoise(vec3 p){
  vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(mix(scHash(i),scHash(i+vec3(1,0,0)),f.x),mix(scHash(i+vec3(0,1,0)),scHash(i+vec3(1,1,0)),f.x),f.y),mix(mix(scHash(i+vec3(0,0,1)),scHash(i+vec3(1,0,1)),f.x),mix(scHash(i+vec3(0,1,1)),scHash(i+vec3(1,1,1)),f.x),f.y),f.z);
 }
+
+uniform vec4 climateParams,climateStorm0,climateStorm1,climateStorm2;
+uniform vec3 climateFront;
+uniform float climateRadius,climateFog;
+vec3 climateField(vec3 p,float h){
+ vec3 d=normalize(p);float lat=d.y-climateParams.z;
+ float front=1.-smoothstep(.035,.22,abs(dot(d,climateFront)-.16*sin(d.y*11.)));
+ float storm=max(smoothstep(.79,.995,dot(d,climateStorm0.xyz))*climateStorm0.w,max(smoothstep(.79,.995,dot(d,climateStorm1.xyz))*climateStorm1.w,smoothstep(.79,.995,dot(d,climateStorm2.xyz))*climateStorm2.w));
+ float humidity=clamp(climateParams.w-.19*abs(lat)+.24*front+.40*storm,0.,1.);
+ float cloud=clamp(.65*front+.95*storm+.35*humidity,0.,1.);
+ float temp=climateParams.y+18.-58.*lat*lat-.0045*max(0.,h);
+ float snow=1.-smoothstep(268.,276.,temp);
+ float cover=climateParams.x>1.5||climateParams.y<240.?snow*(.22+.78*humidity):0.;
+ float rain=smoothstep(.54,.91,humidity+.28*storm+.12*front)*(1.-snow);
+ float wet=climateParams.x>1.5?clamp(.55*rain+.35*humidity,0.,1.):0.;
+ return vec3(cloud,wet,cover)*step(.5,climateParams.x);
+}
+
 float scWeather(vec3 p,float seed,float clock){vec3 q=normalize(p)*8.+vec3(clock+seed,seed*.37,seed*.73);
  q+=.9*vec3(scNoise(q*.47+vec3(3,0,0)),scNoise(q*.47+vec3(0,7,0)),scNoise(q*.47+vec3(0,0,13)));
- return .6*scNoise(q)+.3*scNoise(q*2.1)+.1*scNoise(q*4.3);}
+ return clamp(.6*scNoise(q)+.3*scNoise(q*2.1)+.1*scNoise(q*4.3)+.36*(climateField(p,0.).x-.45)*step(.5,climateParams.x),0.,1.);}
 vec2 scHit(vec3 o,vec3 d,float r){float b=dot(o,d),h=r*r-dot(o-d*b,o-d*b);if(h<0.)return vec2(1e8,-1e8);float q=sqrt(h);return vec2(-b-q,-b+q);}
 vec4 scCloud(vec3 o,vec3 d,vec3 light,float limit){
  if(cloudOn<.5||cloudParams.y<=cloudParams.x)return vec4(0.);
@@ -516,9 +563,27 @@ float scNoise(vec3 p){
  vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(mix(scHash(i),scHash(i+vec3(1,0,0)),f.x),mix(scHash(i+vec3(0,1,0)),scHash(i+vec3(1,1,0)),f.x),f.y),mix(mix(scHash(i+vec3(0,0,1)),scHash(i+vec3(1,0,1)),f.x),mix(scHash(i+vec3(0,1,1)),scHash(i+vec3(1,1,1)),f.x),f.y),f.z);
 }
+
+uniform vec4 climateParams,climateStorm0,climateStorm1,climateStorm2;
+uniform vec3 climateFront;
+uniform float climateRadius,climateFog;
+vec3 climateField(vec3 p,float h){
+ vec3 d=normalize(p);float lat=d.y-climateParams.z;
+ float front=1.-smoothstep(.035,.22,abs(dot(d,climateFront)-.16*sin(d.y*11.)));
+ float storm=max(smoothstep(.79,.995,dot(d,climateStorm0.xyz))*climateStorm0.w,max(smoothstep(.79,.995,dot(d,climateStorm1.xyz))*climateStorm1.w,smoothstep(.79,.995,dot(d,climateStorm2.xyz))*climateStorm2.w));
+ float humidity=clamp(climateParams.w-.19*abs(lat)+.24*front+.40*storm,0.,1.);
+ float cloud=clamp(.65*front+.95*storm+.35*humidity,0.,1.);
+ float temp=climateParams.y+18.-58.*lat*lat-.0045*max(0.,h);
+ float snow=1.-smoothstep(268.,276.,temp);
+ float cover=climateParams.x>1.5||climateParams.y<240.?snow*(.22+.78*humidity):0.;
+ float rain=smoothstep(.54,.91,humidity+.28*storm+.12*front)*(1.-snow);
+ float wet=climateParams.x>1.5?clamp(.55*rain+.35*humidity,0.,1.):0.;
+ return vec3(cloud,wet,cover)*step(.5,climateParams.x);
+}
+
 float scWeather(vec3 p,float seed,float clock){vec3 q=normalize(p)*8.+vec3(clock+seed,seed*.37,seed*.73);
  q+=.9*vec3(scNoise(q*.47+vec3(3,0,0)),scNoise(q*.47+vec3(0,7,0)),scNoise(q*.47+vec3(0,0,13)));
- return .6*scNoise(q)+.3*scNoise(q*2.1)+.1*scNoise(q*4.3);}
+ return clamp(.6*scNoise(q)+.3*scNoise(q*2.1)+.1*scNoise(q*4.3)+.36*(climateField(p,0.).x-.45)*step(.5,climateParams.x),0.,1.);}
 vec2 scHit(vec3 o,vec3 d,float r){float b=dot(o,d),h=r*r-dot(o-d*b,o-d*b);if(h<0.)return vec2(1e8,-1e8);float q=sqrt(h);return vec2(-b-q,-b+q);}
 vec4 scCloud(vec3 o,vec3 d,vec3 light,float limit){
  if(cloudOn<.5||cloudParams.y<=cloudParams.x)return vec4(0.);
@@ -558,7 +623,8 @@ void main(){
  for(int i=0;i<4;i++)light+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
  vec3 base=albedo.a<.5?vec3(.07,.22,.38):albedo.rgb;
  if(mapOn>.5){vec3 p=normalize(worldPos);vec2 uv=vec2(fract(.5-atan(p.z,p.x)/6.283185307),.5-asin(clamp(p.y,-1.,1.))/3.141592654);base=surfacePageOn>.5?texture(surfacePages,surfacePageTransform.xy+pageUV*surfacePageTransform.zw).rgb:texture(texture0,uv).rgb;}
- float path=length(worldPos-observer);float fog=1.-exp(-min(path,.2)*airDensity*exp(-max(0.,length(observer)-1.)/max(airScale,1e-6))*8.);vec3 haze=airTint*(.08+.92*smoothstep(-.13,.15,dot(normalize(worldPos),sun)));vec3 lit=pow(max(vec3(0.),pow(base,vec3(2.2))*light*lightGain),vec3(1./2.2));vec3 col=mix(lit,haze*pow(max(0.,solarFlux*lightGain),1./2.2),fog);vec4 cl=scCloud(observer,normalize(worldPos-observer),sun,path);col=col*(1.-cl.a)+cl.rgb*pow(max(0.,solarFlux*lightGain),1./2.2);finalColor=vec4(clamp(col,0.,1.),1.);
+ if(albedo.a>.5&&climateParams.x>.5){vec3 cw=climateField(worldPos,(length(worldPos)-1.)*climateRadius);base=mix(base,base*.73,cw.y);base=mix(base,vec3(.84,.89,.92),cw.z);}
+ float path=length(worldPos-observer);float fog=1.-exp(-min(path,.2)*airDensity*exp(-max(0.,length(observer)-1.)/max(airScale,1e-6))*8.);fog=1.-(1.-fog)*exp(-climateFog*min(path*climateRadius,12000.)*.0014);vec3 haze=airTint*(.08+.92*smoothstep(-.13,.15,dot(normalize(worldPos),sun)));vec3 lit=pow(max(vec3(0.),pow(base,vec3(2.2))*light*lightGain),vec3(1./2.2));vec3 col=mix(lit,haze*pow(max(0.,solarFlux*lightGain),1./2.2),fog);vec4 cl=scCloud(observer,normalize(worldPos-observer),sun,path);col=col*(1.-cl.a)+cl.rgb*pow(max(0.,solarFlux*lightGain),1./2.2);finalColor=vec4(clamp(col,0.,1.),1.);
 }
 )GLSL";
 void setVec(Shader s,const char* name,Vec p){const float a[]={float(p.x),float(p.y),float(p.z)};int l=GetShaderLocation(s,name);if(l>=0)SetShaderValue(s,l,a,SHADER_UNIFORM_VEC3);}
@@ -651,6 +717,12 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
  Vec light=e.actualSun.length()>0?e.actualSun.unit():sunDirection(e.sunAngle);
  const auto weather=e.exoplanet?e.exoplanet->weather():ExoWeather{.007,.010,.48,0};
  auto weatherUniforms=[&](Shader s){
+  const auto& climate=e.climate;
+  auto vec4=[&](const char* name,Vec xyz,double w){float f[]={float(xyz.x),float(xyz.y),float(xyz.z),float(w)};int loc=GetShaderLocation(s,name);if(loc>=0)SetShaderValue(s,loc,f,SHADER_UNIFORM_VEC4);};
+  vec4("climateParams",{climate.enabled?(climate.liquid?2.:1.):0.,climate.meanK,climate.declination},climate.humidity);
+  for(int i=0;i<3;++i)vec4(TextFormat("climateStorm%d",i),climate.storms[i].center,climate.storms[i].strength);
+  setVec(s,"climateFront",climate.front);setFloat(s,"climateRadius",c.radiusM);
+  setFloat(s,"climateFog",e.atmosphere?e.localWeather.fog*std::exp(-std::max(0.,c.altitude())/1500.):0.);
   setVec(s,"cloudParams",{weather.base,weather.top,weather.coverage});setFloat(s,"cloudSeed",weather.seed);
   setFloat(s,"cloudClock",e.clock);setFloat(s,"cloudOn",e.clouds&&e.atmosphere&&atmospherePreset(e.profile).clouds?1:0);
   int samples=std::clamp(e.cloudSamples,1,24);int location=GetShaderLocation(s,"cloudSamples");if(location>=0)SetShaderValue(s,location,&samples,SHADER_UNIFORM_INT);

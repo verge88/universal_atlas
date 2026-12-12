@@ -44,10 +44,28 @@ float shapeRadius(vec3 n){
 }
 float field(vec3 p){float l=length(p);return l-shapeRadius(p/max(l,1e-6));}
 vec3 display(vec3 c){c=max(c*gain,vec3(0));c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);return mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));}
+
+uniform vec4 climateParams,climateStorm0,climateStorm1,climateStorm2;
+uniform vec3 climateFront;
+uniform float climateRadius,climateFog;
+vec3 climateField(vec3 p,float h){
+ vec3 d=normalize(p);float lat=d.y-climateParams.z;
+ float front=1.-smoothstep(.035,.22,abs(dot(d,climateFront)-.16*sin(d.y*11.)));
+ float storm=max(smoothstep(.79,.995,dot(d,climateStorm0.xyz))*climateStorm0.w,max(smoothstep(.79,.995,dot(d,climateStorm1.xyz))*climateStorm1.w,smoothstep(.79,.995,dot(d,climateStorm2.xyz))*climateStorm2.w));
+ float humidity=clamp(climateParams.w-.19*abs(lat)+.24*front+.40*storm,0.,1.);
+ float cloud=clamp(.65*front+.95*storm+.35*humidity,0.,1.);
+ float temp=climateParams.y+18.-58.*lat*lat-.0045*max(0.,h);
+ float snow=1.-smoothstep(268.,276.,temp);
+ float cover=climateParams.x>1.5||climateParams.y<240.?snow*(.22+.78*humidity):0.;
+ float rain=smoothstep(.54,.91,humidity+.28*storm+.12*front)*(1.-snow);
+ float wet=climateParams.x>1.5?clamp(.55*rain+.35*humidity,0.,1.):0.;
+ return vec3(cloud,wet,cover)*step(.5,climateParams.x);
+}
+
 float exoWeatherField(vec3 p,float seed,float clock){
  vec3 q=normalize(p)*8.+vec3(clock+seed,seed*.37,seed*.73);
  q+=.9*vec3(uaNoise(q*.47+vec3(3,0,0)),uaNoise(q*.47+vec3(0,7,0)),uaNoise(q*.47+vec3(0,0,13)));
- return .6*uaNoise(q)+.3*uaNoise(q*2.1)+.1*uaNoise(q*4.3);
+ return clamp(.6*uaNoise(q)+.3*uaNoise(q*2.1)+.1*uaNoise(q*4.3)+.36*(climateField(p,0.).x-.45)*step(.5,climateParams.x),0.,1.);
 }
 bool blocked(vec3 ray,float hit){
  for(int j=0;j<15;j++){
@@ -193,6 +211,7 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  auto profile=minor?minorVisual(o):MinorVisual{};if(!minor)profile.irregular=0.;
  const auto air=exo?atmospherePreset(exo->atmosphereProfile()):Atmosphere{};
  const auto weather=exo&&clouds?exo->weather():ExoWeather{};
+ const auto climate=exo?exoClimate(*exo,jd):ClimateFrame{};
  const bool envelope=exo&&atmosphere&&(air.rayleigh.length()>0||air.mie>0);
  double bound=minor?minorBound(profile):envelope?1.+std::max(air.height,weather.top):1.;
  Texture2D observed{};
@@ -227,6 +246,10 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  double peak=std::max({air.rayleigh.x,air.rayleigh.y,air.rayleigh.z,1.});
  v(shader_,"exoAirTint",air.rayleigh/peak);v(shader_,"exoCloudParams",{weather.base,weather.top,weather.coverage});
  scalar(shader_,"exoBound",bound);scalar(shader_,"exoAirScale",air.scaleR);scalar(shader_,"exoAirDensity",envelope?(peak+air.mie)*2.:0.);
+ auto climate4=[&](const char* name,Vec xyz,double w){float f[]={float(xyz.x),float(xyz.y),float(xyz.z),float(w)};int loc=GetShaderLocation(shader_,name);if(loc>=0)SetShaderValue(shader_,loc,f,SHADER_UNIFORM_VEC4);};
+ climate4("climateParams",{climate.enabled?(climate.liquid?2.:1.):0.,climate.meanK,climate.declination},climate.humidity);
+ for(int i=0;i<3;++i)climate4(TextFormat("climateStorm%d",i),climate.storms[i].center,climate.storms[i].strength);
+ v(shader_,"climateFront",climate.front);
  scalar(shader_,"exoCloudSeed",weather.seed);scalar(shader_,"exoClock",exoWeatherClock(jd));int cloudSteps=cloudQuality<=0?12:cloudQuality==1?20:32;
  SetShaderValue(shader_,GetShaderLocation(shader_,"exoCloudSteps"),&cloudSteps,SHADER_UNIFORM_INT);
  scalar(shader_,"flux",flux);scalar(shader_,"gain",std::exp2(ev)*(solid&&adaptive?1./flux:1.));

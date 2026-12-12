@@ -67,6 +67,7 @@ ExoSurface exoplanetSurface(const Object& o){
  ExoSurface m;std::uint32_t s=2166136261u;for(unsigned char ch:o.id){s^=ch;s*=16777619u;}m.seed=hash(s);
  m.radiusAssumed=!(std::isfinite(o.radiusKm)&&o.radiusKm>0);
  m.radiusM=m.radiusAssumed?6371000.:o.radiusKm*1000.;
+ m.yearDays=o.periodDays>0?o.periodDays:o.orbitAu>0?365.25*std::pow(o.orbitAu,1.5):365.25;
  m.temperatureAssumed=!(o.temperatureK>0&&o.hostRadiusKm>0&&o.orbitAu>0);
  if(!m.temperatureAssumed){
   // Zero greenhouse, Bond albedo .3, uniform redistribution; not a measured climate.

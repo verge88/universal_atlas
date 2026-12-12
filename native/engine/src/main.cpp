@@ -57,6 +57,27 @@ struct ExoTransitionTarget {
   EndTextureMode();DrawTexturePro(target.texture,{0,0,float(target.texture.width),-float(target.texture.height)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{0,0},0,Color{255,255,255,static_cast<unsigned char>(std::lround(255*std::clamp(opacity,0.,1.)))});
  }
 };
+// Camera-near precipitation is an illustrative screen-space particle layer.
+static void drawPrecipitation(const SurfaceCamera& view,const PlanetEffects& e,double animation){
+ if(!e.climate.enabled||!e.atmosphere||!e.clouds||view.altitude()>3000.)return;
+ double fade=std::exp(-std::max(0.,view.altitude())/900.);
+ int w=GetRenderWidth(),h=GetRenderHeight();
+ double rain=e.localWeather.rain*fade,snow=e.localWeather.snow*fade;
+ double wind=e.localWeather.wind.dot(view.forward().cross(view.viewUp()).unit());
+ auto fract=[](double x){return x-std::floor(x);};
+ auto particles=[&](double amount,bool frozen){
+  int count=int(amount*(e.scatterQuality==0?180:e.scatterQuality==1?380:720));
+  for(int i=0;i<count;++i){
+   double q=fract(std::sin(i*127.1+13.7)*43758.5453),r=fract(std::sin(i*311.7+7.3)*19471.31);
+   double speed=frozen?.14+.13*q:1.2+.65*q;
+   double y=fract(r+animation*speed)*h,x=fract(q+animation*wind*(frozen?.003:.0015))*w;
+   float alpha=float(std::clamp(amount*.52,0.,.65));
+   if(frozen)DrawCircleV({float(x),float(y)},float(1.1+1.6*q),Fade(Color{225,235,247,255},alpha));
+   else DrawLineEx({float(x),float(y)},{float(x+wind*.22),float(y+9+q*12)},1.2f,Fade(Color{155,181,205,255},alpha));
+  }
+ };
+ particles(rain,false);particles(snow,true);
+}
 static std::ofstream diagnostic;
 static std::mutex diagnosticMutex;
 static void logMessage(int level,const char* format,va_list args){
@@ -1031,6 +1052,7 @@ int main(int argc,char** argv){
     auto drawTerrainFrame=[&](const SurfaceCamera& view,PlanetEffects renderEffects,double alpha,bool preview){
      renderEffects.exposure=prefs.exposure;renderEffects.bloom=prefs.bloom;renderEffects.materialDetail=prefs.materialDetail;
      renderEffects.surfaceScatter=prefs.materialDetail&&!safeLaunch;renderEffects.scatterQuality=quality;
+     if(renderEffects.exoplanet){renderEffects.climate=exoClimate(*renderEffects.exoplanet,jd);renderEffects.localWeather=sampleClimate(renderEffects.climate,view.radial(),view.groundRadius()-view.radiusM);}
      renderEffects.compatibility=prefs.compatibility;renderEffects.gpuTerrain=prefs.gpuTerrain&&!safeLaunch;renderEffects.virtualTextures=prefs.virtualTextures&&!safeLaunch;renderEffects.textureCacheMiB=prefs.textureCacheMiB;
      renderEffects.pathTracing=prefs.pathTracing&&!safeLaunch;renderEffects.pathBounces=prefs.pathBounces;renderEffects.pathScale=std::min(prefs.pathScale,quality==0?.50:quality==1?.75:1.);renderEffects.pathReflected=prefs.reflectedLight;
 
@@ -1044,6 +1066,7 @@ int main(int argc,char** argv){
      bool ok=true;
      try{renderer.terrain(view,prefs.compatibility&&!renderEffects.pathTracing&&!renderEffects.gpuTerrain?std::min<std::size_t>(patchBudget,48):patchBudget,renderEffects);}
      catch(const std::exception& e){TraceLog(LOG_WARNING,"Planet render exception: %s",e.what());ok=false;}
+     if(ok&&!preview&&!safeLaunch&&!renderEffects.pathTracing)drawPrecipitation(view,renderEffects,GetTime());
      if(hdr)planetHdr.end(prefs.exposure,prefs.bloom,1.5,ok?alpha:0.);
      if(ldr)transitionTarget.end(ok?alpha:0.);
      return ok;
@@ -1114,7 +1137,7 @@ int main(int argc,char** argv){
     }
     Camera2D uiCamera{};uiCamera.zoom=uiZoom;BeginMode2D(uiCamera);
     if(hud){
-     DrawRectangle(12,12,358,black?316:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.6",24,24,20,RAYWHITE);
+     DrawRectangle(12,12,358,black?316:terrain&&effects.exoplanet?321:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.6",24,24,20,RAYWHITE);
      uiText(black?"Schwarzschild black hole":deep?(evolution?"Stellar evolution lab":deepName(deepKind)):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
      uiText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);uiText("5 Terrain  6 Deep  7 Black hole  8 Universe  9 Evolution",24,99,15,LIGHTGRAY);
      uiText("WASD QE fly | RMB look | Shift boost",24,120,14,LIGHTGRAY);uiText("Wheel speed | Home local | H HUD",24,140,14,LIGHTGRAY);
@@ -1149,6 +1172,9 @@ int main(int argc,char** argv){
         auto sample=drainage->sample(surface.radial());double bed=model.height(surface.radial()),depth=surface.ocean?model.waterDepth(surface.radial(),bed):0.;
         uiText(TextFormat("Basin %d | runoff %.1f | water %.0f m",sample.basin,sample.runoff,depth),24,286,12,ORANGE);
        }else uiText(TextFormat("Model climate %.0f K%s | %s",model.temperatureK,model.temperatureAssumed?" (assumed)":" (equilibrium)",model.radiusAssumed?"assumed radius":"catalog/model radius"),24,286,12,ORANGE);
+      }
+      if(effects.exoplanet){auto cf=exoClimate(*effects.exoplanet,jd);auto cw=sampleClimate(cf,surface.radial(),surface.groundRadius()-surface.radiusM);
+       if(cf.enabled){uiText(TextFormat("Weather %.0f K | wind %.1f m/s | %s",cw.temperatureK,cw.wind.length(),cw.snow>.12?"snow":cw.rain>.12?"rain":cw.fog>.12?"fog":"clear"),24,306,12,SKYBLUE);uiText("Space: time / [ ]: season and weather rate",24,321,12,LIGHTGRAY);}
       }
       uiText(renderer.terrainPathActive()?TextFormat("Terrain path | %d spp | %zu patches",renderer.terrainPathSamples(),renderer.terrainTiles()):TextFormat("%s LOD %zu patches | %zu props",renderer.terrainGpuActive()?"GPU":"CPU",renderer.terrainTiles(),renderer.terrainScatterCount()),24,204,13,LIGHTGRAY);
       uiText(effects.exoplanet?"P descend | O/B orbit":"P descend | O orbit | B return | N seed",24,225,13,LIGHTGRAY);

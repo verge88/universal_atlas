@@ -12,16 +12,17 @@ in vec3 vertexPosition,vertexNormal;
 in vec2 vertexTexCoord;
 in vec4 vertexColor;
 uniform mat4 mvp;
-uniform vec3 anchorDelta;
+uniform vec3 anchorDelta,windDirection;
+uniform float windStrength,snowCover;
 uniform float windClock;
 out vec3 n,base;
 out float dist,range;
 void main(){
  vec3 p=vertexPosition;
  float phase=dot(p,vec3(.11,.07,.13))+windClock*1.7;
- p+=vertexTexCoord.y*vec3(sin(phase)*.16,0.,cos(phase*.83)*.11);
+ p+=vertexTexCoord.y*(vec3(sin(phase)*.16,0.,cos(phase*.83)*.11)+windDirection*windStrength*(.65+.35*sin(phase)));
  gl_Position=mvp*vec4(p,1.);
- n=vertexNormal;base=vertexColor.rgb;dist=length(p+anchorDelta);range=vertexTexCoord.x;
+ n=vertexNormal;base=mix(vertexColor.rgb,vec3(.84,.89,.92),snowCover*.65);dist=length(p+anchorDelta);range=vertexTexCoord.x;
 }
 )GLSL";
 constexpr const char* fs=R"GLSL(#version 330 core
@@ -123,8 +124,8 @@ void VegetationGpu::draw(const SurfaceCamera& cam,double scale,const PlanetEffec
  Vec delta=anchor_-cam.position,sun=e.actualSun.length()>0?e.actualSun.unit():sunDirection(e.sunAngle);
  auto vec=[&](const char* name,Vec v){float a[]={float(v.x),float(v.y),float(v.z)};SetShaderValue(shader_,GetShaderLocation(shader_,name),a,SHADER_UNIFORM_VEC3);};
  auto scalar=[&](const char* name,double v){float f=float(v);SetShaderValue(shader_,GetShaderLocation(shader_,name),&f,SHADER_UNIFORM_FLOAT);};
- vec("anchorDelta",delta);vec("sun",sun);vec("airTint",{.23,.38,.55});
- scalar("windClock",std::fmod(GetTime(),4096.));scalar("lightGain",std::clamp(e.lighting.solar*e.lighting.gain,0.,16.));scalar("exposure",e.exposure);scalar("linearOutput",e.hdr?1.:0.);scalar("fogDensity",e.atmosphere?.00010:0.);
+ vec("anchorDelta",delta);vec("sun",sun);vec("windDirection",e.localWeather.wind.unit());scalar("windStrength",std::min(.6,e.localWeather.wind.length()*.018));scalar("snowCover",e.localWeather.snowCover);vec("airTint",{.23,.38,.55});
+ scalar("windClock",std::fmod(GetTime(),4096.));scalar("lightGain",std::clamp(e.lighting.solar*e.lighting.gain,0.,16.));scalar("exposure",e.exposure);scalar("linearOutput",e.hdr?1.:0.);scalar("fogDensity",e.atmosphere?.00010+.0014*e.localWeather.fog:0.);
  Matrix transform=MatrixIdentity();transform.m0=transform.m5=transform.m10=float(scale);transform.m12=float(delta.x*scale);transform.m13=float(delta.y*scale);transform.m14=float(delta.z*scale);
  rlDisableBackfaceCulling();DrawMesh(mesh_,material_,transform);rlEnableBackfaceCulling();
 }

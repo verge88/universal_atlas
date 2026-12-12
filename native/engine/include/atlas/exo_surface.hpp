@@ -14,7 +14,7 @@ enum class ExoBiome {airless,desert,temperate,ocean,ice,volcanic,gas};
 struct ExoSurface {
  std::uint32_t seed{};
  ExoBiome biome=ExoBiome::airless;
- double radiusM=6371000,temperatureK=250,irradiance=1;
+ double radiusM=6371000,temperatureK=250,irradiance=1,yearDays=365.25;
  bool radiusAssumed=true,temperatureAssumed=true;
  bool solid()const{return biome!=ExoBiome::gas;}
  bool ocean()const{return biome==ExoBiome::temperate||biome==ExoBiome::ocean;}
