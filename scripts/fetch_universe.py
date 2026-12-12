@@ -2,6 +2,9 @@
 import argparse
 import concurrent.futures
 import csv
+import gzip
+import zipfile
+import re
 import io
 import json
 import math
@@ -11,10 +14,10 @@ import urllib.request
 import urllib.error
 
 from scripts.catalog import record, ROOT
-from scripts.galaxies import H0, OM, C
+from scripts.galaxies import H0, OM, C, download as sdss_download, query as sdss_query
 
-VIZIER = "https://tapvizier.cds.unistra.fr/TAPVizieR/tap/sync"
-SIMBAD = "https://simbad.cds.unistra.fr/simbad/sim-tap/sync"
+VIZIER = "https://tapvizier1.cds.unistra.fr/TAPVizieR/tap/sync"
+SIMBAD = "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync"
 # Comoving radial distances: integrate in log(1+z) for a uniform high-z grid.
 STEP = math.log1p(20) / 8192
 def integrand(u):
@@ -36,7 +39,7 @@ def tap(endpoint, query, limit):
     body = urllib.parse.urlencode(dict(REQUEST="doQuery", LANG="ADQL", FORMAT="csv",
                                       QUERY=query, MAXREC=limit)).encode()
     req = urllib.request.Request(endpoint, data=body, headers={"User-Agent":"UniversalAtlas/0.12"})
-    with urllib.request.urlopen(req, timeout=100) as response:
+    with urllib.request.urlopen(req, timeout=45) as response:
         reader = csv.DictReader(io.StringIO(response.read().decode("utf-8-sig")))
         if not reader.fieldnames or not any(k.lower() in ("name","column_name","main_id") for k in reader.fieldnames):
             raise ValueError("Unexpected TAP CSV response")
@@ -151,7 +154,7 @@ def simbad_record(row):
         o["note"]="Published distance; SIMBAD type "+row["otype"]
     return o
 
-def fetch(source):
+def fetch_vizier(source):
     coords=dict(ra=field("RAJ2000","RA_ICRS","RA2000","RA"),dec=field("DEJ2000","DE_ICRS","DE2000","DEC"))
     if source=="hecate":
         rows=vizier_rows("J/MNRAS/506/1896/hecate",dict(coords,name=field("PGC"),common=field("Name","ObjName","objname",required=False),
@@ -189,7 +192,190 @@ def fetch(source):
         raise ValueError(f"{source}: unexpectedly small result ({len(objects)})")
     return list(objects.values())
 
-MINIMUM={"hecate":1000,"galaxy_clusters":100,"quasars":1000,"star_clusters":100,"pulsars":100,"simbad":10}
+# Published archives and pinned survey mirrors are independent of live TAP availability.
+def public_bytes(url,timeout=65):
+    req=urllib.request.Request(url,headers={"User-Agent":"UniversalAtlas/0.12"})
+    with urllib.request.urlopen(req,timeout=timeout) as response:
+        return response.read()
+
+def nanograv_galaxies():
+    url="https://raw.githubusercontent.com/nanograv/nanograv_galaxy_catalog_2MRS/75fde1a9378ac072a6e49eb6c43f686d01d2c767/Galaxy_properties_test.txt"
+    for row in public_bytes(url).decode("ascii").splitlines():
+        parts=row.split()
+        if len(parts)<2:
+            continue
+        ident=parts[0]
+        match=re.fullmatch(r"(\d{2})(\d{2})(\d{4})([+-])(\d{2})(\d{2})(\d{3})",ident)
+        dist=positive(parts[1])
+        if not match or not dist:
+            continue
+        h,m,s,sign,dd,dm,ds=match.groups()
+        ra=15*(int(h)+int(m)/60+int(s)/100/3600)
+        dec=(int(dd)+int(dm)/60+int(ds)/10/3600)*(-1 if sign=="-" else 1)
+        o=record("2MASS "+ident,"2MASS J"+ident,"galaxy",ra,dec,dist*1e6,
+                 "NANOGrav 2MRS / Arzoumanian et al. 2021")
+        if o:
+            o["distance_type"]="published distance estimate, Mpc"
+            yield o
+
+def lambert_groups():
+    url="https://raw.githubusercontent.com/TrystanScottLambert/2MRS_GroupCatalog_Dash/b9ebb79b3f7c1c75bd4bf4738dbbcff5df0af8de/Table1.csv"
+    for row in csv.DictReader(io.StringIO(public_bytes(url).decode("utf-8-sig"))):
+        dist=positive(row.get("Co_Moving_Distance"))
+        if not dist or not row.get("Group_ID"):
+            continue
+        name="2MRS Group "+row["Group_ID"]
+        common=row.get("Other Names","").strip()
+        o=record(name,common if common not in ("","-") else name,"galaxy_cluster",row.get("Ra"),row.get("Dec"),dist*1e6,
+                 "2MRS galaxy groups / Lambert et al. 2020")
+        if o:
+            o["distance_type"]="catalogue comoving distance (Mpc)"
+            size=positive(row.get("R200"))
+            if size:
+                o["extent_pc"]=size*1e6
+            o["note"]="Galaxy group or cluster; catalogued members: "+row.get("Nmem","unknown")
+            yield o
+
+def ucc_clusters():
+    url="https://raw.githubusercontent.com/ucc23/ucc/20ce90ee94799012718d602493f5c3270f0ae0c3/assets/clusters_26061511.csv.gz"
+    for row in csv.DictReader(io.StringIO(gzip.decompress(public_bytes(url)).decode("utf-8-sig"))):
+        dist=positive(row.get("dist"))
+        if row.get("bad_oc")!="n":
+            continue
+        if dist:
+            dist*=1000
+        else:
+            dist=positive(row.get("dist_plx_pc"))
+        name=row.get("Name","").strip()
+        if not name or not dist:
+            continue
+        o=record("UCC "+name,name,"cluster",row.get("RA_ICRS"),row.get("DE_ICRS"),dist,
+                 "Unified Cluster Catalogue / Perren et al. 2023")
+        if o:
+            o["distance_type"]="UCC cluster distance estimate"
+            yield o
+
+def mirrored_pulsars():
+    url="https://raw.githubusercontent.com/SevenSpheres/atnf-pulsars/8060344a83a39099dcd032c4295905fdb0be58e4/atnf_pulsars.csv"
+    reader=csv.reader(io.StringIO(public_bytes(url).decode("utf-8-sig")))
+    header=next(reader)
+    if not all(k in header for k in ("PSRJ","RAJD","DECJD","DIST")):
+        raise ValueError("Unexpected ATNF export schema")
+    for row in reader:
+        if len(row)<len(header):
+            continue
+        data={alias:row[header.index(k)].strip() for alias,k in
+              (("name","PSRJ"),("ra","RAJD"),("dec","DECJD"),("period","P0"),("distance","DIST"))}
+        o=pulsar_record(data)
+        if o:
+            yield o
+
+def milliquas_archive():
+    data=public_bytes("https://quasars.org/milliquas.zip",timeout=120)
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        member=next((n for n in archive.namelist() if n.lower().endswith("milliquas.txt")),None)
+        if member is None:
+            raise ValueError("Missing Milliquas catalogue")
+        with archive.open(member) as lines:
+            for i,line in enumerate(lines):
+                line=line.decode("ascii",errors="replace")
+                if len(line)<96 or line[51:55].strip()[:1] not in ("Q","A","B","K","N"):
+                    continue
+                # Keep all sources with z>=3 and a deterministic 1-in-5 sample
+                # of the lower-redshift rows, retaining all sky sectors.
+                z=positive(line[76:82].strip())
+                if not z or (z<3 and i%5):
+                    continue
+                o=cosmological_record(dict(name=line[25:50].strip(),ra=line[:11],dec=line[12:23],z=str(z)),
+                                      "quasar","Milliquas v8 / Flesch 2023")
+                if o:
+                    yield o
+
+def sdss_quasars():
+    for lo in range(0,360,60):
+        sql=sdss_query(lo,lo+60,5000).replace("class='GALAXY'","class='QSO'").replace("0.005 AND 0.8","0.005 AND 7.5")
+        data=sdss_download(sql).decode("utf-8-sig")
+        lines=[l for l in data.splitlines() if l.strip() and not l.startswith("#")]
+        for row in csv.DictReader(lines):
+            if not row.get("sid","").isdigit():
+                continue
+            o=cosmological_record(dict(name="SDSS "+row["sid"],ra=row.get("ra"),dec=row.get("dec"),z=row.get("z")),
+                                  "quasar","SDSS DR17 quasars / SpecObj")
+            if o:
+                yield o
+
+def sexagesimal(value,hours=False):
+    sign=-1 if value.startswith("-") else 1
+    a,b,c=map(float,value.lstrip("+-").split(":"))
+    return sign*(a+b/60+c/3600)*(15 if hours else 1)
+
+def open_ngc():
+    # Expansion distances in kpc from Frew, Parker & Bojicic 2016, Table 6.
+    # Only finite estimates, no lower limits. Coordinates and angular sizes
+    # come from the independently maintained OpenNGC catalogue.
+    pn={"IC0418":1.3,"IC2448":2.2,"NGC2392":1.3,"NGC3132":1.2,"NGC3242":.78,
+        "NGC3918":1.45,"NGC5882":1.72,"NGC5979":2.0,"NGC6210":2.1,"NGC6302":1.17,
+        "NGC6543":1.55,"NGC6572":2.0,"NGC6578":2.90,"NGC6720":.72,"NGC6826":2.1,
+        "NGC6881":1.6,"NGC6884":3.30,"NGC6891":2.9,"NGC7009":1.45,"NGC7027":.92,"NGC7662":1.19}
+    url="https://raw.githubusercontent.com/mattiaverga/OpenNGC/be3cd6c5498806a2fbb2f7e0452ef802dbb02be0/database_files/NGC.csv"
+    for row in csv.DictReader(io.StringIO(public_bytes(url).decode("utf-8-sig")),delimiter=";"):
+        name=row.get("Name","")
+        try:
+            ra,dec=sexagesimal(row["RA"],True),sexagesimal(row["Dec"])
+        except (ValueError,KeyError,AttributeError):
+            continue
+        if name in pn:
+            ident="M57" if name=="NGC6720" else name
+            o=record(ident,row.get("Common names") or name,"nebula",ra,dec,pn[name]*1000,
+                     "OpenNGC (CC BY-SA 4.0) / Frew et al. 2016")
+            if o:
+                o["distance_type"]="published expansion distance (Table 6)"
+        elif row.get("Type")=="G" and positive(row.get("Redshift")) and float(row["Redshift"])>=.005:
+            o=cosmological_record(dict(name=name,ra=ra,dec=dec,z=row["Redshift"]),"galaxy",
+                                  "OpenNGC (CC BY-SA 4.0) / NED/SDSS")
+            if o:
+                o["id"]=name
+                o["name"]=row.get("Common names") or name
+                aliases=[]
+                for token in row.get("Identifiers","").split(","):
+                    token=token.strip()
+                    match=re.fullmatch(r"2MASX J([0-9]{8}[+-][0-9]{7})",token)
+                    if match:
+                        aliases.append("2MASS "+match.group(1))
+                    if token.startswith("PGC ") and token[4:].isdigit():
+                        aliases.append("PGC "+str(int(token[4:])))
+                o["aliases"]=aliases
+        else:
+            continue
+        if o:
+            angular=positive(row.get("MajAx"))
+            if angular and angular<120:
+                o["extent_pc"]=o["distance"]*math.tan(math.radians(angular/120))
+            yield o
+
+def fetch(source):
+    alternatives={
+        "hecate":[lambda:fetch_vizier(source),nanograv_galaxies],
+        "galaxy_clusters":[lambda:fetch_vizier(source),lambert_groups],
+        "star_clusters":[ucc_clusters,lambda:fetch_vizier(source)],
+        "pulsars":[mirrored_pulsars,lambda:fetch_vizier(source)],
+        "quasars":[milliquas_archive,sdss_quasars,lambda:fetch_vizier(source)],
+        "simbad":[lambda:fetch_vizier(source)],
+        "open_ngc":[open_ngc]
+    }
+    errors=[]
+    for acquire in alternatives[source]:
+        try:
+            items={o["id"]:o for o in acquire()}
+            if len(items)<MINIMUM[source]:
+                raise ValueError(f"Only {len(items)} valid records")
+            return list(items.values())
+        except (OSError,ValueError,RuntimeError,KeyError,zipfile.BadZipFile) as error:
+            errors.append(str(error))
+            print(f"{source}: source attempt failed: {error}",flush=True)
+    raise RuntimeError("; ".join(errors))
+
+MINIMUM={"hecate":1000,"galaxy_clusters":100,"quasars":1000,"star_clusters":100,"pulsars":100,"simbad":10,"open_ngc":20}
 
 def update(source, directory):
     path=directory/(source+".json")
@@ -198,7 +384,7 @@ def update(source, directory):
         temp=path.with_suffix(".tmp")
         temp.write_text(json.dumps({"objects":objects},ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
         temp.replace(path)
-        return f"{source}: {len(objects)} fresh"
+        return f"{source}: {len(objects)} fresh | {objects[0]['source']}"
     except (OSError,ValueError,RuntimeError,KeyError) as error:
         return f"{source}: {'cached' if path.exists() else 'unavailable'} ({error})"
 
@@ -209,9 +395,10 @@ def main():
     args=parser.parse_args()
     args.directory.mkdir(parents=True,exist_ok=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        results=list(pool.map(lambda s:update(s,args.directory),args.source or MINIMUM))
-    for result in results:
-        print(result,flush=True)
+        results=[]
+        futures=[pool.submit(update,s,args.directory) for s in (args.source or MINIMUM)]
+        for future in concurrent.futures.as_completed(futures):
+            result=future.result();results.append(result);print(result,flush=True)
     (args.directory/"status.txt").write_text(" | ".join(r.split(" (")[0] for r in results),encoding="utf-8")
 
 if __name__=="__main__":

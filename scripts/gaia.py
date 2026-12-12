@@ -97,5 +97,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--limit", type=int, default=50000)
     p.add_argument("--output", type=Path, default=ROOT/"build/gaia.json")
+    p.add_argument("--distant", action="store_true", help="Sample high-S/N Gaia parallaxes from 1 to 20 kpc")
     args = p.parse_args()
-    build(args.limit, args.output)
+    build(args.limit, args.output,args.distant)

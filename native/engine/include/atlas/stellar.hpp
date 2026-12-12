@@ -20,6 +20,7 @@ inline Vec stellarColor(double t){
 }
 inline double stellarTemperature(const Object& o){
  if(o.id=="Sun")return solarTemperature;
+ if(o.temperatureK>0)return o.temperatureK;
  if(o.colorIndex<90)return bvTemperature(o.colorIndex);
  return 0.; // Gaia BP-RP is not Johnson B-V.
 }
@@ -35,6 +36,7 @@ inline Vec stellarEmissionTint(const Object& o){
 }
 inline double estimatedRadiusPc(const Object& o){
  if(o.id=="Sun")return solarRadiusKm/(auKm*pcAu);
+ if(o.radiusKm>0)return o.radiusKm/(auKm*pcAu);
  double t=stellarTemperature(o);
  if(!(o.luminositySolar>0&&t>0))return 0.;
  return solarRadiusKm/(auKm*pcAu)*std::sqrt(o.luminositySolar)*std::pow(solarTemperature/t,2);

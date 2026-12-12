@@ -11,3 +11,6 @@ A1656	Coma Cluster (Abell 1656)	galaxy_cluster	194.7	27.9	102228137	Einasto et a
 A1367	Leo Cluster (Abell 1367)	galaxy_cluster	176.2	20	97991010	Einasto et al. 2025 A&A 704 A151 Table 1	Center and redshift z=0.023; comoving flat LCDM H0=70, Omega_m=0.3
 A1185	Abell 1185	galaxy_cluster	167.6	28.4	144491659	Einasto et al. 2025 A&A 704 A151 Table 1	Center and redshift z=0.034; comoving flat LCDM H0=70, Omega_m=0.3
 Milliquas v8 3C 273	3C 273	quasar	187.277916	2.052388	651947151	SIMBAD ICRS / literature redshift	Rounded z=0.158; comoving flat LCDM H0=70, Omega_m=0.3; https://simbad.u-strasbg.fr/simbad/sim-basic?Ident=3C273
+Gaia BH1	Gaia BH1	black_hole	262.17120816	-0.581099202	478	ESA Gaia / El-Badry et al. 2023	Confirmed binary; approximate heliocentric distance; BH mass 9.62 solar masses; https://www.esa.int/media/gaia-black-holes
+Gaia BH2	Gaia BH2	black_hole	207.56971624	-59.239005	1165	ESA Gaia / El-Badry et al. 2023	Confirmed binary; approximate heliocentric distance; BH mass 8.94 solar masses; https://www.esa.int/media/gaia-black-holes
+Gaia BH3	Gaia BH3	black_hole	294.827852301	-14.390190869	591	ESA Gaia / Gaia Collaboration 2024	Confirmed binary; approximate heliocentric distance; BH mass 32.7 solar masses; https://www.esa.int/media/gaia-black-holes

@@ -32,6 +32,9 @@ struct Object {
  double apparentMagnitude=99,absoluteMagnitude=99,gaiaColor=99;
  double radiusKm=0;
  double extentPc=0, morphology=99;
+ std::string hostName;
+ double orbitAu=0,periodDays=0,eccentricity=-1,inclinationDeg=-1;
+ double hostRadiusKm=0,temperatureK=0;
 };
 Vec cartesian(double ra,double dec,double distance);
 std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t limit=5000000);

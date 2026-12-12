@@ -85,19 +85,19 @@ void v(Shader s,const char* n,Vec p){float a[]={float(p.x),float(p.y),float(p.z)
 void scalar(Shader s,const char* n,double x){float a=float(x);SetShaderValue(s,GetShaderLocation(s,n),&a,SHADER_UNIFORM_FLOAT);}
 }
 AdditionalGpu::~AdditionalGpu(){if(shader_.id)UnloadShader(shader_);}
-bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev,bool adaptive,std::span<const OpaqueSphere> blockers){
- if(failed_)return false;bool minor=isMinor(o.kind);
- double radius=minor?o.radiusKm/(auKm*pcAu):illustrationRadiusPc(o);
+bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev,bool adaptive,std::span<const OpaqueSphere> blockers,Vec lamp){
+ if(failed_)return false;bool planet=o.kind==Kind::exoplanet;bool solid=isMinor(o.kind)||planet;
+ double radius=solid?o.radiusKm/(auKm*pcAu):illustrationRadiusPc(o);
  if(radius<=0)return false;
  Vec f=cam.forward(),r=cam.right(),u=cam.up(),d=o.position-cam.position,c{d.dot(r),d.dot(u),d.dot(f)};
- if(minor&&d.length()<=radius)return false;
+ if(solid&&d.length()<=radius)return false;
  if(c.z>0&&radius*h/(2*std::tan(pi/6)*c.z)<3.)return false;
  auto bounds=bodyBounds(c,radius,w,h);if(!bounds)return false;
  if(!shader_.id){shader_=LoadShaderFromMemory(nullptr,fs);if(!shader_.id||shader_.id==rlGetShaderIdDefault()){shader_={};failed_=true;TraceLog(LOG_WARNING,"Additional body shader unavailable; markers retained");return false;}TraceLog(LOG_INFO,"Additional object volume/surface shader ready");}
- int shape=o.kind==Kind::asteroid?0:o.kind==Kind::dwarf?1:o.kind==Kind::comet?2:o.kind==Kind::cluster?4:o.kind==Kind::galaxy?(o.morphology<0?8:7):o.kind==Kind::galaxyCluster?9:o.id=="M57"?5:o.id=="M1"?6:3;
- Vec tint=shape==1?Vec{.57,.47,.35}:shape==2?Vec{.21,.19,.17}:shape==0?Vec{.36,.32,.28}:Vec{1.,.22,.48};
+ int shape=planet?0:o.kind==Kind::asteroid?0:o.kind==Kind::dwarf?1:o.kind==Kind::comet?2:o.kind==Kind::cluster?4:o.kind==Kind::galaxy?(o.morphology<0?8:7):o.kind==Kind::galaxyCluster?9:o.id=="M57"?5:o.id=="M1"?6:3;
+ Vec tint=planet?Vec{.35,.52,.72}:shape==1?Vec{.57,.47,.35}:shape==2?Vec{.21,.19,.17}:shape==0?Vec{.36,.32,.28}:Vec{1.,.22,.48};
  float packed[15*4]{};int count=0;
- if(minor)for(const auto& body:blockers){
+ if(solid)for(const auto& body:blockers){
   if(count==15)break;Vec p=(body.center-cam.position)/radius;
   packed[count*4]=float(p.dot(r));packed[count*4+1]=float(p.dot(u));packed[count*4+2]=float(p.dot(f));packed[count*4+3]=float(body.radius/radius);++count;
  }
@@ -106,9 +106,9 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};
  SetShaderValue(shader_,GetShaderLocation(shader_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
  SetShaderValue(shader_,GetShaderLocation(shader_,"shape"),&shape,SHADER_UNIFORM_INT);
- v(shader_,"center",c/radius);v(shader_,"axisRight",r);v(shader_,"axisUp",u);v(shader_,"axisForward",f);v(shader_,"sun",(o.position*-1).unit());v(shader_,"tint",tint);
- double flux=minor?1./std::max(1e-12,std::pow(o.position.length()*pcAu,2)):1.;
- scalar(shader_,"flux",flux);scalar(shader_,"gain",std::exp2(ev)*(minor&&adaptive?1./flux:1.));
+ v(shader_,"center",c/radius);v(shader_,"axisRight",r);v(shader_,"axisUp",u);v(shader_,"axisForward",f);v(shader_,"sun",(lamp-o.position).unit());v(shader_,"tint",tint);
+ double flux=solid&&!planet?1./std::max(1e-12,std::pow(o.position.length()*pcAu,2)):1.;
+ scalar(shader_,"flux",flux);scalar(shader_,"gain",std::exp2(ev)*(solid&&adaptive?1./flux:1.));
  scalar(shader_,"seed",double(deepSeed(o.id)%8192u)*.031);
  BeginShaderMode(shader_);DrawRectangleRec({float(bounds->x0),float(bounds->y0),float(bounds->x1-bounds->x0),float(bounds->y1-bounds->y0)},WHITE);EndShaderMode();return true;
 }

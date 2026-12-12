@@ -5,6 +5,8 @@ from pathlib import Path
 from scripts.fetch_universe import redshift_pc, galaxy_record, cosmological_record, cluster_record, pulsar_record, simbad_record
 from scripts.export_native import export
 from scripts.gaia import query, convert
+from scripts import fetch_universe as universe
+from unittest.mock import patch
 
 class ObservedCatalogTests(unittest.TestCase):
     def test_distances(self):
@@ -36,6 +38,18 @@ class ObservedCatalogTests(unittest.TestCase):
             self.assertEqual(counts["galaxy"],1)
             self.assertEqual(counts["quasar"],1)
             self.assertIn("ExtentPc=", (root/"catalog.tsv").read_text())
+    def test_published_mirrors(self):
+        with patch.object(universe,"public_bytes",return_value=b"00424433+4116074 0.82 8.15 4.22e-15 1 1\n"):
+            item=next(universe.nanograv_galaxies())
+            self.assertAlmostEqual(item["ra"],10.684708,places=5)
+            self.assertAlmostEqual(item["distance"],820000)
+        with patch.object(universe,"public_bytes",return_value=b"Group_ID,Other Names,Ra,Dec,Nmem,Co_Moving_Distance,R200\n1,-,10,20,5,133.5,0.53\n"):
+            item=next(universe.lambert_groups())
+            self.assertEqual(item["distance"],133500000)
+            self.assertEqual(item["extent_pc"],530000)
+        with patch.object(universe,"public_bytes",return_value=b"#,NAME,,PSRJ,,RAJD,,DECJD,,P0,,,DIST,\n1,J0002+6216,ref,J0002+6216,ref,0.74238,0.1,62.26928,0.1,.115,0.1,ref,6.357,\n"):
+            item=next(universe.mirrored_pulsars())
+            self.assertAlmostEqual(item["distance"],6357)
     def test_distant_gaia(self):
         self.assertIn("parallax < 1",query(100000,True))
         row=dict(source_id="9007199254740993",ra="0",dec="0",parallax=".1",parallax_over_error="10",phot_g_mean_mag="12")

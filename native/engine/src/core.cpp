@@ -13,7 +13,7 @@ Vec cartesian(double ra,double dec,double d){
 }
 std::string lowercase(std::string s){for(char& c:s)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return s;}
 const char* kindName(Kind k){
- static const char* names[]={"Stars","Exoplanets","Galaxies","Nebulae","Asteroids","Dwarf planets","Comets","Star clusters","Galaxy clusters","Quasars","Pulsars","Black holes"};
+ static const char* names[]={"Stars","Exoplanets","Galaxies","Nebulae","Asteroids","Dwarf planets","Comets","Star clusters","Galaxy groups/clusters","Quasars","Pulsars","Black holes"};
  return names[int(k)];
 }
 std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t limit){
@@ -36,6 +36,14 @@ std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t li
   if(o.id.empty()||o.name.empty()||o.ra<0||o.ra>360||o.dec<-90||o.dec>90||o.distancePc<0||!ids.insert(o.id).second)throw std::runtime_error("Invalid or duplicate catalog object");
   auto tag=[&](const char* key,double fallback){auto at=o.note.find(key);if(at==std::string::npos)return fallback;at+=std::string(key).size();auto end=o.note.find(';',at);try{return number(o.note.substr(at,end-at));}catch(const std::exception&){return fallback;}};
   double extent=tag("ExtentPc=",0),morph=tag("Morphology=",99);if(extent>0&&extent<=1e8)o.extentPc=extent;if(morph>=-6&&morph<=11)o.morphology=morph;
+  if(o.kind==Kind::exoplanet){
+   if(o.note.starts_with("Host: ")){auto end=o.note.find(';');o.hostName=o.note.substr(6,end==std::string::npos?end:end-6);}
+   auto bounded=[&](const char* key,double lo,double hi,double fallback){double value=tag(key,fallback);return value>=lo&&value<=hi?value:fallback;};
+   o.radiusKm=bounded("PlanetRadiusKm=",0,1e7,0);o.orbitAu=bounded("OrbitAu=",0,1e5,0);
+   o.periodDays=bounded("PeriodDays=",0,1e9,0);o.eccentricity=bounded("Ecc=",0,.999999,-1);
+   o.inclinationDeg=bounded("InclDeg=",0,180,-1);o.hostRadiusKm=bounded("HostRadiusKm=",0,1e10,0);
+   o.temperatureK=bounded("HostTempK=",0,1e6,0);
+  }
   if(o.kind==Kind::star){double l=tag("Lsun=",0),bv=tag("B-V=",99);if(l>0&&l<=1e8)o.luminositySolar=l;if(bv>=-.5&&bv<=3)o.colorIndex=bv;
    double m=tag("AppMag=",99),a=tag("AbsMag=",99),g=tag("BP-RP=",99);if(m>=-30&&m<=40)o.apparentMagnitude=m;if(a>=-30&&a<=40)o.absoluteMagnitude=a;if(g>=-1&&g<=8)o.gaiaColor=g;}
   o.position=cartesian(o.ra,o.dec,o.distancePc);out.push_back(std::move(o));

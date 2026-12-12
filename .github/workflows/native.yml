@@ -57,6 +57,7 @@ jobs:
           sudo apt-get install -y glslang-tools
           python native/engine/tests/validate_star_glsl.py
           python native/engine/tests/validate_terrain_glsl.py
+          python native/engine/tests/validate_deep_glsl.py
       - uses: actions/cache/restore@v4
         id: catalog-cache
         with:
