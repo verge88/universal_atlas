@@ -6,15 +6,16 @@
 #include <unordered_set>
 namespace ua {
 class ColorGpu {
- struct Resident {int slot;std::uint64_t used;};
+ struct Resident {int slot;std::uint64_t used;Tile tile;};
  struct Page {Tile tile;std::vector<unsigned char> bytes;};
- Texture2D atlas_{};
+ Texture2D atlas_{},table_{};
+ bool tableDirty_=true;
  std::filesystem::path source_;
  std::unordered_map<std::uint64_t,Resident> cache_;
  std::unordered_set<std::uint64_t> failed_;
  std::vector<int> free_;
  std::future<std::vector<Page>> pending_;
- std::uint64_t frame_=0;
+ std::uint64_t frame_=0,revision_=0;
  int columns_=0,budget_=0,depth_=-1;
  bool upload(const Page& page);
  public:
@@ -24,6 +25,11 @@ class ColorGpu {
  ColorGpu& operator=(const ColorGpu&)=delete;
  void reset();
  void prepare(const std::filesystem::path& source,int mib,const SurfaceCamera& camera,const std::vector<Tile>& active);
+ void prepareObserver(const std::filesystem::path& source,int mib,Vec observer,const std::vector<Tile>& active);
+ Texture2D pageTable();
+ int depth()const{return depth_;}
+ std::uint64_t revision()const{return revision_;}
+ int columns()const{return columns_;}
  std::optional<std::array<float,4>> lookup(Tile geometry)const;
  Texture2D texture()const{return atlas_;}
  std::size_t cached()const{return cache_.size();}

@@ -20,6 +20,9 @@ struct PlanetEffects {
  bool bloom=true,materialDetail=true,hdr=true,compatibility=true,gpuTerrain=true,virtualTextures=true;
  int textureCacheMiB=16;
  Vec actualSun{};
+ Vec magneticAxis{0,1,0};
+ double auroraActivity=0,auroraTime=0;
+ int auroraSamples=8;
  Lighting lighting;
  bool pathTracing=false,pathReflected=true;
  int pathBounces=4;

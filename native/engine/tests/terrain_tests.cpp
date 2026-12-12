@@ -35,5 +35,56 @@ int main(){try{
  check(!mappedMesh.positions.empty(),"DEM mesh");
  ElevationGrid half(4,2,{100,200,300,400,100,200,300,400},.5);
  check(std::abs(half.sample({1,0,0})-125)<1e-9,"LOLA half-metre scale");
+ auto region=std::make_shared<const RegionalElevation>(64,64,-1.,1.,-1.,1.,1000.,std::vector<std::int16_t>(4096,250));
+ ElevationGrid merged(4,2,{100,100,100,100,100,100,100,100},1.,region);
+ check(std::abs(merged.sample({1,0,0})-1025.)<1e-8,"regional measured height");
+ check(std::abs(merged.sample({0,0,-1})-100.)<1e-8,"regional global fallback");
+ Vec edge{std::cos(.99*pi/180.),0.,-std::sin(.99*pi/180.)};
+ check(std::abs(merged.sample(edge)-100.)<1e-8,"regional edge feather");
+ std::vector<std::int16_t> holes(4096,-32768);
+ ElevationGrid missing(4,2,{100,100,100,100,100,100,100,100},1.,std::make_shared<const RegionalElevation>(64,64,-1.,1.,-1.,1.,1000.,holes));
+ check(std::abs(missing.sample({1,0,0})-100.)<1e-8,"regional nodata fallback");
+ // Validate the disk format as well as interpolation.
+ auto file=std::filesystem::temp_directory_path()/"ua-regional-elevation-test.uad";
+ {
+  std::ofstream out(file,std::ios::binary);
+  out<<"UAR1 32 32 -1 1 -1 1 1000\n";
+  const char sample[]={char(250),char(0)};
+  for(int i=0;i<32*32;++i)out.write(sample,2);
+ }
+ auto loaded=RegionalElevation::load(file);
+ check(loaded&&loaded->sample({1,0,0})&&std::abs(loaded->sample({1,0,0})->first-1025.)<1e-8,"regional file endian and scale");
+ {std::ofstream out(file,std::ios::binary|std::ios::app);out.put(0);}
+ check(!RegionalElevation::load(file),"reject regional trailing bytes");
+ std::filesystem::remove(file);
+ // Multiple overlapping datasets, finest-first, with a tiny forced LRU.
+ auto dir=std::filesystem::temp_directory_path()/"ua-regional-cache-test";
+ std::filesystem::create_directories(dir);
+ auto writeRegion=[&](const char* name,int n,double west,double east,double offset){
+  std::ofstream out(dir/name,std::ios::binary);
+  out<<"UAR1 "<<n<<" "<<n<<" "<<west<<" "<<east<<" -1 1 "<<offset<<"\n";
+  const char sample[]={0,0};for(int i=0;i<n*n;++i)out.write(sample,2);
+ };
+ writeRegion("coarse.uad",32,-2,2,1000);
+ writeRegion("fine.uad",64,-1,1,2000);
+ writeRegion("other.uad",64,19,21,3000);
+ {
+  auto cache=std::make_shared<const RegionalElevationCache>(dir,std::filesystem::path{},8192);
+  check(cache->size()==3&&cache->residentBytes()==0,"regional index is metadata only");
+  ElevationGrid multi(4,2,{100,100,100,100,100,100,100,100},1.,{},cache);
+  check(std::abs(multi.sample({1,0,0})-2000.)<1e-8,"highest native sampling wins");
+  Vec other{std::cos(20*pi/180.),0.,-std::sin(20*pi/180.)};
+  check(std::abs(multi.sample(other)-3000.)<1e-8&&cache->residentBytes()<=8192,"regional demand eviction");
+  check(std::abs(multi.sample({1,0,0})-2000.)<1e-8,"evicted patch reload deterministic");
+  check(std::abs(multi.sample({0,0,-1})-100.)<1e-8,"uncovered global fallback");
+  // At the fine patch edge, the coarse patch is available before global.
+  Vec border{std::cos(.90*pi/180.),0.,-std::sin(.90*pi/180.)};
+  double height=multi.sample(border);
+  check(height>900.&&height<1600.,"overlap feather into coarser data");
+  (void)multi.sample({1,0,0});
+  writeRegion("other.uad",128,19,21,3000);
+  check(std::abs(multi.sample(other)-100.)<1e-8&&cache->residentBytes()<=8192,"changed file cannot exceed indexed budget");
+ }
+ std::filesystem::remove_all(dir);
  std::cout<<"Terrain tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

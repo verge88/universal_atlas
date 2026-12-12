@@ -12,7 +12,7 @@ constexpr std::size_t leafCapacity=128;
 constexpr int maxDepth=24;
 std::uint64_t mix(std::uint64_t n){n=(n^(n>>30))*0xbf58476d1ce4e5b9ULL;n=(n^(n>>27))*0x94d049bb133111ebULL;return n^(n>>31);}
 }
-bool isGaia(const Object& o){return o.kind==Kind::star&&o.source=="ESA Gaia DR3";}
+bool isGaia(const Object& o){return o.kind==Kind::star&&o.source.rfind("ESA Gaia DR",0)==0;}
 bool inLayer(const Object& o,Mode mode,bool gaia,int filter){
  if(!visible(o,mode)||(filter&&int(o.kind)+1!=filter))return false;
  if(o.kind!=Kind::star)return true;
@@ -91,10 +91,12 @@ SpatialSelection SpatialIndex::select(const Camera& cam,Mode mode,bool gaia,int 
  auto addRoot=[&](int g){int id=roots_[g];if(id<0)return;if(!intersects(nodes_[id])){++result.culled;return;}append(id);count+=nodes_[id].sample.size();};
  auto addKind=[&](int g,Kind kind){if(filter==0||filter==int(kind)+1)addRoot(g);};
  if(mode==Mode::universe){
-  if(filter==0||filter==1)addRoot(gaia?4:3);if(filter==0||filter==2)addRoot(5);if(filter==0||filter==3)addRoot(6);
+  // Host coordinates are survey annotations, not luminous stars. Keep them
+  // out of the photographic sky; explicit Hosts mode still selects them.
+  if(filter==0||filter==1)addRoot(gaia?4:3);if(filter==2)addRoot(5);if(filter==0||filter==3)addRoot(6);
   addKind(7,Kind::nebula);addKind(8,Kind::cluster);for(int k=int(Kind::galaxyCluster);k<kindCount;++k)addKind(9+k-int(Kind::galaxyCluster),Kind(k));
  }else if(mode==Mode::local||mode==Mode::galactic){
-  int offset=mode==Mode::local?0:3;if(filter==0||filter==1)addRoot(offset+(gaia?1:0));if(filter==0||filter==2)addRoot(offset+2);
+  int offset=mode==Mode::local?0:3;if(filter==0||filter==1)addRoot(offset+(gaia?1:0));if(filter==2)addRoot(offset+2);
  }else if(mode==Mode::cosmic){addKind(6,Kind::galaxy);addKind(9,Kind::galaxyCluster);addKind(10,Kind::quasar);}
  // Refine highest projected-size nodes, replacing parents atomically with visible children.
  while(!pending.empty()){

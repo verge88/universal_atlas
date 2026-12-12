@@ -18,6 +18,10 @@ int main(){try{
   auto pixel=[&](int x,int y,int c){return (*tex)[(std::size_t(k/materialColumns*materialSide+y)*materialWidth+k%materialColumns*materialSide+x)*4+c];};
   for(int p=0;p<materialSide;++p)for(int c=0;c<4;++c){check(pixel(0,p,c)==pixel(128,p,c)&&pixel(1,p,c)==pixel(129,p,c),"horizontal guard");check(pixel(p,0,c)==pixel(p,128,c)&&pixel(p,1,c)==pixel(p,129,c),"vertical guard");}
  }
+ // Native finer samples are not a constant 2x enlargement.
+ auto stone=sampleGroundMaterial(GroundMaterial::regolith,.137,.263);
+ auto adjacent=sampleGroundMaterial(GroundMaterial::regolith,.137+1./128.,.263);
+ check(std::abs(stone.height-adjacent.height)>1e-5,"regolith native sample variation");
  check(materialPhase(6371000.125)==56.125&&materialPhase(-.25)==63.75,"precision preserving phase");
  std::cout<<"PBR material library tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

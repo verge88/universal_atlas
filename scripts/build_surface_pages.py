@@ -9,7 +9,7 @@ from PIL import Image
 
 RES=128
 SIDE=RES+2
-MAPS=("mercury","venus_surface","earth_daymap","mars","moon","io","europa","ganymede","callisto","enceladus")
+MAPS=("mercury","venus_surface","venus_atmosphere","earth_daymap","mars","jupiter","saturn","uranus","neptune","moon","io","europa","ganymede","callisto","enceladus")
 NORMAL=np.array([(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)],dtype=np.float64)
 U=np.array([(0,0,-1),(0,0,1),(1,0,0),(1,0,0),(1,0,0),(-1,0,0)],dtype=np.float64)
 V=np.array([(0,1,0),(0,1,0),(0,0,-1),(0,0,1),(0,1,0),(0,1,0)],dtype=np.float64)
@@ -23,13 +23,13 @@ def tiles(depth):
             layer=[(face,u+(q&1)*size/2,v+(q>>1)*size/2,size/2,(ident<<3)|(q+1))
                    for face,u,v,size,ident in layer for q in range(4)]
 
-def sample_page(src,tile):
+def sample_page(src,tile,longitude_shift=0.):
     face,u,v,size,_=tile
     a,b=np.meshgrid(u+size*OFFSETS,v+size*OFFSETS)
     p=NORMAL[face]+a[...,None]*U[face]+b[...,None]*V[face]
     p/=np.linalg.norm(p,axis=-1,keepdims=True)
     h,w,_=src.shape
-    x=np.mod(.5-np.arctan2(p[...,2],p[...,0])/(2*math.pi),1.)*w-.5
+    x=np.mod(.5-np.arctan2(p[...,2],p[...,0])/(2*math.pi)+longitude_shift,1.)*w-.5
     y=np.clip((.5-np.arcsin(np.clip(p[...,1],-1,1))/math.pi)*h-.5,0,h-1)
     ix=np.floor(x).astype(np.int32);iy=np.floor(y).astype(np.int32)
     fx=(x-ix)[...,None];fy=(y-iy)[...,None]
@@ -41,11 +41,13 @@ def sample_page(src,tile):
     return rgba
 
 def build(source,out,max_depth=4):
+    # The explicit dimension bound below allows intentional large local maps.
+    Image.MAX_IMAGE_PIXELS = 32768 * 16384
     with Image.open(source) as im:
-        im=im.convert("RGB")
         w,h=im.size
-        if w<256 or h<128 or abs(w/h-2)>0.05:
-            raise ValueError(f"{source}: expected 2:1 equirectangular map")
+        if w<256 or h<128 or w>32768 or abs(w/h-2)>0.05:
+            raise ValueError(f"{source}: expected 2:1 equirectangular map, at most 32768 wide")
+        im=im.convert("RGB")
         # No page subdivision beyond the approximate native equatorial texel density.
         depth=max(0,min(max_depth,int(math.floor(math.log2(w/(4*RES))))))
         out.mkdir(parents=True,exist_ok=True)
@@ -71,11 +73,14 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--textures",type=Path,default=Path("build/native-data/textures"))
     p.add_argument("--out",type=Path,default=Path("build/native-data/surface-pages"))
-    p.add_argument("--max-depth",type=int,default=4,choices=range(5))
+    p.add_argument("--max-depth",type=int,default=4,choices=range(7))
+    p.add_argument("--body",choices=MAPS,help="build only one body; depth 6 may need about 2.1 GiB per body")
     args=p.parse_args()
     count=0
-    for name in MAPS:
+    for name in ((args.body,) if args.body else MAPS):
         src=args.textures/(name+".jpg")
+        ultra=args.textures/"ultra"/(name+".jpg")
+        if ultra.is_file():src=ultra
         if src.is_file():count+=build(src,args.out/name,args.max_depth)
     if not count:raise SystemExit("No source maps; cannot generate pages")
     print(f"Virtual color pages complete: {count} pages",flush=True)
