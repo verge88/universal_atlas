@@ -212,10 +212,10 @@ vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 base,float rough,vec3 f0){
 )GLSL";
 constexpr const char* skyBody=R"GLSL(
 uniform vec3 viewForward,viewRight,viewUp;
-uniform vec2 viewport;
+uniform vec2 viewport,subpixelJitter;
 out vec4 finalColor;
 void main(){
- vec2 uv=(gl_FragCoord.xy-.5*viewport)/viewport.y;
+ vec2 uv=(gl_FragCoord.xy+subpixelJitter-.5*viewport)/viewport.y;
  vec3 d=normalize(viewForward+1.1547005*(viewRight*uv.x+viewUp*uv.y));
  vec2 ground=hit(observer,d,.994);
  float limit=ground.x>0.?ground.x:1e6;
@@ -541,7 +541,7 @@ vec4 scCloud(vec3 o,vec3 d,vec3 light,float limit){
  return vec4(sum,1.-trans);
 }
 uniform vec3 observer,sun,viewForward,viewRight,viewUp,airTint;
-uniform vec2 viewport;
+uniform vec2 viewport,subpixelJitter;
 uniform float airHeight,airScale,airDensity,solarFlux,lightGain;
 uniform vec3 magneticAxis;
 uniform float auroraActivity,auroraTime;
@@ -582,7 +582,7 @@ vec3 surfaceAurora(vec3 observerPos,vec3 ray,vec3 lightDir,float limit){
 }
 out vec4 finalColor;
 void main(){
- vec2 uv=(gl_FragCoord.xy-.5*viewport)/viewport.y;
+ vec2 uv=(gl_FragCoord.xy+subpixelJitter-.5*viewport)/viewport.y;
  vec3 d=normalize(viewForward+1.1547005*(viewRight*uv.x+viewUp*uv.y));
  float b=dot(observer,d),impact2=dot(observer-d*b,observer-d*b),r=1.+airHeight;
  float h=r*r-impact2;
@@ -804,7 +804,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
   }
   if(ground().id!=rlGetShaderIdDefault())setFloat(ground(),"mapOn",surfaceMap_.id?1:0);
   if(safeSky_.id&&safeSky_.id!=rlGetShaderIdDefault())auroraUniforms(safeSky_);
-  if(safeSky_.id){Vec f=c.forward(),up=c.viewUp();setVec(safeSky_,"viewForward",f);setVec(safeSky_,"viewUp",up);setVec(safeSky_,"viewRight",f.cross(up).unit());float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(safeSky_,GetShaderLocation(safeSky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);}
+  if(safeSky_.id){Vec f=c.forward(),up=c.viewUp();setVec(safeSky_,"viewForward",f);setVec(safeSky_,"viewUp",up);setVec(safeSky_,"viewRight",f.cross(up).unit());float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(safeSky_,GetShaderLocation(safeSky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);float jitter[]={float(e.jitterX),float(e.jitterY)};SetShaderValue(safeSky_,GetShaderLocation(safeSky_,"subpixelJitter"),jitter,SHADER_UNIFORM_VEC2);}
   return;
  }
  if(e.materialDetail)prepareMaterials();
@@ -818,7 +818,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
  }
  auroraUniforms(sky_);
  Vec f=c.forward(),up=c.viewUp();setVec(sky_,"viewForward",f);setVec(sky_,"viewUp",up);setVec(sky_,"viewRight",f.cross(up).unit());
- float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(sky_,GetShaderLocation(sky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
+ float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(sky_,GetShaderLocation(sky_,"viewport"),viewport,SHADER_UNIFORM_VEC2);float jitter[]={float(e.jitterX),float(e.jitterY)};SetShaderValue(sky_,GetShaderLocation(sky_,"subpixelJitter"),jitter,SHADER_UNIFORM_VEC2);
 }
 void PlanetShaders::sky(){Shader s=safe_?safeSky_:sky_;if(!s.id)return;BeginShaderMode(s);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();}
 void PlanetShaders::patch(Vec origin,Vec observer,double radius,double spacing){

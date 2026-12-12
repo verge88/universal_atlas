@@ -6,6 +6,15 @@
 #include <limits>
 #include <type_traits>
 namespace ua {
+namespace {
+void applyJitter(const PlanetEffects& e){
+ if(e.jitterX==0.&&e.jitterY==0.)return;
+ Matrix projection=rlGetMatrixProjection();
+ projection.m8+=float(2.*e.jitterX/std::max(1,GetRenderWidth()));
+ projection.m9+=float(2.*e.jitterY/std::max(1,GetRenderHeight()));
+ rlSetMatrixProjection(projection);
+}
+}
 TerrainGpu::~TerrainGpu(){try{worker_.drain();}catch(...){}reset();}
 void TerrainGpu::reset(){cpuColors_.reset();vegetation_.reset();height_.reset();gpuActive_=false;++revision_;path_.invalidate();pathActive_=false;worker_.drain();activeTiles_.clear();for(auto& [id,p]:cache_)UnloadMesh(p.mesh);cache_.clear();if(ready_){material_.maps[MATERIAL_MAP_ROUGHNESS].texture={};material_.maps[MATERIAL_MAP_OCCLUSION].texture={};material_.maps[MATERIAL_MAP_ALBEDO].texture.id=rlGetTextureIdDefault();material_.shader.id=rlGetShaderIdDefault();material_.shader.locs=rlGetShaderLocsDefault();UnloadMaterial(material_);}ready_=false;active_=0;}
 void TerrainGpu::upload(std::uint64_t id,const SurfaceMesh& data){
@@ -28,7 +37,7 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
    double nearPlane=std::max(.05,alt*scale*.0005),farPlane=(cam.position.length()+radius_*1.01)*scale;
    material_.shader=shaders_.ground();shaders_.bindMaterials(material_);auto map=shaders_.surfaceMap();
    material_.maps[MATERIAL_MAP_ALBEDO].texture=map.id?map:Texture2D{rlGetTextureIdDefault(),1,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-   shaders_.sky();rlSetClipPlanes(nearPlane,farPlane);BeginMode3D(c);
+   shaders_.sky();rlSetClipPlanes(nearPlane,farPlane);BeginMode3D(c);applyJitter(effects);
    height_.render(cam,scale,material_,shaders_);vegetation_.draw(cam,scale,effects);EndMode3D();rlSetClipPlanes(.01,1000.);return;
   }
  }
@@ -83,7 +92,7 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  auto oldNormal=material_.maps[MATERIAL_MAP_NORMAL].texture;
  material_.maps[MATERIAL_MAP_NORMAL].texture=cpuColors_.texture();
  rlSetClipPlanes(nearPlane,farPlane);
- BeginMode3D(c);
+ BeginMode3D(c);applyJitter(effects);
  for(const auto& t:activeTiles_){const auto& p=cache_.at(t.id);Vec d=(p.origin-cam.position)*scale;
   Matrix transform=MatrixIdentity();transform.m0=transform.m5=transform.m10=float(scale);transform.m12=float(d.x);transform.m13=float(d.y);transform.m14=float(d.z);shaders_.patch(p.origin,cam.position,radius_,t.size*radius_/12.);shaders_.colorPatch(cpuColors_.lookup(t));DrawMesh(p.mesh,material_,transform);
  }

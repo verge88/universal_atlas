@@ -100,9 +100,9 @@ static std::string units(double pc){
 int main(int argc,char** argv){
  std::filesystem::path catalogPath=std::filesystem::path(GetApplicationDirectory())/"data"/"catalog.tsv";
  std::filesystem::path gaiaDir,gaiaPage,exportMap;std::string exportId;int exportWidth=8192;
- bool check=false,checkIndex=false,observedOnly=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false,colorPageTest=false,orbitalOcclusionTest=false,materialGpuTest=false,exoGpuTest=false,vegetationTest=false;int smoke=0;
+ bool check=false,checkIndex=false,observedOnly=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false,colorPageTest=false,orbitalOcclusionTest=false,materialGpuTest=false,exoGpuTest=false,vegetationTest=false,temporalTest=false;int smoke=0;
  try{
-  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--export-exo-map"&&i+3<argc){exportId=argv[++i];exportWidth=std::stoi(argv[++i]);exportMap=argv[++i];if(exportWidth!=8192&&exportWidth!=16384&&exportWidth!=2048&&exportWidth!=4096)throw std::runtime_error("Map width must be 2048, 4096, 8192 or 16384");}else if(a=="--check-data")check=true;else if(a=="--check-index"){check=true;checkIndex=true;}else if(a=="--observed-only")observedOnly=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--orbital-occlusion-test")orbitalOcclusionTest=true;else if(a=="--material-gpu-test")materialGpuTest=true;else if(a=="--exo-surface-test")exoGpuTest=true;else if(a=="--vegetation-test")vegetationTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--check-index] [--observed-only] [--safe-mode] [--safe-stars] [--smoke frames]");}
+  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--export-exo-map"&&i+3<argc){exportId=argv[++i];exportWidth=std::stoi(argv[++i]);exportMap=argv[++i];if(exportWidth!=8192&&exportWidth!=16384&&exportWidth!=2048&&exportWidth!=4096)throw std::runtime_error("Map width must be 2048, 4096, 8192 or 16384");}else if(a=="--check-data")check=true;else if(a=="--check-index"){check=true;checkIndex=true;}else if(a=="--observed-only")observedOnly=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--orbital-occlusion-test")orbitalOcclusionTest=true;else if(a=="--material-gpu-test")materialGpuTest=true;else if(a=="--exo-surface-test")exoGpuTest=true;else if(a=="--vegetation-test")vegetationTest=true;else if(a=="--temporal-test")temporalTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--check-index] [--observed-only] [--safe-mode] [--safe-stars] [--smoke frames]");}
   if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.11.6 startup");}
   const auto loadStart=std::chrono::steady_clock::now();
   auto objects=loadCatalog(catalogPath);
@@ -205,10 +205,30 @@ int main(int argc,char** argv){
   const SpatialIndex spatial(objects),proceduralSpatial(objects,true);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=gaiaArchive.available()||std::any_of(objects.begin(),objects.end(),isGaia);
    const std::string gaiaSampleLabel=std::any_of(objects.begin(),objects.end(),[](const Object& o){return o.source=="ESA Gaia DR4";})?"Gaia DR4 sample":"Gaia DR3 sample";
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest||exoGpuTest||vegetationTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest||exoGpuTest||vegetationTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.6");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest||exoGpuTest||vegetationTest||temporalTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||materialGpuTest||exoGpuTest||vegetationTest||temporalTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.6");if(!IsWindowReady())return 3;
    ua::loadUiFont();
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   StarGpu::forceCompatibility(safeLaunch||safeStars||starFallbackTest);
+  if(temporalTest){
+   bool ok=true;
+   {PlanetHdr hdr;TemporalKey key;key.position={1,0,0};key.radius=1.;key.forward={0,0,1};key.up={0,1,0};
+    for(int i=0;i<5;++i){
+     BeginDrawing();ClearBackground(BLACK);bool active=hdr.begin(320,180);ok=ok&&active;
+     if(active){
+      if(i==4)key.position.x+=1.;
+      auto jitter=hdr.temporal(key,true);
+      DrawRectangleRec({80.f-float(jitter[0]),40.f-float(jitter[1]),160.f,100.f},i==4?BLUE:RED);
+      hdr.end(0,false);
+      ok=ok&&hdr.temporalFrames()==unsigned(i==4?1:i+1);
+     }
+     rlDrawRenderBatchActive();Image im=LoadImageFromScreen();
+     if(!im.data)ok=false;else{auto pixel=GetImageColor(im,im.width/2,im.height/2);ok=ok&&(i==4?pixel.b>pixel.r+20:pixel.r>pixel.b+20);UnloadImage(im);}
+     EndDrawing();
+    }
+   }
+   ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Temporal HDR regression");
+   TraceLog(LOG_INFO,"Temporal HDR pixels and reset validated");return 0;
+  }
   if(vegetationTest){
    bool ok=false;
    {
@@ -708,7 +728,7 @@ int main(int argc,char** argv){
    bool sciencePanel=science.prompt();
    double stellarClock=0;
    Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false,evolutionMagnetic=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
-   int selected=-1,filter=0,frames=0;int navExo=-1,pendingExo=-1;ua::Camera localExo;Vec pendingOffset{};bool pendingInspect=false,localFlightActive=false;std::string activeHost;std::size_t budget=32768;std::string search,notice;
+   int selected=-1,filter=0,frames=0,lastTemporalFrame=-2;int navExo=-1,pendingExo=-1;ua::Camera localExo;Vec pendingOffset{};bool pendingInspect=false,localFlightActive=false;std::string activeHost;std::size_t budget=32768;std::string search,notice;
    // Solar-system picking IDs are disjoint from the bounded, replaceable
    // catalog tail. Never infer them from the current resident object count.
    constexpr int offset=10000000;
@@ -1216,12 +1236,21 @@ int main(int argc,char** argv){
      const bool ldr=!hdr&&alpha<1.&&transitionTarget.begin(tw,th);
      if(!hdr&&!ldr&&alpha<1.)return false;
      renderEffects.hdr=hdr;
+     if(hdr){
+      if(lastTemporalFrame!=frames-1||preview)planetHdr.invalidateTemporal();
+      TemporalKey key;key.position=view.position;key.forward=view.forward();key.up=view.viewUp();key.sun=renderEffects.actualSun;
+      key.radius=view.radiusM;key.jd=jd;key.identity=std::uint64_t(view.seed)^(std::uint64_t(renderEffects.profile)<<32);
+      key.flags=std::uint64_t(quality)|(std::uint64_t(renderEffects.clouds)<<3)|(std::uint64_t(renderEffects.atmosphere)<<4)|(std::uint64_t(view.ocean)<<5)|(std::uint64_t(renderEffects.materialDetail)<<6)|(std::uint64_t(renderEffects.gpuTerrain)<<7)|(std::uint64_t(renderEffects.virtualTextures)<<8)|(std::uint64_t(renderEffects.textureCacheMiB)<<9);
+      auto jitter=planetHdr.temporal(key,!preview&&alpha>=.999&&rate==0&&quality>0,prefs.temporalAA&&!preview&&!safeLaunch);
+      renderEffects.jitterX=jitter[0];renderEffects.jitterY=jitter[1];lastTemporalFrame=frames;
+     }else planetHdr.invalidateTemporal();
      bool ok=true;
      try{renderer.terrain(view,prefs.compatibility&&!renderEffects.pathTracing&&!renderEffects.gpuTerrain?std::min<std::size_t>(patchBudget,48):patchBudget,renderEffects);}
      catch(const std::exception& e){TraceLog(LOG_WARNING,"Planet render exception: %s",e.what());ok=false;}
-     if(ok&&!preview&&!safeLaunch&&!renderEffects.pathTracing)drawPrecipitation(view,renderEffects,GetTime());
      if(hdr)planetHdr.end(prefs.exposure,prefs.bloom,1.5,ok?alpha:0.);
      if(ldr)transitionTarget.end(ok?alpha:0.);
+     // Screen-space particles are intentionally excluded from temporal history.
+     if(ok&&!preview&&!safeLaunch&&!renderEffects.pathTracing)drawPrecipitation(view,renderEffects,GetTime());
      return ok;
     };
     if(black)blackRenderer.draw(blackView);
