@@ -19,7 +19,7 @@ class SpatialIndex {
   Node(){children.fill(-1);}
  };
  std::vector<Node> nodes_;
- std::array<int,7> roots_{};
+ std::array<int,13> roots_{};
  int build(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,Vec center,double half,int depth);
  public:
  explicit SpatialIndex(const std::vector<Object>& objects);

@@ -59,6 +59,16 @@ void main(){
   float r=length(p),edge=1.-smoothstep(.72,1.,r);
   float f=uaFbm(p*5.+vec3(seed)),density=0.;vec3 color=tint;
   if(shape==4){density=1.8*pow(1.+r*r*22.,-2.4)*edge;color=mix(vec3(1.,.61,.29),vec3(.76,.84,1.),f);}
+  else if(shape==7){
+   float rr=length(p.xz),angle=atan(p.z,p.x)+seed;
+   float arms=.5+.5*cos(2.*angle-5.*log(max(.08,rr)));
+   float disk=exp(-rr*3.5-p.y*p.y*95.)*(.22+1.4*pow(arms,3.));
+   float bulge=1.5*exp(-r*r*120.);
+   density=(disk+bulge)*edge*(.55+.8*f);
+   color=mix(vec3(.42,.58,1.),vec3(1.,.78,.43),exp(-rr*5.));
+  }
+  else if(shape==8){density=2.2*exp(-4.8*length(p*vec3(1.,1.6,1.)))*edge*(.8+.4*f);color=vec3(1.,.78,.51);}
+  else if(shape==9){density=2.5*pow(smoothstep(.42,.92,uaNoise(p*16.+vec3(seed))),3.)*edge; color=vec3(1.,.78,.52);}
   else if(shape==5){float ring=length(p.xz);density=3.*exp(-pow((ring-.58)*6.,2.)-p.y*p.y*9.)*edge*(.5+f);color=mix(vec3(.15,.83,.62),vec3(1.,.22,.10),smoothstep(.42,.85,ring));}
   else if(shape==6){density=3.*exp(-pow((r-.62)*5.,2.))*edge*smoothstep(.35,.8,f);color=mix(vec3(.28,.57,1.),vec3(1.,.21,.12),f);}
   else{density=2.2*edge*smoothstep(.28,.76,f);color=mix(vec3(.25,.48,1.),tint,smoothstep(.25,.78,f));}
@@ -84,7 +94,7 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  if(c.z>0&&radius*h/(2*std::tan(pi/6)*c.z)<3.)return false;
  auto bounds=bodyBounds(c,radius,w,h);if(!bounds)return false;
  if(!shader_.id){shader_=LoadShaderFromMemory(nullptr,fs);if(!shader_.id||shader_.id==rlGetShaderIdDefault()){shader_={};failed_=true;TraceLog(LOG_WARNING,"Additional body shader unavailable; markers retained");return false;}TraceLog(LOG_INFO,"Additional object volume/surface shader ready");}
- int shape=o.kind==Kind::asteroid?0:o.kind==Kind::dwarf?1:o.kind==Kind::comet?2:o.kind==Kind::cluster?4:o.id=="M57"?5:o.id=="M1"?6:3;
+ int shape=o.kind==Kind::asteroid?0:o.kind==Kind::dwarf?1:o.kind==Kind::comet?2:o.kind==Kind::cluster?4:o.kind==Kind::galaxy?(o.morphology<0?8:7):o.kind==Kind::galaxyCluster?9:o.id=="M57"?5:o.id=="M1"?6:3;
  Vec tint=shape==1?Vec{.57,.47,.35}:shape==2?Vec{.21,.19,.17}:shape==0?Vec{.36,.32,.28}:Vec{1.,.22,.48};
  float packed[15*4]{};int count=0;
  if(minor)for(const auto& body:blockers){

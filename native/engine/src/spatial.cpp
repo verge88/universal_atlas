@@ -20,10 +20,14 @@ bool inLayer(const Object& o,Mode mode,bool gaia,int filter){
 }
 SpatialIndex::SpatialIndex(const std::vector<Object>& objects){
  roots_.fill(-1);
- std::array<std::vector<std::size_t>,7> groups;
+ std::array<std::vector<std::size_t>,13> groups;
  for(std::size_t i=0;i<objects.size();++i){
-  const auto& o=objects[i];if(isMinor(o.kind)||o.kind==Kind::nebula||o.kind==Kind::cluster)continue;
+  const auto& o=objects[i];if(isMinor(o.kind))continue;
+  if(o.kind==Kind::nebula){groups[7].push_back(i);continue;}
+  if(o.kind==Kind::cluster){groups[8].push_back(i);continue;}
+  if(int(o.kind)>=int(Kind::galaxyCluster)){groups[9+int(o.kind)-int(Kind::galaxyCluster)].push_back(i);continue;}
   if(o.kind==Kind::galaxy){groups[6].push_back(i);continue;}
+
   if(!visible(o,Mode::galactic))continue;
   if(o.kind==Kind::exoplanet){groups[5].push_back(i);if(visible(o,Mode::local))groups[2].push_back(i);continue;}
   const bool local=visible(o,Mode::local);
@@ -71,11 +75,13 @@ SpatialSelection SpatialIndex::select(const Camera& cam,Mode mode,bool gaia,int 
  struct Entry{int id;bool blocked;};std::vector<Entry> frontier;
  std::size_t count=0;
  auto addRoot=[&](int g){int id=roots_[g];if(id<0)return;if(!intersects(nodes_[id])){++result.culled;return;}frontier.push_back({id,false});count+=nodes_[id].sample.size();};
+ auto addKind=[&](int g,Kind kind){if(filter==0||filter==int(kind)+1)addRoot(g);};
  if(mode==Mode::universe){
   if(filter==0||filter==1)addRoot(gaia?4:3);if(filter==0||filter==2)addRoot(5);if(filter==0||filter==3)addRoot(6);
+  addKind(7,Kind::nebula);addKind(8,Kind::cluster);for(int k=int(Kind::galaxyCluster);k<kindCount;++k)addKind(9+k-int(Kind::galaxyCluster),Kind(k));
  }else if(mode==Mode::local||mode==Mode::galactic){
   int offset=mode==Mode::local?0:3;if(filter==0||filter==1)addRoot(offset+(gaia?1:0));if(filter==0||filter==2)addRoot(offset+2);
- }else if(mode==Mode::cosmic&&(filter==0||filter==3))addRoot(6);
+ }else if(mode==Mode::cosmic){addKind(6,Kind::galaxy);addKind(9,Kind::galaxyCluster);addKind(10,Kind::quasar);}
  // Refine highest projected-size nodes, replacing parents atomically with visible children.
  while(!frontier.empty()){
   std::size_t best=frontier.size();double bestScore=threshold;

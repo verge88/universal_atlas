@@ -9,7 +9,7 @@ def text(s):
     return str(s).replace("\t"," ").replace("\r"," ").replace("\n"," ")
 def export(inputs, output):
     seen=set()
-    counts={"star":0,"planet":0,"galaxy":0}
+    counts=dict.fromkeys(("star","planet","galaxy","nebula","cluster","galaxy_cluster","quasar","pulsar","black_hole"),0)
     output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
     temp=output.with_suffix(".tmp")
     with temp.open("w",encoding="utf-8",newline="\n") as f:
@@ -27,10 +27,14 @@ def export(inputs, output):
                         value=o.get(field)
                         if isinstance(value,(int,float)) and math.isfinite(value) and lo<=value<=hi:
                             note+=f" {tag}={value:.12g};"
+                for field,tag,lo,hi in (("extent_pc","ExtentPc",0,1e8),("morphology","Morphology",-6,11)):
+                    value=o.get(field)
+                    if isinstance(value,(int,float)) and math.isfinite(value) and lo<=value<=hi:
+                        note+=f" {tag}={value:.12g};"
                 if o.get("distance_type"):note+=" Distance convention: "+o["distance_type"]
                 if o.get("parallax_mas") is not None:note+=f" Parallax: {o['parallax_mas']} mas; S/N: {o.get('parallax_snr')}; epoch J2016.0; distance=1000/parallax."
                 f.write("\t".join(map(text,[id,o["name"],kind,format(ra,".17g"),format(dec,".17g"),format(distance,".17g"),o["source"],note]))+"\n")
-                seen.add(id);counts[kind]+=1
+                seen.add(id);seen.update(o.get("aliases",[]));counts[kind]+=1
     if not seen:raise ValueError("Empty catalog")
     temp.replace(output)
     print("Native catalog:",counts)
@@ -40,6 +44,7 @@ if __name__=="__main__":
     p.add_argument("--catalog",type=Path,default=ROOT/"site/catalog.json")
     p.add_argument("--galaxies",type=Path)
     p.add_argument("--gaia",type=Path)
+    p.add_argument("--observed",type=Path,action="append",default=[])
     p.add_argument("--output",type=Path,default=ROOT/"build/native-data/catalog.tsv")
     a=p.parse_args()
-    export([a.catalog]+([a.galaxies] if a.galaxies else [])+([a.gaia] if a.gaia else []),a.output)
+    export([a.catalog]+a.observed+([a.galaxies] if a.galaxies else [])+([a.gaia] if a.gaia else []),a.output)

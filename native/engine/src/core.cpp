@@ -12,6 +12,10 @@ Vec cartesian(double ra,double dec,double d){
  return {d*std::cos(b)*std::cos(a),d*std::sin(b),-d*std::cos(b)*std::sin(a)};
 }
 std::string lowercase(std::string s){for(char& c:s)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return s;}
+const char* kindName(Kind k){
+ static const char* names[]={"Stars","Exoplanets","Galaxies","Nebulae","Asteroids","Dwarf planets","Comets","Star clusters","Galaxy clusters","Quasars","Pulsars","Black holes"};
+ return names[int(k)];
+}
 std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t limit){
  std::ifstream in(path);if(!in)throw std::runtime_error("Cannot open catalog: "+path.string());
  in.imbue(std::locale::classic());
@@ -27,10 +31,12 @@ std::vector<Object> loadCatalog(const std::filesystem::path& path,std::size_t li
   while(true){auto end=line.find('\t',at);f.push_back(line.substr(at,end==std::string::npos?end:end-at));if(end==std::string::npos)break;at=end+1;}
   if(f.size()!=8)throw std::runtime_error("Malformed catalog line");
   Object o;o.id=f[0];o.name=f[1];o.source=f[6];o.note=f[7];
-  if(f[2]=="star")o.kind=Kind::star;else if(f[2]=="planet")o.kind=Kind::exoplanet;else if(f[2]=="galaxy")o.kind=Kind::galaxy;else if(f[2]=="nebula")o.kind=Kind::nebula;else if(f[2]=="cluster")o.kind=Kind::cluster;else throw std::runtime_error("Unknown object kind");
+  if(f[2]=="star")o.kind=Kind::star;else if(f[2]=="planet")o.kind=Kind::exoplanet;else if(f[2]=="galaxy")o.kind=Kind::galaxy;else if(f[2]=="nebula")o.kind=Kind::nebula;else if(f[2]=="cluster")o.kind=Kind::cluster;else if(f[2]=="galaxy_cluster")o.kind=Kind::galaxyCluster;else if(f[2]=="quasar")o.kind=Kind::quasar;else if(f[2]=="pulsar")o.kind=Kind::pulsar;else if(f[2]=="black_hole")o.kind=Kind::blackHole;else throw std::runtime_error("Unknown object kind");
   o.ra=number(f[3]);o.dec=number(f[4]);o.distancePc=number(f[5]);
   if(o.id.empty()||o.name.empty()||o.ra<0||o.ra>360||o.dec<-90||o.dec>90||o.distancePc<0||!ids.insert(o.id).second)throw std::runtime_error("Invalid or duplicate catalog object");
-  if(o.kind==Kind::star){auto tag=[&](const char* key,double fallback){auto at=o.note.find(key);if(at==std::string::npos)return fallback;at+=std::string(key).size();auto end=o.note.find(';',at);try{return number(o.note.substr(at,end-at));}catch(const std::exception&){return fallback;}};double l=tag("Lsun=",0),bv=tag("B-V=",99);if(l>0&&l<=1e8)o.luminositySolar=l;if(bv>=-.5&&bv<=3)o.colorIndex=bv;
+  auto tag=[&](const char* key,double fallback){auto at=o.note.find(key);if(at==std::string::npos)return fallback;at+=std::string(key).size();auto end=o.note.find(';',at);try{return number(o.note.substr(at,end-at));}catch(const std::exception&){return fallback;}};
+  double extent=tag("ExtentPc=",0),morph=tag("Morphology=",99);if(extent>0&&extent<=1e8)o.extentPc=extent;if(morph>=-6&&morph<=11)o.morphology=morph;
+  if(o.kind==Kind::star){double l=tag("Lsun=",0),bv=tag("B-V=",99);if(l>0&&l<=1e8)o.luminositySolar=l;if(bv>=-.5&&bv<=3)o.colorIndex=bv;
    double m=tag("AppMag=",99),a=tag("AbsMag=",99),g=tag("BP-RP=",99);if(m>=-30&&m<=40)o.apparentMagnitude=m;if(a>=-30&&a<=40)o.absoluteMagnitude=a;if(g>=-1&&g<=8)o.gaiaColor=g;}
   o.position=cartesian(o.ra,o.dec,o.distancePc);out.push_back(std::move(o));
   if(out.size()>limit)throw std::runtime_error("Catalog safety limit exceeded");
@@ -51,10 +57,10 @@ std::optional<ScreenPoint> Camera::project(Vec p,double w,double h,double fov)co
  const double k=h/(2*std::tan(fov*pi/360));return ScreenPoint{w*.5+k*d.dot(right())/z,h*.5-k*d.dot(up())/z,z};
 }
 bool visible(const Object& o,Mode m){
- if(m==Mode::universe)return o.kind==Kind::galaxy||o.distancePc<=100000;
- if(m==Mode::local)return o.kind!=Kind::galaxy&&o.distancePc<=30;
- if(m==Mode::galactic)return o.kind!=Kind::galaxy&&o.distancePc<=100000;
- if(m==Mode::cosmic)return o.kind==Kind::galaxy;
+ if(m==Mode::universe)return true;
+ if(m==Mode::local)return !extragalactic(o.kind)&&o.distancePc<=30;
+ if(m==Mode::galactic)return !extragalactic(o.kind)&&o.distancePc<=100000;
+ if(m==Mode::cosmic)return extragalactic(o.kind);
  return false;
 }
 static std::uint32_t hash(int x,int y,int z,unsigned seed){

@@ -47,12 +47,12 @@ def build():
                 except (ValueError,TypeError):
                     pass
             stars.append(item)
-    query="select pl_name,hostname,ra,dec,sy_dist,pl_rade,pl_bmasse from pscomppars where sy_dist is not null and ra is not null and dec is not null"
+    query="select pl_name,hostname,ra,dec,sy_dist,pl_rade,pl_bmasse,pl_orbsmax,pl_orbper,pl_orbecc,pl_orbincl from pscomppars where sy_dist is not null and ra is not null and dec is not null"
     planets=[]
     for row in rows(download(NASA+"?"+urllib.parse.urlencode({"query":query,"format":"csv"}))):
         item=record("NASA "+row["pl_name"],row["pl_name"],"planet",row["ra"],row["dec"],row["sy_dist"],"NASA Exoplanet Archive PSCompPars")
         if item:
-            item["note"]="Host: "+row["hostname"]+"; radius (Earth): "+(row["pl_rade"] or "unknown")+"; mass (Earth): "+(row["pl_bmasse"] or "unknown")+"; marker at host position"
+            item["note"]="Host: "+row["hostname"]+"; radius (Earth): "+(row["pl_rade"] or "unknown")+"; mass (Earth): "+(row["pl_bmasse"] or "unknown")+"; a (AU): "+(row["pl_orbsmax"] or "unknown")+"; period (days): "+(row["pl_orbper"] or "unknown")+"; eccentricity: "+(row["pl_orbecc"] or "unknown")+"; inclination (deg): "+(row["pl_orbincl"] or "unknown")+"; marker at host position"
             planets.append(item)
     assert len(stars)>10000 and len(planets)>1000, "Catalog unexpectedly small"
     objects=[o for o in seed["objects"] if o["kind"]=="galaxy" or o["id"]=="Sun"]+stars+planets

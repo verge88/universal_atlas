@@ -15,7 +15,7 @@ static Vector2 point(ScreenPoint p){return {float(p.x),float(p.y)};}
 Renderer::~Renderer()=default;
 void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun,const std::vector<Object>* archive,const std::vector<std::size_t>* archiveIds,int archivePage){
  hits_.clear();auto selection=spatial.select(cam,mode,gaia,filter,w,h,budget);tiles_=selection.tiles;
- if(selected>=0&&std::size_t(selected)<objects.size()&&int(objects[std::size_t(selected)].kind)<=int(Kind::galaxy)&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)&&std::find(selection.indices.begin(),selection.indices.end(),std::size_t(selected))==selection.indices.end()&&budget){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(std::size_t(selected));}
+ if(selected>=0&&std::size_t(selected)<objects.size()&&!isMinor(objects[std::size_t(selected)].kind)&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)&&std::find(selection.indices.begin(),selection.indices.end(),std::size_t(selected))==selection.indices.end()&&budget){if(selection.indices.size()>=budget)selection.indices.pop_back();selection.indices.push_back(std::size_t(selected));}
  // The orbital pass owns the Sun, including its animated photographic mode.
  sunRendered_=false;
  if(hideSun){
@@ -37,8 +37,29 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   std::vector<std::size_t> drawIds(archiveIds->begin(),archiveIds->begin()+std::min(budget>selection.indices.size()?budget-selection.indices.size():std::size_t(0),archiveIds->size()));
   archiveStars_.draw(*archive,drawIds,cam,w,h,false,hdr,catalogHalos,catalogExposure);candidates_+=drawIds.size();
  }
- stars_.draw(objects,selection.indices,cam,w,h,false,hdr,catalogHalos,catalogExposure);
+ // Use the same spatial budget for all observed objects. Only a few nearby
+ // extended objects take the more expensive volumetric pass.
+ std::vector<std::pair<double,std::size_t>> resolved;
+ const Vec forward=cam.forward();
+ const double focal=h/(2*std::tan(pi/6));
+ for(auto id:selection.indices){
+  const auto& o=objects[id];if(!extendedObject(o.kind))continue;
+  const double radius=illustrationRadiusPc(o);
+  const Vec d=o.position-cam.position;
+  if(radius<=0||d.dot(forward)+radius<=0)continue;
+  const double angular=radius/std::max(radius*.01,d.length());
+  if(angular*focal<12.)continue;
+  if(o.extentPc<=0&&extragalactic(o.kind)&&angular<.09&&int(id)!=selected)continue;
+  resolved.push_back({int(id)==selected?1e6:angular,id});
+ }
+ std::sort(resolved.begin(),resolved.end(),[](auto a,auto b){return a.first>b.first;});
+ if(resolved.size()>8)resolved.resize(8);
+ std::vector<std::size_t> points;points.reserve(selection.indices.size());
+ for(auto id:selection.indices)if(std::none_of(resolved.begin(),resolved.end(),[&](auto p){return p.second==id;}))points.push_back(id);
+ stars_.draw(objects,points,cam,w,h,false,hdr,catalogHalos,catalogExposure);
  if(hdr)stellarHdr_.end(catalogExposure,false);
+ std::sort(resolved.begin(),resolved.end(),[&](auto a,auto b){return (objects[a.second].position-cam.position).dot(forward)>(objects[b.second].position-cam.position).dot(forward);});
+ for(auto entry:resolved)additionalBody(objects[entry.second],entry.second,cam,selected,w,h);
  pickObjects_=&objects;pickIds_=std::move(selection.indices);pickCamera_=cam;pickWidth_=w;pickHeight_=h;
  if(selected>=0&&std::size_t(selected)<objects.size()&&inLayer(objects[std::size_t(selected)],mode,gaia,filter)){
   const auto& o=objects[std::size_t(selected)];auto p=cam.project(o.position,w,h);
@@ -125,7 +146,7 @@ void Renderer::additionalBody(const Object& o,std::size_t id,const Camera& cam,i
  bool minor=isMinor(o.kind);
  double physical=minor?o.radiusKm/auKm/pcAu:illustrationRadiusPc(o);
  bool covered=hiddenCenter(cam.position,o.position,blockers,physical);
- Color c=o.kind==Kind::nebula?Color{220,116,181,255}:o.kind==Kind::cluster?Color{255,220,150,255}:o.kind==Kind::dwarf?Color{190,170,152,255}:o.kind==Kind::comet?Color{100,220,230,255}:Color{145,139,130,255};
+ Color c=extragalactic(o.kind)?Color{255,204,140,255}:o.kind==Kind::nebula?Color{220,116,181,255}:o.kind==Kind::cluster?Color{255,220,150,255}:o.kind==Kind::dwarf?Color{190,170,152,255}:o.kind==Kind::comet?Color{100,220,230,255}:Color{145,139,130,255};
  bool rendered=additionalGpu_.draw(o,cam,w,h,starExposure_,additionalAdapt_,blockers);
  auto p=cam.project(o.position,w,h);if(!p||!onscreen(*p,w,h))return;
  float radius=float(std::clamp(physical*h/(2*std::tan(pi/6)*p->depth),minor?1.5:5.,1200.));

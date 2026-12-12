@@ -10,6 +10,19 @@
 #include <stdexcept>
 namespace ua {
 namespace {
+Vec markerTint(const Object& o){
+ switch(o.kind){
+ case Kind::star:return stellarTint(o);
+ case Kind::galaxy:return {.96,.76,.54};
+ case Kind::nebula:return {1.,.32,.58};
+ case Kind::cluster:return {.98,.83,.38};
+ case Kind::galaxyCluster:return {.94,.55,.95};
+ case Kind::quasar:return {.42,.63,1.};
+ case Kind::pulsar:return {.58,.93,1.};
+ case Kind::blackHole:return {1.,.38,.12};
+ default:return {.22,.88,.72};
+ }
+}
 constexpr int capacity=131072;
 constexpr int fallbackSurfaceMin=128,fallbackSurfaceMax=256;
 unsigned char displayByte(double light,double gain,bool linear){
@@ -262,7 +275,7 @@ void StarGpu::draw(const std::vector<Object>& objects,const std::vector<std::siz
   std::vector<Instance> data;data.reserve(ids.size());
   for(auto id:ids){const auto& o=objects.at(id);auto p=splitPosition(o.position);
    const bool star=o.kind==Kind::star,galaxy=o.kind==Kind::galaxy;
-   Vec col=star?stellarTint(o):galaxy?Vec{.96,.59,.88}:Vec{.22,.88,.72};
+   Vec col=markerTint(o);
    double mag=star?absoluteDisplayMagnitude(o):99.,radius=star?estimatedRadiusPc(o):0.,temp=stellarTemperature(o);
    double type=star?0.:galaxy?1.:2.;
    if(model){
@@ -424,7 +437,7 @@ void StarGpu::drawFallback(const std::vector<Object>& objects,const std::vector<
  for(auto id:resolved?sorted:ids){
   const auto& o=objects.at(id);auto p=cam.project(o.position,w,h);if(!p)continue;
   double dist=(o.position-cam.position).length();
-  bool star=o.kind==Kind::star;Vec tint=star?stellarTint(o):o.kind==Kind::galaxy?Vec{.96,.59,.88}:Vec{.22,.88,.72};
+  bool star=o.kind==Kind::star;Vec tint=markerTint(o);
   double mag=star?apparentMagnitudeAt(absoluteDisplayMagnitude(o),dist):10.;
   if(model)mag=12.+5*std::log10(std::max(.1,dist));
   double flux=std::clamp(1.6*visualFluxRatio(mag-10)*gain,0.,100000.);

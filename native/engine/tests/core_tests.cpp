@@ -21,6 +21,8 @@ int main(){
   auto path=std::filesystem::temp_directory_path()/"ua-core-test.tsv";
   {std::ofstream f(path);f<<"UA-CATALOG-1\tid\tname\tkind\tra_deg\tdec_deg\tdistance_pc\tsource\tnote\n"<<"id\tTest\tstar\t90\t0\t5\tFixture\t\n";}
   auto data=loadCatalog(path);check(data.size()==1&&data[0].id=="id"&&visible(data[0],Mode::local)&&!visible(data[0],Mode::cosmic),"catalog");
+  {std::ofstream f(path,std::ios::app);f<<"quasar\tQ\tquasar\t0\t0\t9000000000\tFixture\t\n"<<"cluster\tCluster\tgalaxy_cluster\t0\t0\t100000000\tFixture\tExtentPc=500000;\n";}
+  data=loadCatalog(path);check(data.size()==3&&visible(data[1],Mode::cosmic)&&data[2].extentPc==500000,"new catalog types and extent");
   {std::ofstream f(path,std::ios::app);f<<"bad\tTest\tstar\t0\t91\t5\tFixture\t\n";}
   bool rejected=false;try{loadCatalog(path);}catch(...){rejected=true;}std::filesystem::remove(path);check(rejected,"reject invalid catalog");
   std::cout<<"Native core tests passed\n";return 0;
