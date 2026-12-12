@@ -106,7 +106,7 @@ void Camera::move(double f,double r,double u,double dt,bool boost){
  Vec d=forward()*f+right()*r+up()*u;if(d.length()>0)position=position+d.unit()*speed*std::clamp(dt,0.,.1)*(boost?5.:1.);
 }
 std::optional<ScreenPoint> Camera::project(Vec p,double w,double h,double fov)const{
- const Vec d=p-position;const double z=d.dot(forward());if(z<=1e-12||w<=0||h<=0)return {};
+ const Vec d=p-position;const double z=d.dot(forward());if(z<=1e-16||!std::isfinite(z)||w<=0||h<=0)return {};
  const double k=h/(2*std::tan(fov*pi/360));return ScreenPoint{w*.5+k*d.dot(right())/z,h*.5-k*d.dot(up())/z,z};
 }
 bool visible(const Object& o,Mode m){

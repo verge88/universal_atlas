@@ -1,6 +1,7 @@
 #include "atlas/additional_gpu.hpp"
 #include "atlas/additional_visual.hpp"
 #include "atlas/exo_surface.hpp"
+#include "atlas/exoplanet.hpp"
 #include "atlas/atmosphere.hpp"
 #include "atlas/body_visual.hpp"
 #include "atlas/deep_space.hpp"
@@ -14,7 +15,8 @@ namespace {
 constexpr const char* fs=R"GLSL(#version 330 core
 uniform vec3 center,axisRight,axisUp,axisForward,sun,tint;
 uniform vec2 viewport;
-uniform float seed,flux,gain,irregular,spin;
+uniform float seed,flux,gain,irregular,spin,axialTilt,primaryVisibility,secondaryFlux;
+uniform vec3 secondaryDirection;
 uniform vec3 axes;
 uniform vec3 exoAirTint,exoCloudParams;
 uniform float exoBound,exoAirScale,exoAirDensity,exoCloudSeed,exoClock;
@@ -33,7 +35,8 @@ float uaNoise(vec3 p){
 float uaFbm(vec3 p){return .55*uaNoise(p)+.28*uaNoise(p*2.03)+.12*uaNoise(p*4.07)+.05*uaNoise(p*8.11);}
 vec3 world(vec3 v){return axisRight*v.x+axisUp*v.y+axisForward*v.z;}
 vec3 rotateBody(vec3 p,float angle){float c=cos(angle),s=sin(angle);return vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z);}
-vec3 local(vec3 p){return rotateBody(world(p),spin)/axes;}
+vec3 rotateTilt(vec3 p,float a){float c=cos(a),s=sin(a);return vec3(c*p.x-s*p.y,s*p.x+c*p.y,p.z);}
+vec3 local(vec3 p){return rotateBody(rotateTilt(world(p),-axialTilt),spin)/axes;}
 vec2 minorUV(vec3 n){return vec2(fract(.5-atan(n.z,n.x)/6.2831853),.5-asin(clamp(n.y,-1.,1.))/3.14159265);}
 float shapeRadius(vec3 n){
  if(observedOn==1){vec2 radialBytes=textureLod(observedMap,minorUV(n),0.).rg;return dot(radialBytes,vec2(65280.,255.))/65535.;}
@@ -91,7 +94,7 @@ vec4 exoEnvelope(vec3 ray,vec3 perpendicular,float start,float stop){
   float cloud=0.;
   if(exoCloudParams.y>exoCloudParams.x&&altitude>=exoCloudParams.x&&altitude<=exoCloudParams.y){
    float h=(altitude-exoCloudParams.x)/(exoCloudParams.y-exoCloudParams.x);
-   cloud=1200.*smoothstep(exoCloudParams.z,min(.99,exoCloudParams.z+.24),exoWeatherField(p,exoCloudSeed,exoClock))*smoothstep(0.,.20,h)*(1.-smoothstep(.65,1.,h));
+   cloud=1200.*smoothstep(exoCloudParams.z,min(.99,exoCloudParams.z+.24),exoWeatherField(rotateBody(rotateTilt(p,-axialTilt),spin),exoCloudSeed,exoClock))*smoothstep(0.,.20,h)*(1.-smoothstep(.65,1.,h));
   }
   float light=max(0.,dot(normalize(p),sun));
   vec3 airColor=exoAirTint*(.025+.75*sqrt(light));
@@ -116,7 +119,7 @@ void main(){
    if(blocked(ray,a))discard;
    vec4 env=exoEnvelope(ray,perpendicular,a-b,e-b);
    if(env.a<.0005)discard;
-   finalColor=vec4(display(flux*env.rgb/env.a),env.a);return;
+   finalColor=vec4(display(flux*primaryVisibility*env.rgb/env.a),env.a);return;
   }
   float lo=(-bb-sqrt(hh))/aa,hi=(-bb+sqrt(hh))/aa;
   lo=max(lo,-b);if(hi<=lo)discard;
@@ -143,7 +146,7 @@ void main(){
   vec3 point=p+d*t,dir=normalize(point);
   float eps=.002;vec3 normal=dir;
   if(observedOn==1||irregular>0.||form!=0)normal=normalize(vec3(field(point+vec3(eps,0,0))-field(point-vec3(eps,0,0)),field(point+vec3(0,eps,0))-field(point-vec3(0,eps,0)),field(point+vec3(0,0,eps))-field(point-vec3(0,0,eps))));
-  vec3 n=normalize(rotateBody(normal/axes,-spin));
+  vec3 n=normalize(rotateTilt(rotateBody(normal/axes,-spin),axialTilt));
   vec3 q=dir*8.+vec3(seed);
   float rock=uaFbm(q),fine=uaNoise(q*5.);
   vec3 albedo=tint*(.48+.65*rock+.15*fine);
@@ -158,7 +161,7 @@ void main(){
   float diffuse=mix(nl,2.*nl/max(.025,nl+mu),.55);
   float spec=.008*pow(max(0.,dot(n,halfDir)),16.)*nl;
   vec4 env=exoEnvelope(ray,perpendicular,a-b,t);
-  vec3 c=flux*((albedo*diffuse+vec3(spec))*(1.-env.a)+env.rgb);
+  vec3 c=flux*primaryVisibility*((albedo*diffuse+vec3(spec))*(1.-env.a)+env.rgb)+secondaryFlux*albedo*max(0.,dot(n,secondaryDirection))*(1.-env.a);
   finalColor=vec4(display(c),1.);return;
  }
  vec3 radiance=vec3(0.);float trans=1.,ds=(e-a)/32.;
@@ -199,8 +202,8 @@ void main(){
 void v(Shader s,const char* n,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};SetShaderValue(s,GetShaderLocation(s,n),a,SHADER_UNIFORM_VEC3);}
 void scalar(Shader s,const char* n,double x){float a=float(x);SetShaderValue(s,GetShaderLocation(s,n),&a,SHADER_UNIFORM_FLOAT);}
 }
-AdditionalGpu::~AdditionalGpu(){for(auto& [id,tex]:exoMaps_)if(tex.id)UnloadTexture(tex);for(auto& [key,texture]:maps_)if(texture.id)UnloadTexture(texture);for(auto& [key,entry]:shapes_)if(entry.texture.id)UnloadTexture(entry.texture);if(shader_.id)UnloadShader(shader_);}
-bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev,bool adaptive,std::span<const OpaqueSphere> blockers,double jd,Vec lamp,bool atmosphere,bool clouds,int cloudQuality){
+AdditionalGpu::~AdditionalGpu(){if(ringShader_.id)UnloadShader(ringShader_);for(auto& [id,tex]:exoMaps_)if(tex.id)UnloadTexture(tex);for(auto& [key,texture]:maps_)if(texture.id)UnloadTexture(texture);for(auto& [key,entry]:shapes_)if(entry.texture.id)UnloadTexture(entry.texture);if(shader_.id)UnloadShader(shader_);}
+bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev,bool adaptive,std::span<const OpaqueSphere> blockers,double jd,Vec lamp,bool atmosphere,bool clouds,int cloudQuality,double primaryVisibility,Vec secondaryDirection,double secondaryFlux){
  if(failed_)return false;bool minor=isMinor(o.kind),planet=o.kind==Kind::exoplanet,solid=minor||planet;
  const auto exo=planet?std::optional<ExoSurface>(exoplanetSurface(o)):std::nullopt;
  double radius=exo?exo->radiusM/metresPerPc:solid?o.radiusKm/(auKm*pcAu):illustrationRadiusPc(o);
@@ -252,10 +255,12 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  v(shader_,"climateFront",climate.front);
  scalar(shader_,"exoCloudSeed",weather.seed);scalar(shader_,"exoClock",exoWeatherClock(jd));int cloudSteps=cloudQuality<=0?12:cloudQuality==1?20:32;
  SetShaderValue(shader_,GetShaderLocation(shader_,"exoCloudSteps"),&cloudSteps,SHADER_UNIFORM_INT);
+ scalar(shader_,"primaryVisibility",primaryVisibility);scalar(shader_,"secondaryFlux",secondaryFlux);v(shader_,"secondaryDirection",secondaryDirection);
  scalar(shader_,"flux",flux);scalar(shader_,"gain",std::exp2(ev)*(solid&&adaptive?1./flux:1.));
  scalar(shader_,"seed",double(deepSeed(o.id)%8192u)*.031);
  v(shader_,"axes",observed.id?Vec{1.,1.,1.}:profile.axes/bound);scalar(shader_,"irregular",profile.irregular);
- scalar(shader_,"spin",profile.periodHours>0.?std::remainder((jd-2451545.)*24./profile.periodHours,1.)*2*pi:0.);
+ scalar(shader_,"spin",planet?exoSpin(o,jd):profile.periodHours>0.?std::remainder((jd-2451545.)*24./profile.periodHours,1.)*2*pi:0.);
+ scalar(shader_,"axialTilt",planet?o.axialTiltDeg*pi/180.:0.);
  SetShaderValue(shader_,GetShaderLocation(shader_,"form"),&profile.form,SHADER_UNIFORM_INT);
  Texture2D map{};
  if(minor&&profile.map){auto [it,inserted]=maps_.try_emplace(profile.map);if(inserted){auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"minor-textures"/(std::string(profile.map)+".jpg");if(std::filesystem::is_regular_file(path)){it->second=LoadTexture(path.string().c_str());if(it->second.id){GenTextureMipmaps(&it->second);SetTextureFilter(it->second,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(it->second,TEXTURE_WRAP_REPEAT);rlTextureParameters(it->second.id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);}}}map=it->second;}
@@ -274,5 +279,49 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  SetShaderValue(shader_,GetShaderLocation(shader_,"mapRelative"),&mapRelative,SHADER_UNIFORM_INT);
  SetShaderValue(shader_,GetShaderLocation(shader_,"observedOn"),&observedOn,SHADER_UNIFORM_INT);
  BeginShaderMode(shader_);if(map.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"surfaceMap"),map);if(observed.id)SetShaderValueTexture(shader_,GetShaderLocation(shader_,"observedMap"),observed);DrawRectangleRec({float(bounds->x0),float(bounds->y0),float(bounds->x1-bounds->x0),float(bounds->y1-bounds->y0)},WHITE);EndShaderMode();return true;
+}
+
+// Optical-depth slab at the planet's equator; all lengths normalized by
+// planetary radius, so the same shader works in a distant local host frame.
+static constexpr const char* ringFs=R"GLSL(#version 330 core
+uniform vec2 viewport;
+uniform vec3 center,normal,sun;
+uniform float innerRadius,outerRadius,gain,visibility;
+out vec4 finalColor;
+void main(){
+ vec3 ray=normalize(vec3((gl_FragCoord.xy-.5*viewport)*1.1547005/viewport.y,1.));
+ float mu=dot(ray,normal);
+ if(abs(mu)<.00001)discard;
+ float t=dot(center,normal)/mu;
+ if(t<=0.)discard;
+ vec3 q=ray*t-center;float rr=length(q);
+ if(rr<innerRadius||rr>outerRadius)discard;
+ float b=dot(center,ray),impact2=dot(cross(center,ray),cross(center,ray));
+ if(impact2<1.&&b-sqrt(max(0.,1.-impact2))>0.&&b-sqrt(max(0.,1.-impact2))<t)discard;
+ float f=(rr-innerRadius)/(outerRadius-innerRadius);
+ float bands=.50+.24*sin(f*110.)+.13*sin(f*290.)+.09*sin(f*510.);
+ float gaps=1.-.91*exp(-pow((f-.62)/.025,2.));
+ float edge=smoothstep(0.,.025,f)*(1.-smoothstep(.97,1.,f));
+ float tau=max(0.,bands*gaps*edge)*.45;
+ float alpha=1.-exp(-tau/max(.055,abs(mu)));
+ float shadow=1.;
+ float along=dot(-q,sun);
+ if(along>0.&&length(q+sun*along)<1.)shadow=.045;
+ vec3 col=mix(vec3(.48,.37,.25),vec3(.88,.81,.65),bands);
+ col*=gain*(.055+.945*abs(dot(normal,sun))*shadow*visibility);
+ finalColor=vec4(clamp(pow(max(col,vec3(0.)),vec3(1./2.2)),0.,1.),alpha);
+}
+)GLSL";
+bool AdditionalGpu::drawRing(Vec position,double planetRadius,double inner,double outer,Vec normal,Vec sun,const Camera& cam,int w,int h,double exposure,double visibility){
+ if(!(planetRadius>0&&inner>planetRadius&&outer>inner))return false;
+ Vec f=cam.forward(),r=cam.right(),u=cam.up(),d=position-cam.position;
+ Vec center{d.dot(r),d.dot(u),d.dot(f)};auto bounds=bodyBounds(center,outer,w,h);
+ if(!bounds||outer*h/(2*std::tan(pi/6)*std::max(outer,d.length()))<2.)return false;
+ if(!ringShader_.id){ringShader_=LoadShaderFromMemory(nullptr,ringFs);if(!ringShader_.id||ringShader_.id==rlGetShaderIdDefault()){ringShader_={};return false;}}
+ auto view=[&](Vec p){return Vec{p.dot(r),p.dot(u),p.dot(f)};};
+ v(ringShader_,"center",center/planetRadius);v(ringShader_,"normal",view(normal.unit()));v(ringShader_,"sun",view(sun.unit()));
+ float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};SetShaderValue(ringShader_,GetShaderLocation(ringShader_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
+ scalar(ringShader_,"innerRadius",inner/planetRadius);scalar(ringShader_,"outerRadius",outer/planetRadius);scalar(ringShader_,"gain",std::exp2(exposure));scalar(ringShader_,"visibility",visibility);
+ BeginShaderMode(ringShader_);DrawRectangleRec({float(bounds->x0),float(bounds->y0),float(bounds->x1-bounds->x0),float(bounds->y1-bounds->y0)},WHITE);EndShaderMode();return true;
 }
 }

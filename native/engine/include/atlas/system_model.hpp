@@ -21,6 +21,10 @@ struct SystemModel {
  std::vector<ModelPlanetDetail> planets;
  double beltInnerAu{},beltOuterAu{},cometInnerAu{},cometOuterAu{};
 };
+std::vector<Object> materializeSystem(const Object& primary,const std::vector<Object>& planets);
+struct SystemLight {double primaryVisibility=1.,secondaryFlux=0.;Vec secondaryDirection{};};
+SystemLight systemLight(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Object& target,double jd);
+double eclipseVisibility(Vec observer,Vec light,double lightRadius,Vec blocker,double blockerRadius);
 SystemModel modelSystem(const Object& primary,const std::vector<Object>& planets);
 Vec modelOrbitPosition(const ModelOrbit& orbit,double jd,Vec hostDirection);
 }

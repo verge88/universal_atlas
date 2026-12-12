@@ -2,6 +2,7 @@
 #include <cmath>
 #include <filesystem>
 #include <optional>
+#include <memory>
 #include <string>
 #include <vector>
 namespace ua {
@@ -22,6 +23,13 @@ inline constexpr int kindCount=12;
 inline bool extragalactic(Kind k){return k==Kind::galaxy||k==Kind::galaxyCluster||k==Kind::quasar;}
 inline bool extendedObject(Kind k){return k==Kind::galaxy||k==Kind::galaxyCluster||k==Kind::nebula||k==Kind::cluster;}
 const char* kindName(Kind k);
+enum class LocalBodyRole {moon,companion,asteroid,comet};
+struct LocalBodyOrbit {
+ LocalBodyRole role{};
+ std::string parentId;
+ double phase{},parentAu{},parentPeriod{},parentEcc{},parentIncl{};
+ double rotationDays{},tiltDeg{};
+};
 struct Object {
  std::string id,name,source,note;
  Kind kind{};
@@ -32,10 +40,12 @@ struct Object {
  double apparentMagnitude=99,absoluteMagnitude=99,gaiaColor=99;
  double radiusKm=0;
  double extentPc=0, morphology=99;
+ std::shared_ptr<const LocalBodyOrbit> localBody;
  double modelPopulation=0; // aggregate visual proxy, never a physical star
  std::string hostName;
  double orbitAu=0,periodDays=0,eccentricity=-1,inclinationDeg=-1;
  double hostRadiusKm=0,temperatureK=0;
+ double rotationDays=0,axialTiltDeg=0;
  double astrometryEpochYear=2000.0,pmraMasYr=0,pmdecMasYr=0,radialVelocityKmS=0;
  double parallaxMas=0,parallaxErrorMas=0;
  double redshift=0,redshiftError=0;

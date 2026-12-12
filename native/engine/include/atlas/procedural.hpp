@@ -7,7 +7,7 @@
 namespace ua {
 // An explicitly fictional, reproducible population; never part of survey data.
 inline constexpr std::uint64_t proceduralSeed=0x55412d554e495631ULL;
-struct ProceduralCounts {std::size_t stars{},galaxies{},planets{},nebulae{},clusters{};std::size_t total()const{return stars+galaxies+planets+nebulae+clusters;}};
+struct ProceduralCounts {std::size_t stars{},galaxies{},planets{},nebulae{},clusters{},moons{},companions{},smallBodies{};std::size_t total()const{return stars+galaxies+planets+nebulae+clusters+moons+companions+smallBodies;}};
 struct ProceduralPopulation {std::vector<Object> objects;ProceduralCounts counts;};
 struct SectorKey {
  std::uint64_t galaxy{};int x{},y{},z{};

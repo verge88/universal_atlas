@@ -1,5 +1,6 @@
 #include "atlas/procedural.hpp"
 #include "atlas/stellar.hpp"
+#include "atlas/system_model.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -48,6 +49,7 @@ void addPlanets(ProceduralPopulation& out,const Object& host,double mass,Random&
  // Leave AU-scale simulations in the range where double-precision world
  // coordinates can resolve planetary radii; distant galaxy stars are visual samples.
  if((!streamed&&host.distancePc>20000)||r.unit()>.12)return;
+ const auto begin=out.objects.size();
  int n=1+int(r.unit()*5);double a=.12+.4*r.unit();double inclination=180*r.unit();
  for(int i=0;i<n;++i){
   auto p=make(host.id+" P"+std::to_string(i+1),Kind::exoplanet,host.position);
@@ -58,6 +60,16 @@ void addPlanets(ProceduralPopulation& out,const Object& host,double mass,Random&
   p.note="Fictional planetary system; illustrative orbit and surface.";
   out.objects.push_back(std::move(p));++out.counts.planets;
   a*=1.8+.6*r.unit();
+ }
+ std::vector<Object> planets(out.objects.begin()+begin,out.objects.end());
+ auto architecture=modelSystem(host,planets);
+ for(std::size_t i=0;i<planets.size()&&i<architecture.planets.size();++i){
+  auto& detail=architecture.planets[i];planets[i].rotationDays=out.objects[begin+i].rotationDays=detail.rotationDays;
+  planets[i].axialTiltDeg=out.objects[begin+i].axialTiltDeg=detail.tiltDeg;
+ }
+ for(auto& body:materializeSystem(host,planets)){
+  if(body.localBody->role==LocalBodyRole::moon)++out.counts.moons;else if(body.localBody->role==LocalBodyRole::companion)++out.counts.companions;else ++out.counts.smallBodies;
+  out.objects.push_back(std::move(body));
  }
 }
 }
@@ -208,7 +220,7 @@ bool SectorStream::update(Vec observer,bool enabled,std::optional<Vec> pin){
  return changed;
 }
 ProceduralPopulation SectorStream::population()const{
- ProceduralPopulation p;for(const auto& [key,sector]:resident_){(void)key;p.counts.stars+=sector.counts.stars;p.counts.planets+=sector.counts.planets;
+ ProceduralPopulation p;for(const auto& [key,sector]:resident_){(void)key;p.counts.stars+=sector.counts.stars;p.counts.planets+=sector.counts.planets;p.counts.moons+=sector.counts.moons;p.counts.companions+=sector.counts.companions;p.counts.smallBodies+=sector.counts.smallBodies;
   p.objects.insert(p.objects.end(),sector.objects.begin(),sector.objects.end());}
  return p;
 }

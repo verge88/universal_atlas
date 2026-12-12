@@ -14,7 +14,7 @@ std::uint64_t mix(std::uint64_t n){n=(n^(n>>30))*0xbf58476d1ce4e5b9ULL;n=(n^(n>>
 }
 bool isGaia(const Object& o){return o.kind==Kind::star&&o.source.rfind("ESA Gaia DR",0)==0;}
 bool inLayer(const Object& o,Mode mode,bool gaia,int filter){
- if(!visible(o,mode)||(filter&&int(o.kind)+1!=filter))return false;
+ if(o.localBody||!visible(o,mode)||(filter&&int(o.kind)+1!=filter))return false;
  if(o.kind!=Kind::star||isProcedural(o))return true;
  // The Sun is a common anchor; never combine unmatched Gaia and HYG sources.
  return o.id=="Sun"||isGaia(o)==gaia;
@@ -23,7 +23,7 @@ SpatialIndex::SpatialIndex(const std::vector<Object>& objects,bool proceduralOnl
  roots_.fill(-1);
  std::array<std::vector<std::size_t>,14> groups;
  for(std::size_t i=first;i<objects.size();++i){
-  const auto& o=objects[i];if(isMinor(o.kind)||isProcedural(o)!=proceduralOnly_)continue;
+  const auto& o=objects[i];if(o.localBody||isMinor(o.kind)||isProcedural(o)!=proceduralOnly_)continue;
   if(o.kind==Kind::nebula){groups[7].push_back(i);continue;}
   if(o.kind==Kind::cluster){groups[8].push_back(i);continue;}
   if(int(o.kind)>=int(Kind::galaxyCluster)){groups[9+int(o.kind)-int(Kind::galaxyCluster)].push_back(i);continue;}

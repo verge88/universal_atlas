@@ -128,7 +128,8 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
   host.position={};host.distancePc=first.distancePc;host.source=isProcedural(first)?first.source:"NASA Exoplanet Archive";
   for(auto id:ids){const auto& o=objects[id];if(host.radiusKm<=0)host.radiusKm=o.hostRadiusKm;if(host.temperatureK<=0)host.temperatureK=o.temperatureK;}
   if(host.radiusKm>0&&host.temperatureK>0)host.luminositySolar=std::pow(host.radiusKm/solarRadiusKm,2)*std::pow(host.temperatureK/solarTemperature,4);
-  localSystemModel_={};if(isProcedural(first)){std::vector<Object> planets;for(auto id:ids)planets.push_back(objects[id]);localSystemModel_=modelSystem(host,planets);}
+  localSystemModel_={};if(isProcedural(first)){std::vector<Object> planets;for(auto id:ids)if(!objects[id].localBody)planets.push_back(objects[id]);localSystemModel_=modelSystem(host,planets);}
+  primaryCatalogId_.reset();auto primary=std::find_if(objects.begin(),objects.end(),[&](const Object& o){return !o.localBody&&o.kind==Kind::star&&(o.id==first.hostName||o.name==first.hostName)&&(o.position-first.position).length()<1e-4;});if(primary!=objects.end())primaryCatalogId_=std::size_t(primary-objects.begin());
   exoplanetHost_={std::move(host)};exoplanetSun_.invalidate();
  }
  const auto& host=exoplanetHost_.front();
@@ -143,10 +144,16 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
    if(previous&&next&&onscreen(*previous,w,h)&&onscreen(*next,w,h))DrawLineEx(point(*previous),point(*next),1.f,color);previous=next;}
  };
  companionStars_.clear();std::vector<std::size_t> companions;
- for(const auto& c:localSystemModel_.companions){
-  auto star=c.star;star.position=modelOrbitPosition(c.orbit,jd,hostWorld);
-  if(star.kind==Kind::blackHole){if(auto p=cam.project(star.position,w,h);p&&onscreen(*p,w,h)){DrawCircleLines(int(p->x),int(p->y),5,ORANGE);ua::drawUiText("Model black hole",int(p->x)+7,int(p->y),11,ORANGE);}}
-  else {companions.push_back(companionStars_.size());companionStars_.push_back(std::move(star));}
+ for(auto id:ids){const auto& original=objects[id];if(!original.localBody||original.localBody->role!=LocalBodyRole::companion)continue;
+  auto star=original;star.position=exoplanetOffsetAt(original,jd);
+  if(star.kind!=Kind::blackHole){companions.push_back(companionStars_.size());companionStars_.push_back(star);}
+  if(auto p=cam.project(star.position,w,h);p&&onscreen(*p,w,h)){
+   if(star.kind==Kind::blackHole)DrawCircleLines(int(p->x),int(p->y),5,ORANGE);
+   float marker=float(std::clamp(star.radiusKm/(auKm*pcAu)*focal/p->depth,4.,1200.));
+   if(marker<100)ua::drawUiText(star.name.c_str(),int(p->x+marker+5),int(p->y),int(12*labelScale_),ORANGE);
+   if(int(id)==selected)DrawCircleLines(int(p->x),int(p->y),marker+4,SKYBLUE);
+   hits_.push_back({id,p->x,p->y,std::max(12.,double(marker))});
+  }
  }
  if(!companions.empty()){companionGpu_.invalidate();companionGpu_.draw(companionStars_,companions,cam,w,h,false,false,false,starExposure_);}
  if(localSystemModel_.beltOuterAu>0){
@@ -154,7 +161,7 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
   for(int j=0;j<5;++j)ring({},(localSystemModel_.beltInnerAu+(localSystemModel_.beltOuterAu-localSystemModel_.beltInnerAu)*j/4.)/pcAu,Color{144,126,104,50},normal);
  }
  for(auto id:ids){
-  Object o=objects[id];if(o.orbitAu<=0)continue;o.position=hostWorld;
+  Object o=objects[id];if(o.orbitAu<=0||o.localBody)continue;o.position=hostWorld;
   auto previous=cam.project(exoplanetOrbitOffset(o,0),w,h);
   for(int i=1;i<=96;++i){
    auto next=cam.project(exoplanetOrbitOffset(o,2*pi*i/96),w,h);
@@ -170,24 +177,32 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
  }else if(auto p=cam.project(host.position,w,h);p&&onscreen(*p,w,h))DrawCircleV(point(*p),4,Color{255,230,180,255});
  if(auto p=cam.project(host.position,w,h);p&&onscreen(*p,w,h)){
   ua::drawUiText(host.name.c_str(),int(p->x)+8,int(p->y)+8,int(12*labelScale_),RAYWHITE);
+  if(primaryCatalogId_){double marker=std::clamp(host.radiusKm/(auKm*pcAu)*focal/p->depth,4.,1200.);hits_.push_back({*primaryCatalogId_,p->x,p->y,std::max(12.,marker)});if(int(*primaryCatalogId_)==selected&&marker<100.)DrawCircleLines(int(p->x),int(p->y),float(marker+4),SKYBLUE);}
  }
  std::vector<std::pair<double,std::size_t>> order;
- for(auto id:ids){Object o=objects[id];o.position=hostWorld;if(o.orbitAu>0)order.push_back({(exoplanetOffsetAt(o,jd)-cam.position).dot(cam.forward()),id});}
+ for(auto id:ids){Object o=objects[id];o.position=hostWorld;if(o.orbitAu>0&&o.kind==Kind::exoplanet)order.push_back({(exoplanetOffsetAt(o,jd)-cam.position).dot(cam.forward()),id});}
  std::sort(order.begin(),order.end(),[](auto a,auto b){return a.first>b.first;});
  for(const auto& entry:order){
   auto id=entry.second;Object o=objects[id];o.position=hostWorld;o.position=exoplanetOffsetAt(o,jd);
   double radius=exoplanetSurface(o).radiusM/metresPerPc;
   auto detail=std::find_if(localSystemModel_.planets.begin(),localSystemModel_.planets.end(),[&](const auto& p){return p.id==o.id;});
-  if(detail!=localSystemModel_.planets.end()){
-   Vec normal=hostWorld.unit();if(normal.length()==0)normal={0,0,1};
-   if(detail->ringOuterKm>0)for(int j=0;j<9;++j)ring(o.position,(detail->ringInnerKm+(detail->ringOuterKm-detail->ringInnerKm)*j/8.)/(auKm*pcAu),Color{175,155,119,95},normal);
-   for(const auto& moon:detail->moons){Vec p=o.position+modelOrbitPosition(moon.orbit,jd,hostWorld);
-    if(auto screen=cam.project(p,w,h);screen&&onscreen(*screen,w,h)&&!hiddenCenter(cam.position,p,blockers,moon.radiusKm/(auKm*pcAu)))
-     DrawCircleV(point(*screen),float(std::clamp(moon.radiusKm/(auKm*pcAu)*focal/screen->depth,1.,15.)),Color{163,169,180,255});}
+  auto light=systemLight(objects,ids,objects[id],jd);
+  // All other solid bodies can occult the current disc; never include self.
+  auto occluders=blockers;
+  for(auto other:ids)if(other!=id){const auto& body=objects[other];if(body.radiusKm>0)occluders.push_back({exoplanetOffsetAt(body,jd),body.radiusKm/(auKm*pcAu)});}
+  std::sort(occluders.begin(),occluders.end(),[&](auto a,auto b){return (a.center-cam.position).length()<(b.center-cam.position).length();});
+  bool rendered=additionalGpu_.draw(o,cam,w,h,starExposure_,additionalAdapt_,occluders,jd,host.position,atmosphere,clouds,quality,light.primaryVisibility,light.secondaryDirection,light.secondaryFlux);
+  if(detail!=localSystemModel_.planets.end()&&detail->ringOuterKm>0){
+   Vec normal=exoWorldVector(o,jd,{0,1,0});
+   if(!additionalGpu_.drawRing(o.position,radius,detail->ringInnerKm/(auKm*pcAu),detail->ringOuterKm/(auKm*pcAu),normal,o.position.unit()*-1.,cam,w,h,starExposure_,light.primaryVisibility))
+    ring(o.position,detail->ringOuterKm/(auKm*pcAu),Color{175,155,119,95},normal);
   }
-  bool rendered=additionalGpu_.draw(o,cam,w,h,starExposure_,additionalAdapt_,blockers,jd,host.position,atmosphere,clouds,quality);
+  if(o.localBody&&o.localBody->role==LocalBodyRole::comet){
+   auto p=cam.project(o.position,w,h);auto tail=cam.project(o.position+o.position.unit()*std::min(.12/pcAu,o.position.length()*.15),w,h);
+   if(p&&tail&&onscreen(*p,w,h)&&!hiddenCenter(cam.position,o.position,occluders,radius)){for(int k=0;k<8;++k){float a=float(k)/8,b=float(k+1)/8;DrawLineEx({float(p->x+(tail->x-p->x)*a),float(p->y+(tail->y-p->y)*a)},{float(p->x+(tail->x-p->x)*b),float(p->y+(tail->y-p->y)*b)},4.f*(1-a)+1.f,Fade(SKYBLUE,.35f*(1-a)));}}
+  }
   auto p=cam.project(o.position,w,h);
-  if(!p||!onscreen(*p,w,h)||hiddenCenter(cam.position,o.position,blockers,radius))continue;
+  if(!p||!onscreen(*p,w,h)||hiddenCenter(cam.position,o.position,occluders,radius))continue;
   float marker=float(std::clamp(radius*focal/p->depth,3.,1200.));
   if(!rendered)DrawCircleV(point(*p),std::min(marker,7.f),Color{120,192,230,255});
   if(marker<100){ua::drawUiText(o.name.c_str(),int(p->x+marker+5),int(p->y),int(12*labelScale_),RAYWHITE);if(int(id)==selected)DrawCircleLines(int(p->x),int(p->y),marker+4,SKYBLUE);}

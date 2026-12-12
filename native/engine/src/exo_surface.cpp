@@ -67,18 +67,21 @@ ExoSurface exoplanetSurface(const Object& o){
  ExoSurface m;std::uint32_t s=2166136261u;for(unsigned char ch:o.id){s^=ch;s*=16777619u;}m.seed=hash(s);
  m.radiusAssumed=!(std::isfinite(o.radiusKm)&&o.radiusKm>0);
  m.radiusM=m.radiusAssumed?6371000.:o.radiusKm*1000.;
- m.yearDays=o.periodDays>0?o.periodDays:o.orbitAu>0?365.25*std::pow(o.orbitAu,1.5):365.25;
+ double stellarOrbit=o.localBody&&o.localBody->role==LocalBodyRole::moon?o.localBody->parentAu:o.orbitAu;
+ double stellarPeriod=o.localBody&&o.localBody->role==LocalBodyRole::moon?o.localBody->parentPeriod:o.periodDays;
+ m.yearDays=stellarPeriod>0?stellarPeriod:stellarOrbit>0?365.25*std::pow(stellarOrbit,1.5):365.25;
  m.temperatureAssumed=!(o.temperatureK>0&&o.hostRadiusKm>0&&o.orbitAu>0);
  if(!m.temperatureAssumed){
   // Zero greenhouse, Bond albedo .3, uniform redistribution; not a measured climate.
-  m.irradiance=std::pow(o.hostRadiusKm/solarRadiusKm,2)*std::pow(o.temperatureK/solarTemperature,4)/(o.orbitAu*o.orbitAu);
+  m.irradiance=std::pow(o.hostRadiusKm/solarRadiusKm,2)*std::pow(o.temperatureK/solarTemperature,4)/(stellarOrbit*stellarOrbit);
   m.temperatureK=std::clamp(278.3*std::pow(.7*m.irradiance,.25),20.,3000.);
  }else{
   m.temperatureK=130+480*unit(m.seed+11);m.irradiance=std::pow(m.temperatureK/278.3,4)/.7;
  }
  m.irradiance=std::clamp(m.irradiance,1e-8,1e8);
  double r=m.radiusM/6371000.,q=unit(m.seed+12);
- if(r>=2.5)m.biome=ExoBiome::gas;
+ if(o.localBody&&o.localBody->role!=LocalBodyRole::companion)m.biome=m.temperatureK<150?ExoBiome::ice:ExoBiome::airless;
+ else if(r>=2.5)m.biome=ExoBiome::gas;
  else if(m.temperatureK>750)m.biome=ExoBiome::volcanic;
  else if(m.temperatureK<190)m.biome=ExoBiome::ice;
  else if(r<.55||q<.16)m.biome=ExoBiome::airless;

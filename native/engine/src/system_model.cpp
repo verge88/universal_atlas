@@ -11,7 +11,7 @@ std::uint64_t seed(const std::string& id){std::uint64_t s=0x9e3779b97f4a7c15ULL;
 double massEarth(double r){return r<1.6?std::pow(r,3.2):r<4?2.1*std::pow(r,1.8):std::min(350.,.7*std::pow(r,2.7));}
 }
 double systemRadiusPc(const std::vector<Object>& objects,const std::vector<std::size_t>& ids){
- double a=0.;for(auto id:ids)if(id<objects.size())a=std::max(a,objects[id].orbitAu*(1.+std::clamp(objects[id].eccentricity,0.,.99)));
+ double a=0.;for(auto id:ids)if(id<objects.size())a=std::max(a,objects[id].orbitAu*(1.+std::clamp(objects[id].eccentricity,0.,.99))+(objects[id].localBody?objects[id].localBody->parentAu*1.8:0.));
  return std::max(1e-8,12.*a/pcAu);
 }
 bool retainSystem(Vec relative,double radiusPc,bool active){return radiusPc>0&&relative.length()<=radiusPc*(active?1.5:1.);}
@@ -69,5 +69,59 @@ SystemModel modelSystem(const Object& host,const std::vector<Object>& planets){
  if(s.beltOuterAu<=s.beltInnerAu)s.beltInnerAu=s.beltOuterAu=0.;
  if(s.companions.empty()){s.cometInnerAu=std::max(1000.,outer*30.);s.cometOuterAu=s.cometInnerAu*8.;}
  return s;
+}
+
+std::vector<Object> materializeSystem(const Object& host,const std::vector<Object>& planets){
+ auto model=modelSystem(host,planets);std::vector<Object> out;
+ auto body=[&](Object o,LocalBodyRole role,const ModelOrbit& orbit,const Object* parent=nullptr){
+  o.name=o.id;o.source="Procedural / synthetic";o.hostName=host.id;o.position=host.position;o.distancePc=host.distancePc;o.ra=host.ra;o.dec=host.dec;
+  o.orbitAu=orbit.aAu;o.periodDays=orbit.periodDays;o.eccentricity=orbit.ecc;o.inclinationDeg=orbit.inclination*180/pi;
+  auto local=std::make_shared<LocalBodyOrbit>();local->role=role;local->phase=orbit.phase;
+  if(parent){local->parentId=parent->id;local->parentAu=parent->orbitAu;local->parentPeriod=parent->periodDays;local->parentEcc=parent->eccentricity;local->parentIncl=parent->inclinationDeg;local->rotationDays=orbit.periodDays;o.rotationDays=orbit.periodDays;}
+  if(role==LocalBodyRole::asteroid||role==LocalBodyRole::comet)o.rotationDays=.2+double(seed(o.id)%1000)/1000.;
+  o.localBody=std::move(local);
+  if(role!=LocalBodyRole::companion){o.hostRadiusKm=host.radiusKm;o.temperatureK=host.temperatureK;}
+  out.push_back(std::move(o));
+ };
+ for(auto& c:model.companions)body(c.star,LocalBodyRole::companion,c.orbit);
+ for(auto& detail:model.planets){
+  auto p=std::find_if(planets.begin(),planets.end(),[&](const Object& o){return o.id==detail.id;});if(p==planets.end())continue;
+  for(auto& m:detail.moons){Object o;o.id=m.id;o.kind=Kind::exoplanet;o.radiusKm=m.radiusKm;o.note="Synthetic natural satellite; landable.";body(o,LocalBodyRole::moon,m.orbit,&*p);}
+ }
+ Random r{seed(host.id)^0x42454c54ULL};
+ // A bounded representative set, not a fully enumerated belt.
+ if(model.beltOuterAu>model.beltInnerAu)for(int i=0;i<12;++i){
+  Object o;o.id=host.id+" A"+std::to_string(i+1);o.kind=Kind::exoplanet;o.radiusKm=3.+85.*r.get()*r.get();o.note="Synthetic belt asteroid; spherical terrain approximation.";
+  double a=model.beltInnerAu+(model.beltOuterAu-model.beltInnerAu)*r.get();
+  body(o,LocalBodyRole::asteroid,{a,.09*r.get(),365.25*std::sqrt(a*a*a/model.primaryMass),2*pi*r.get(),.15*r.get()});
+ }
+ if(model.cometOuterAu>0)for(int i=0;i<3;++i){
+  Object o;o.id=host.id+" C"+std::to_string(i+1);o.kind=Kind::exoplanet;o.radiusKm=2.+9.*r.get();o.note="Synthetic comet nucleus.";
+  double a=std::max(8.,model.beltOuterAu*2.)*(1.+2.*r.get());
+  body(o,LocalBodyRole::comet,{a,.55+.23*r.get(),365.25*std::sqrt(a*a*a/model.primaryMass),2*pi*r.get(),.9*r.get()});
+ }
+ return out;
+}
+double eclipseVisibility(Vec observer,Vec light,double lightRadius,Vec blocker,double blockerRadius){
+ Vec l=light-observer,b=blocker-observer;double dl=l.length(),db=b.length();
+ if(dl<=lightRadius||db<=blockerRadius||db>=dl||lightRadius<=0||blockerRadius<=0)return 1.;
+ double a=std::asin(std::clamp(lightRadius/dl,0.,1.)),r=std::asin(std::clamp(blockerRadius/db,0.,1.));
+ double d=std::acos(std::clamp(l.unit().dot(b.unit()),-1.,1.));
+ if(d>=a+r)return 1.;if(d<=std::abs(a-r))return r>=a?0.:1.-r*r/(a*a);
+ double x=std::clamp((d*d+a*a-r*r)/(2*d*a),-1.,1.),y=std::clamp((d*d+r*r-a*a)/(2*d*r),-1.,1.);
+ double overlap=a*a*std::acos(x)+r*r*std::acos(y)-.5*std::sqrt(std::max(0.,(-d+a+r)*(d+a-r)*(d-a+r)*(d+a+r)));
+ return std::clamp(1.-overlap/(pi*a*a),0.,1.);
+}
+
+SystemLight systemLight(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Object& target,double jd){
+ SystemLight out;Vec p=exoplanetOffsetAt(target,jd);double radius=target.hostRadiusKm/(auKm*pcAu);
+ for(auto i:ids){if(i>=objects.size())continue;const auto& o=objects[i];if(o.id==target.id)continue;Vec pos=exoplanetOffsetAt(o,jd);
+  if(o.localBody&&o.localBody->role==LocalBodyRole::companion){
+   double d=(pos-p).length()*pcAu;double flux=o.luminositySolar/std::max(1e-12,d*d);
+   if(flux>out.secondaryFlux){out.secondaryFlux=flux;out.secondaryDirection=(pos-p).unit();}
+  }
+  out.primaryVisibility=std::min(out.primaryVisibility,eclipseVisibility(p,{},radius,pos,o.radiusKm/(auKm*pcAu)));
+ }
+ return out;
 }
 }

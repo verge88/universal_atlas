@@ -1,5 +1,6 @@
 #include "atlas/system_model.hpp"
 #include "atlas/exo_surface.hpp"
+#include "atlas/exoplanet.hpp"
 #include <iostream>
 #include <stdexcept>
 using namespace ua;
@@ -24,10 +25,16 @@ int main(){try{
  for(int i=0;i<200;++i){host.id="fixture "+std::to_string(i);p.id=host.id+" P1";auto a=modelSystem(host,{p}),b=modelSystem(host,{p});
   check(a.ageGyr==b.ageGyr&&a.companions.size()==b.companions.size()&&a.planets.size()==1,"deterministic system");
   for(auto& c:a.companions){++companions;if(c.remnant!=StellarRemnant::none)++remnants;check(c.orbit.aAu*(1-c.orbit.ecc)>p.orbitAu*8.&&c.orbit.periodDays>0,"wide companion stability");auto x=modelOrbitPosition(c.orbit,2451545.,{0,0,1});check(x.length()>0&&std::isfinite(x.length()),"local companion position");}
+  auto bodies=materializeSystem(host,{p});for(auto& x:bodies){x.position={1e8,0,0};check(x.localBody&&x.hostName==host.id&&x.orbitAu>0,"catalog local body");if(x.localBody->role==LocalBodyRole::moon){auto center=p;center.position=x.position;check((exoplanetOffsetAt(x,2451545.)-exoplanetOffsetAt(center,2451545.)-individualOrbitOffsetAt(x,2451545.)).length()<1e-14,"hierarchical moon orbit");check(exoplanetSurface(x).solid(),"landable moon");}}
   auto& d=a.planets[0];double hill=p.orbitAu*(1-p.eccentricity)*auKm*std::cbrt(d.massEarth/(3*a.primaryMass*332946.));
   if(d.ringOuterKm>0){++rings;check(d.ringInnerKm<d.ringOuterKm&&d.ringOuterKm<hill*.25,"ring bound");}
   for(auto& m:d.moons){++moons;check(m.orbit.aAu*auKm>p.radiusKm*2.8&&m.orbit.aAu*auKm<hill*.25,"moon bound");}
  }
+ Camera smallCamera;smallCamera.lookAt({0,0,1});check(smallCamera.project({0,0,1e-13},720,480).has_value(),"small body projection");
+ Object spinning;spinning.rotationDays=2.;spinning.axialTiltDeg=22.;Vec v{.2,.3,.7};
+ check((exoWorldVector(spinning,2451545.7,exoBodyVector(spinning,2451545.7,v))-v).length()<1e-12,"body frame roundtrip");
+ check((exoBodyVector(spinning,2451545.,v)-exoBodyVector(spinning,2451546.,v)).length()>.5,"day night rotation");
+ check(eclipseVisibility({0,0,0},{0,0,100},1,{0,0,10},1)==0&&eclipseVisibility({0,0,0},{0,0,100},1,{3,0,10},1)==1,"full eclipse and clear light");
  check(companions>0&&moons>0&&rings>0&&remnants>0,"population diversity");
  std::cout<<"System retention and architecture tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
