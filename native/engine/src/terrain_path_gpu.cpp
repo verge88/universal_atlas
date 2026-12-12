@@ -7,7 +7,8 @@ namespace ua {
 namespace {
 constexpr int dataWidth=1024;
 constexpr const char* traceFS=R"GLSL(#version 330 core
-uniform sampler2D texture0,triangleData,nodeData,surfaceMap;
+uniform sampler2D texture0,triangleData,nodeData,surfaceMap,orbitalAtlas,orbitalTable;
+uniform int orbitalOn,orbitalDepth,orbitalColumns;
 uniform vec3 cameraPos,forwardDir,rightDir,upDir,anchorRadius,sun,skyTint;
 uniform vec3 extraDir[4],extraRgb[4];
 uniform vec2 viewport;
@@ -76,6 +77,43 @@ vec3 around(vec3 n,float s,float c,float phi){
 }
 vec3 sampleCosine(vec3 n){float r=rnd();return around(n,sqrt(r),sqrt(1.-r),2.*PI*rnd());}
 vec3 sunSample(){float m=rnd()*sunAngle*sunAngle*.5;return around(sun,sqrt(max(0.,m*(2.-m))),1.-m,2.*PI*rnd());}
+vec3 cubeUV(vec3 p){
+ vec3 a=abs(p);vec2 uv;float face;
+ if(a.x>=a.y&&a.x>=a.z){face=p.x>=0.?0.:1.;uv=vec2(p.x>=0.?-p.z:p.z,p.y)/max(a.x,1e-8);}
+ else if(a.y>=a.z){face=p.y>=0.?2.:3.;uv=vec2(p.x,p.y>=0.?-p.z:p.z)/max(a.y,1e-8);}
+ else{face=p.z>=0.?4.:5.;uv=vec2(p.z>=0.?p.x:-p.x,p.y)/max(a.z,1e-8);}
+ return vec3(clamp(uv*.5+.5,vec2(0.),vec2(.99999994)),face);
+}
+uint pageHash(uint x){x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;return (x^(x>>16u))&4095u;}
+uvec4 pageEntry(uint key){
+ uint start=pageHash(key);
+ for(uint j=0u;j<32u;j++){
+  uint index=((start+j)&4095u)*2u;
+  ivec2 uv=ivec2(int(index&255u),int(index>>8u));
+  uvec4 b=uvec4(floor(texelFetch(orbitalTable,uv,0)*255.+.5));
+  uint stored=b.x|(b.y<<8u)|(b.z<<16u)|(b.w<<24u);
+  if(stored==0u)break;
+  if(stored==key)return uvec4(floor(texelFetch(orbitalTable,uv+ivec2(1,0),0)*255.+.5));
+ }return uvec4(0u);
+}
+vec4 virtualLevel(vec3 cube,int level,vec4 base,bool material){
+ ivec2 ij=ivec2(floor(cube.xy*float(1<<level)));uint key=uint(cube.z)+1u;
+ for(int k=level-1;k>=0;k--){uint q=uint(((ij.x>>k)&1)+2*((ij.y>>k)&1));key=(key<<3u)|(q+1u);}
+ for(int k=level;k>=0;k--){uvec4 entry=pageEntry(key);
+  if(entry.a!=0u){vec2 local=fract(cube.xy*float(1<<int(entry.b)));
+   vec2 uv=(vec2(entry.xy)*130.+1.+local*128.)/(float(orbitalColumns)*130.);
+   uv.y=uv.y*.5+(material?.5:0.);
+   return textureLod(orbitalAtlas,uv,0.);
+  }key>>=3u;
+ }return base;
+}
+vec4 virtualSample(vec3 p,vec4 base,float resolution,bool material){
+ if(orbitalOn==0)return base;
+ vec3 cube=cubeUV(p);float lod=clamp(log2(max(1.,2.*resolution/128.)),0.,float(orbitalDepth));
+ int lo=int(floor(lod)),hi=min(orbitalDepth,lo+1);
+ return mix(virtualLevel(cube,lo,base,material),virtualLevel(cube,hi,base,material),fract(lod));
+}
+
 vec3 radial(vec3 p){return normalize(anchorRadius+p*invRadius);}
 vec3 sky(vec3 d,vec3 p){
  float day=max(0.,dot(radial(p),sun)),h=max(0.,dot(d,radial(p)));
@@ -139,7 +177,9 @@ vec4 guideSample(vec3 d){
  if(mapOn>.5){vec3 r=radial(p);vec2 uv=vec2(fract(.5-atan(r.z,r.x)/(2.*PI)),.5-asin(clamp(r.y,-1.,1.))/PI);base=textureLod(surfaceMap,uv,0.).rgb;}
  base=pow(clamp(base,0.,.98),vec3(2.2));
  float rough,f0,footprint=h.t*1.154700538/max(1.,viewport.y*max(.1,dot(n,-d)));
+ if(orbitalOn!=0)base=pow(virtualSample(radial(p),vec4(pow(base,vec3(1./2.2)),1.),1./max(1e-9,footprint*invRadius),false).rgb,vec3(2.2));
  groundResponse(p,g,-d,footprint,na.w>.5,n,base,rough,f0);
+ if(orbitalOn!=0&&na.w<=.5){vec4 mat=virtualSample(radial(p),vec4(.5,.5,.5,.8),1./max(1e-9,footprint*invRadius),true);vec3 grad=mat.rgb*2.-1.;n=normalize(n-(grad-n*dot(grad,n)));}
  return guideMode==1?vec4(n,clamp(log2(max(h.t,1e-20))+80.,.001,255.)+256.*(na.w>.5?2.:1.)):vec4(base,na.w>.5?2.:1.);
 }
 vec3 transport(vec3 d,out float coverage){
@@ -167,7 +207,9 @@ vec3 transport(vec3 d,out float coverage){
   base=pow(clamp(base,0.,.98),vec3(2.2));
   vec3 v=-d;float rough,f0;
   float footprint=bounce==0?h.t*1.154700538/max(1.,viewport.y*max(.1,dot(n,v))):1.;
+  if(orbitalOn!=0)base=pow(virtualSample(radial(p),vec4(pow(base,vec3(1./2.2)),1.),1./max(1e-9,footprint*invRadius),false).rgb,vec3(2.2));
   groundResponse(p,g,v,footprint,na.w>.5,n,base,rough,f0);
+  if(orbitalOn!=0&&na.w<=.5){vec4 mat=virtualSample(radial(p),vec4(.5,.5,.5,.8),1./max(1e-9,footprint*invRadius),true);rough=mix(rough,mat.a,.75);vec3 grad=mat.rgb*2.-1.;vec3 perturbed=normalize(n-(grad-n*dot(grad,n)));if(dot(perturbed,g)>0.&&dot(perturbed,v)>0.)n=perturbed;}
   o=p+g*max(.0001,length(p)*2e-7);
   vec3 light=sunSample();float nl=max(0.,dot(n,light));
   if(nl>0.&&dot(g,light)>0.&&trace(o,light,1e30).id<0)
@@ -286,16 +328,19 @@ bool TerrainPathGpu::resize(int w,int h){
   SetTextureFilter(t.texture,TEXTURE_FILTER_BILINEAR);SetTextureWrap(t.texture,TEXTURE_WRAP_CLAMP);}
  width_=w;height_=h;front_=0;return true;
 }
-bool TerrainPathGpu::draw(const SurfaceCamera& cam,const PlanetEffects& e,Texture2D map){
+bool TerrainPathGpu::draw(const SurfaceCamera& cam,const PlanetEffects& e,Texture2D map,ColorGpu* colors){
  if(!valid_||!init())return false;
  int w=std::max(1,int(GetScreenWidth()*std::clamp(e.pathScale,.25,1.))),h=std::max(1,int(GetScreenHeight()*std::clamp(e.pathScale,.25,1.)));
  if(!resize(w,h))return false;
  bool guidesOn=guides_.resize(w,h);
  Vec sun=e.actualSun.length()>0?e.actualSun.unit():sunDirection(e.sunAngle);
  int bounces=std::clamp(e.pathBounces,2,6),reflected=e.pathReflected?1:0;
- bool historySafe=state_&&same(sun,previousSun_)&&sameLight(e.lighting,previousLighting_)&&bounces==previousBounces_&&e.atmosphere==previousAir_&&e.pathReflected==previousReflected_&&map.id==previousMap_;
- if(!state_||!same(cam.position,previousPosition_)||cam.yaw!=previousYaw_||cam.pitch!=previousPitch_||!same(sun,previousSun_)||!sameLight(e.lighting,previousLighting_)||bounces!=previousBounces_||e.atmosphere!=previousAir_||e.pathReflected!=previousReflected_||map.id!=previousMap_){
-  samples_=0;state_=true;previousPosition_=cam.position;previousYaw_=cam.yaw;previousPitch_=cam.pitch;previousSun_=sun;previousLighting_=e.lighting;previousBounces_=bounces;previousAir_=e.atmosphere;previousReflected_=e.pathReflected;previousMap_=map.id;
+ Texture2D table{},atlas{};if(colors&&colors->modelPages()&&colors->rootsReady()){table=colors->pageTable();atlas=colors->texture();}
+ int virtualOn=table.id&&atlas.id?1:0;std::uint64_t colorRevision=virtualOn?colors->revision():0;
+ if(virtualOn)map={}; // four extra raylib samplers: BVH, triangles, atlas, table
+ bool historySafe=state_&&colorRevision==previousColorRevision_&&same(sun,previousSun_)&&sameLight(e.lighting,previousLighting_)&&bounces==previousBounces_&&e.atmosphere==previousAir_&&e.pathReflected==previousReflected_&&map.id==previousMap_;
+ if(!state_||!same(cam.position,previousPosition_)||cam.yaw!=previousYaw_||cam.pitch!=previousPitch_||cam.roll!=previousRoll_||colorRevision!=previousColorRevision_||!same(sun,previousSun_)||!sameLight(e.lighting,previousLighting_)||bounces!=previousBounces_||e.atmosphere!=previousAir_||e.pathReflected!=previousReflected_||map.id!=previousMap_){
+  samples_=0;state_=true;previousPosition_=cam.position;previousYaw_=cam.yaw;previousPitch_=cam.pitch;previousSun_=sun;previousLighting_=e.lighting;previousBounces_=bounces;previousAir_=e.atmosphere;previousReflected_=e.pathReflected;previousMap_=map.id;previousColorRevision_=colorRevision;previousRoll_=cam.roll;
  }
  if(samples_==0){denoiser_.reset();if(!historySafe)waveClock_=e.clock;}
  if(samples_<256){
@@ -306,13 +351,15 @@ bool TerrainPathGpu::draw(const SurfaceCamera& cam,const PlanetEffects& e,Textur
   vec(trace_,"forwardDir",f);vec(trace_,"rightDir",f.cross(up).unit());vec(trace_,"upDir",up);vec(trace_,"sun",sun);
   scalar(trace_,"solarFlux",e.lighting.solar*e.lighting.visible);scalar(trace_,"sunAngle",std::clamp(.00465047*std::sqrt(e.lighting.solar),.00001,.03));
   auto air=atmospherePreset(e.profile);vec(trace_,"skyTint",e.profile==4?Vec{1,.44,.22}:e.profile==2?Vec{1,.79,.43}:Vec{.25,.48,1});scalar(trace_,"skyStrength",e.atmosphere&&air.height>0?.06:0.);
+  int depth=virtualOn?colors->depth():0,columns=virtualOn?colors->columns():1;uniform(trace_,"orbitalOn",&virtualOn,SHADER_UNIFORM_INT);uniform(trace_,"orbitalDepth",&depth,SHADER_UNIFORM_INT);uniform(trace_,"orbitalColumns",&columns,SHADER_UNIFORM_INT);
   scalar(trace_,"mapOn",map.id?1:0);uniform(trace_,"extraDir[0]",dirs,SHADER_UNIFORM_VEC3,4);uniform(trace_,"extraRgb[0]",rgb,SHADER_UNIFORM_VEC3,4);
   uniform(trace_,"viewport",viewport,SHADER_UNIFORM_VEC2);uniform(trace_,"sampleCount",&samples_,SHADER_UNIFORM_INT);uniform(trace_,"maxBounces",&bounces,SHADER_UNIFORM_INT);uniform(trace_,"reflectedOn",&reflected,SHADER_UNIFORM_INT);
   auto renderPass=[&](RenderTexture2D target,int mode){
    BeginTextureMode(target);BeginShaderMode(trace_);rlDrawRenderBatchActive();rlDisableColorBlend();
    uniform(trace_,"guideMode",&mode,SHADER_UNIFORM_INT);
   SetShaderValueTexture(trace_,GetShaderLocation(trace_,"triangleData"),triangles_);SetShaderValueTexture(trace_,GetShaderLocation(trace_,"nodeData"),nodes_);
-  if(map.id)SetShaderValueTexture(trace_,GetShaderLocation(trace_,"surfaceMap"),map);
+  if(virtualOn){SetShaderValueTexture(trace_,GetShaderLocation(trace_,"orbitalAtlas"),atlas);SetShaderValueTexture(trace_,GetShaderLocation(trace_,"orbitalTable"),table);}
+  else if(map.id)SetShaderValueTexture(trace_,GetShaderLocation(trace_,"surfaceMap"),map);
    DrawTexturePro(targets_[front_].texture,{0,0,float(w),-float(h)},{0,0,float(w),float(h)},{0,0},0,WHITE);
    rlDrawRenderBatchActive();rlEnableColorBlend();EndShaderMode();EndTextureMode();
   };

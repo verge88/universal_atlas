@@ -41,11 +41,12 @@ SurfaceMesh buildPatch(const Tile& t,double radiusM,unsigned seed,int n,bool oce
  Vec center=cubeDirection(t.face,t.u+t.size*.5,t.v+t.size*.5);m.origin=center*surfaceRadius(center,radiusM,seed,ocean,dem);
  auto add=[&](int x,int y,double drop){
   Vec d=cubeDirection(t.face,t.u+t.size*x/n,t.v+t.size*y/n),p=d*(surfaceRadius(d,radiusM,seed,ocean,dem)-drop)-m.origin;
-  double h=dem?dem->sample(d)/radiusM:terrainHeight(d,seed);bool water=waterDepth(d,h*radiusM,ocean,dem)>0.;Vec normal=water?d:normalAt(d,seed,radiusM,dem);
+  double h=dem?dem->sample(d)/radiusM:terrainHeight(d,seed);double depth=waterDepth(d,h*radiusM,ocean,dem);bool water=depth>0.;Vec normal=water?d:normalAt(d,seed,radiusM,dem);
   std::array<int,3> c=h<-.001?std::array<int,3>{48,91,130}:h>.002?std::array<int,3>{208,215,223}:std::array<int,3>{102,140,83};
   for(double a:{p.x,p.y,p.z})m.positions.push_back(float(a));
   for(double a:{normal.x,normal.y,normal.z})m.normals.push_back(float(a));
   m.texcoords.push_back(float(x)/n);m.texcoords.push_back(float(y)/n);
+  if(water)c[0]=int(std::lround(255*std::clamp(std::log1p(depth)/std::log(10001.),0.,1.)));
   for(int a:c)m.colors.push_back(static_cast<unsigned char>(a));m.colors.push_back(water?0:255);
  };
  const int stride=n+1;

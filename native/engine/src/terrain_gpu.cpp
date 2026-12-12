@@ -59,6 +59,8 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  auto cpuEffects=effects;cpuEffects.gpuTerrain=false;shaders_.update(cam,cpuEffects);material_.shader=shaders_.ground();shaders_.bindMaterials(material_);
  auto map=shaders_.surfaceMap();if(map.id&&material_.shader.id!=rlGetShaderIdDefault())material_.maps[MATERIAL_MAP_ALBEDO].texture=map;
  else material_.maps[MATERIAL_MAP_ALBEDO].texture={rlGetTextureIdDefault(),1,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+ if(effects.virtualTextures&&effects.exoplanet)cpuColors_.prepareModel(*effects.exoplanet,effects.scatterQuality,effects.textureCacheMiB,cam.position/cam.radiusM,activeTiles_);
+ else if(cpuColors_.texture().id)cpuColors_.reset();
  shaders_.sky();
  pathActive_=false;
  if(effects.pathTracing){
@@ -73,13 +75,11 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
     }
     path_.geometry(std::move(tris),cam.position,revision_);
    }
-   pathActive_=path_.draw(cam,effects,map);
+   pathActive_=path_.draw(cam,effects,map,&cpuColors_);
    if(pathActive_){vegetation_.reset();return;}
   }catch(const std::exception& e){TraceLog(LOG_WARNING,"Terrain path fallback: %s",e.what());}
  }else path_.invalidate();
- if(effects.virtualTextures&&effects.exoplanet&&!effects.pathTracing&&material_.shader.id!=rlGetShaderIdDefault())
-  cpuColors_.prepareModel(*effects.exoplanet,effects.scatterQuality,effects.textureCacheMiB,cam.position/cam.radiusM,activeTiles_);
- else if(cpuColors_.texture().id)cpuColors_.reset();
+ if(material_.shader.id==rlGetShaderIdDefault()&&cpuColors_.texture().id)cpuColors_.reset();
  auto oldNormal=material_.maps[MATERIAL_MAP_NORMAL].texture;
  material_.maps[MATERIAL_MAP_NORMAL].texture=cpuColors_.texture();
  rlSetClipPlanes(nearPlane,farPlane);

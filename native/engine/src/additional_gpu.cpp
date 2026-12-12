@@ -46,24 +46,34 @@ vec3 cubeUV(vec3 p){
  else{face=p.z>=0.?4.:5.;uv=vec2(p.z>=0.?p.x:-p.x,p.y)/max(a.z,1e-8);}
  return vec3(clamp(uv*.5+.5,vec2(0.),vec2(.99999994)),face);
 }
-vec3 orbitalLevel(vec3 cube,int level,vec3 base){
- int n=1<<level,maxSide=1<<orbitalDepth;
- ivec2 ij=ivec2(floor(cube.xy*float(n)));
- int row=int(cube.z)*(2*maxSide-1)+n-1+ij.y;
- ivec4 entry=ivec4(floor(texelFetch(orbitalTable,ivec2(ij.x,row),0)*255.+.5));
- if(entry.a==0)return base;
- vec2 local=fract(cube.xy*float(1<<entry.b));
- vec2 uv=(vec2(entry.xy)*130.+1.+local*128.)/(float(orbitalColumns)*130.);
- return textureLod(orbitalAtlas,uv,0.).rgb;
+uint pageHash(uint x){x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;return (x^(x>>16u))&4095u;}
+uvec4 pageEntry(uint key){
+ uint start=pageHash(key);
+ for(uint j=0u;j<32u;j++){
+  uint index=((start+j)&4095u)*2u;
+  ivec2 uv=ivec2(int(index&255u),int(index>>8u));
+  uvec4 b=uvec4(floor(texelFetch(orbitalTable,uv,0)*255.+.5));
+  uint stored=b.x|(b.y<<8u)|(b.z<<16u)|(b.w<<24u);
+  if(stored==0u)break;
+  if(stored==key)return uvec4(floor(texelFetch(orbitalTable,uv+ivec2(1,0),0)*255.+.5));
+ }return uvec4(0u);
 }
-vec3 orbitalMaterial(vec3 p,vec3 base,float resolution){
+vec4 virtualLevel(vec3 cube,int level,vec4 base,bool material){
+ ivec2 ij=ivec2(floor(cube.xy*float(1<<level)));uint key=uint(cube.z)+1u;
+ for(int k=level-1;k>=0;k--){uint q=uint(((ij.x>>k)&1)+2*((ij.y>>k)&1));key=(key<<3u)|(q+1u);}
+ for(int k=level;k>=0;k--){uvec4 entry=pageEntry(key);
+  if(entry.a!=0u){vec2 local=fract(cube.xy*float(1<<int(entry.b)));
+   vec2 uv=(vec2(entry.xy)*130.+1.+local*128.)/(float(orbitalColumns)*130.);
+   uv.y=uv.y*.5+(material?.5:0.);
+   return textureLod(orbitalAtlas,uv,0.);
+  }key>>=3u;
+ }return base;
+}
+vec4 virtualSample(vec3 p,vec4 base,float resolution,bool material){
  if(orbitalOn==0)return base;
- vec3 cube=cubeUV(p);
- // One cube-face spans roughly two normal-coordinate units. Continuous
- // adjacent-level blending reduces visible transitions during zoom.
- float lod=clamp(log2(max(1.,2.*resolution/128.)),0.,float(orbitalDepth));
+ vec3 cube=cubeUV(p);float lod=clamp(log2(max(1.,2.*resolution/128.)),0.,float(orbitalDepth));
  int lo=int(floor(lod)),hi=min(orbitalDepth,lo+1);
- return mix(orbitalLevel(cube,lo,base),orbitalLevel(cube,hi,base),fract(lod));
+ return mix(virtualLevel(cube,lo,base,material),virtualLevel(cube,hi,base,material),fract(lod));
 }
 
 float shapeRadius(vec3 n){
@@ -181,14 +191,22 @@ void main(){
   if(mapOn==1){
    vec2 uv=minorUV(dir);
    vec3 tex=texture(surfaceMap,uv).rgb;
-   if(orbitalOn!=0)tex=orbitalMaterial(dir,tex,1./max(1e-8,max(length(dFdx(dir)),length(dFdy(dir)))));
+   float resolution=1./max(1e-8,max(length(dFdx(dir)),length(dFdy(dir))));
+   if(orbitalOn!=0)tex=virtualSample(dir,vec4(tex,1.),resolution,false).rgb;
    vec3 lin=mix(tex/12.92,pow((tex+.055)/1.055,vec3(2.4)),step(vec3(.04045),tex));
    if(max(tex.r,max(tex.g,tex.b))>.015)albedo=mapRelative==1?tint*(.35+1.5*tex):lin*.65;
+  }
+  float rough=.55;
+  if(orbitalOn!=0){
+   float resolution=1./max(1e-8,max(length(dFdx(dir)),length(dFdy(dir))));
+   vec4 response=virtualSample(dir,vec4(.5,.5,.5,.8),resolution,true);rough=response.a;
+   vec3 gradient=rotateTilt(rotateBody(response.rgb*2.-1.,-spin),axialTilt);
+   n=normalize(n-(gradient-n*dot(gradient,n)));
   }
   float nl=max(0.,dot(n,sun));vec3 v=world(-ray),halfDir=normalize(v+sun+vec3(1e-8));
   float mu=max(0.,dot(n,v));
   float diffuse=mix(nl,2.*nl/max(.025,nl+mu),.55);
-  float spec=.008*pow(max(0.,dot(n,halfDir)),16.)*nl;
+  float spec=.008*pow(max(0.,dot(n,halfDir)),mix(110.,5.,rough))*nl;
   vec4 env=exoEnvelope(ray,perpendicular,a-b,t);
   vec3 c=flux*primaryVisibility*((albedo*diffuse+vec3(spec))*(1.-env.a)+env.rgb)+secondaryFlux*albedo*max(0.,dot(n,secondaryDirection))*(1.-env.a);
   finalColor=vec4(display(c),1.);return;
@@ -304,7 +322,7 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
   map=it->second;
  }
  Texture2D table{},atlas{};
- if(planet&&virtualColor_&&virtualFocus_==o.id&&cloudQuality>0){
+ if(planet&&virtualColor_&&virtualFocus_==o.id){
   Vec observer=exoBodyVector(o,jd,(cam.position-o.position)/radius);
   double focal=h/(2*std::tan(pi/6));
   auto wanted=orbitalColorTiles(observer,focal,cloudQuality==2?96:42,exoColorDepth(cloudQuality));

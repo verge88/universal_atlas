@@ -409,16 +409,19 @@ int main(int argc,char** argv){
     }else ok=false;
     cache.prepare({},8,camera,{base});ok=ok&&!cache.texture().id&&!cache.lookup(child);
     ExoSurface model;model.seed=17;model.biome=ExoBiome::airless;Tile deep=base;
-    for(int k=0;k<7;++k)deep=tileChildren(deep)[0];
-    for(int i=0;i<2000&&cache.cached()<8;++i){cache.prepareModel(model,2,8,camera.position/camera.radiusM,{deep});WaitTime(.005);}
+    for(int k=0;k<9;++k)deep=tileChildren(deep)[0];
+    for(int i=0;i<2000&&cache.cached()<15;++i){cache.prepareModel(model,2,8,camera.position/camera.radiusM,{deep});WaitTime(.005);}
     auto high=cache.lookup(deep);
-    ok=ok&&cache.depth()==7&&cache.cached()>=8&&cache.bytes()<=8*1048576&&high&&std::abs((*high)[2]*cache.texture().width-128.)<.01;
+    ok=ok&&cache.depth()==9&&cache.cached()>=15&&cache.bytes()<=8*1048576&&high&&std::abs((*high)[2]*cache.texture().width-128.)<.01;
     if(high){Image im=LoadImageFromTexture(cache.texture());if(!im.data)ok=false;else{
       auto generated=exoColorPage(model,deep);int x=int((*high)[0]*im.width+.5f),y=int((*high)[1]*im.height+.5f);
       Color pixel=GetImageColor(im,x+64,y+64);std::size_t i=(65*colorSide+65)*4;
-      ok=ok&&pixel.r==generated[i]&&pixel.g==generated[i+1]&&pixel.b==generated[i+2];UnloadImage(im);
+      ok=ok&&pixel.r==generated[i]&&pixel.g==generated[i+1]&&pixel.b==generated[i+2];
+      auto response=exoMaterialPage(model,deep);Color material=GetImageColor(im,x+64,y+64+im.height/2);
+      ok=ok&&material.r==response[i]&&material.g==response[i+1]&&material.b==response[i+2]&&material.a==response[i+3];UnloadImage(im);
+      auto table=cache.pageTable();ok=ok&&table.id&&table.width==int(sparseColorWidth)&&table.height==int(sparseColorHeight);
     }}
-    TraceLog(LOG_INFO,"Procedural 16K face pages: %zu / depth %d",cache.cached(),cache.depth());
+    TraceLog(LOG_INFO,"Procedural 64K face pages: %zu / depth %d",cache.cached(),cache.depth());
    }
    std::filesystem::remove_all(root);ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Virtual surface color regression");
    TraceLog(LOG_INFO,"Virtual surface color cache pixels validated");return 0;
@@ -1318,7 +1321,7 @@ int main(int argc,char** argv){
       if(effects.exoplanet){auto cf=exoClimate(*effects.exoplanet,jd);auto cw=sampleClimate(cf,surface.radial(),surface.groundRadius()-surface.radiusM);
        if(cf.enabled){uiText(TextFormat("Weather %.0f K | wind %.1f m/s | %s",cw.temperatureK,cw.wind.length(),cw.snow>.12?"snow":cw.rain>.12?"rain":cw.fog>.12?"fog":"clear"),24,306,12,SKYBLUE);uiText("Space: time / [ ]: season and weather rate",24,321,12,LIGHTGRAY);}
       }
-      uiText(renderer.terrainPathActive()?TextFormat("Terrain path | %d spp | %zu patches",renderer.terrainPathSamples(),renderer.terrainTiles()):TextFormat("%s %zu patches | %zu pages | %zu props",renderer.terrainGpuActive()?"GPU":"CPU",renderer.terrainTiles(),renderer.terrainColorCache(),renderer.terrainScatterCount()),24,204,13,LIGHTGRAY);
+      uiText(renderer.terrainPathActive()?TextFormat("Path | %d spp | %zu pages",renderer.terrainPathSamples(),renderer.terrainColorCache()):TextFormat("%s %zu patches | %zu pages | %zu props",renderer.terrainGpuActive()?"GPU":"CPU",renderer.terrainTiles(),renderer.terrainColorCache(),renderer.terrainScatterCount()),24,204,13,LIGHTGRAY);
       uiText(effects.exoplanet?"P descend | O/B orbit":"P descend | O orbit | B return | N seed",24,225,13,LIGHTGRAY);
       
       uiText("WASD tangent | Q/E down/up | L detail",24,246,13,LIGHTGRAY);

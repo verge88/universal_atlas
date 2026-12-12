@@ -10,9 +10,10 @@ void ColorGpu::reset(){
  atlas_={};source_.clear();model_.reset();modelDepth_=-1;cache_.clear();failed_.clear();free_.clear();columns_=budget_=0;depth_=-1;frame_=0;
 }
 bool ColorGpu::upload(const Page& p){
- if(p.bytes.size()!=colorPageBytes||free_.empty())return false;
+ if(p.bytes.size()!=colorPageBytes||(model_&&p.material.size()!=colorPageBytes)||free_.empty())return false;
  int slot=free_.back();free_.pop_back();
  UpdateTextureRec(atlas_,{float(slot%columns_*colorSide),float(slot/columns_*colorSide),float(colorSide),float(colorSide)},p.bytes.data());
+ if(model_)UpdateTextureRec(atlas_,{float(slot%columns_*colorSide),float((slot/columns_+columns_)*colorSide),float(colorSide),float(colorSide)},p.material.data());
  cache_[p.tile.id]={slot,frame_,p.tile};tableDirty_=true;++revision_;return true;
 }
 void ColorGpu::prepare(const std::filesystem::path& source,int mib,const SurfaceCamera& camera,const std::vector<Tile>& active){
@@ -33,8 +34,8 @@ void ColorGpu::prepareImpl(const std::filesystem::path& source,int mib,Vec obser
   else{std::ifstream index(source/"index.txt");std::string magic;
    if(!(index>>magic>>depth_>>width>>height)||magic!="UA-COLOR-1"||depth_<0||depth_>7||width<256||height<128){depth_=-1;return;}}
 
-  columns_=colorAtlasColumns(mib);int side=columns_*colorSide;
-  atlas_={rlLoadTexture(nullptr,side,side,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,1),side,side,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+  columns_=colorAtlasColumns(mib,bool(model));int side=columns_*colorSide,atlasHeight=side*(model?2:1);
+  atlas_={rlLoadTexture(nullptr,side,atlasHeight,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,1),side,atlasHeight,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
   if(!atlas_.id){columns_=0;depth_=-1;TraceLog(LOG_WARNING,"Surface color atlas unavailable; global map retained");return;}
   SetTextureFilter(atlas_,TEXTURE_FILTER_BILINEAR);SetTextureWrap(atlas_,TEXTURE_WRAP_CLAMP);
   for(int i=columns_*columns_-1;i>=0;--i)free_.push_back(i);
@@ -44,6 +45,7 @@ void ColorGpu::prepareImpl(const std::filesystem::path& source,int mib,Vec obser
  ++frame_;
  std::unordered_map<std::uint64_t,Tile> unique;
  for(auto t:active){t=colorAncestor(t,depth_);for(;;){unique.emplace(t.id,t);if(!t.depth)break;t=parentTile(t);}}
+ if(model_)for(int f=0;f<6;++f)unique.emplace(std::uint64_t(f+1),Tile{f,0,-1.,-1.,2.,std::uint64_t(f+1)});
  std::vector<Tile> wanted;for(auto& [id,t]:unique)wanted.push_back(t);
  std::sort(wanted.begin(),wanted.end(),[&](Tile a,Tile b){
   if(a.depth!=b.depth)return a.depth<b.depth;
@@ -83,7 +85,7 @@ void ColorGpu::prepareImpl(const std::filesystem::path& source,int mib,Vec obser
   if(!missing.empty())pending_=std::async(std::launch::async,[source=source_,model=model_,tiles=std::move(missing)]{
    std::vector<Page> result;
    for(auto t:tiles){
-    Page p{t,{}};if(model){p.bytes=exoColorPage(*model,t);result.push_back(std::move(p));continue;}std::ifstream in(source/(std::to_string(t.id)+".rgba"),std::ios::binary|std::ios::ate);
+    Page p{t,{}};if(model){p.bytes=exoColorPage(*model,t);p.material=exoMaterialPage(*model,t);result.push_back(std::move(p));continue;}std::ifstream in(source/(std::to_string(t.id)+".rgba"),std::ios::binary|std::ios::ate);
     if(in&&in.tellg()==std::streamoff(colorPageBytes)){p.bytes.resize(colorPageBytes);in.seekg(0);if(!in.read(reinterpret_cast<char*>(p.bytes.data()),std::streamsize(p.bytes.size())))p.bytes.clear();}
     result.push_back(std::move(p));
    }return result;
@@ -96,6 +98,12 @@ void ColorGpu::prepareImpl(const std::filesystem::path& source,int mib,Vec obser
 Texture2D ColorGpu::pageTable(){
  if(!atlas_.id||depth_<0)return {};
  if(table_.id&&!tableDirty_)return table_;
+ if(model_){
+  std::vector<unsigned char> data(sparseColorSlots*8,0);
+  for(auto& [id,r]:cache_)if(!sparseColorInsert(data,r.tile,r.slot,columns_))return {};
+  if(!table_.id){Image image{data.data(),int(sparseColorWidth),int(sparseColorHeight),1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};table_=LoadTextureFromImage(image);if(table_.id){SetTextureFilter(table_,TEXTURE_FILTER_POINT);SetTextureWrap(table_,TEXTURE_WRAP_CLAMP);}}
+  else UpdateTexture(table_,data.data());tableDirty_=!table_.id;return table_;
+ }
  int side=1<<depth_,height=6*(2*side-1);
  std::vector<unsigned char> data(std::size_t(side)*height*4,0);
  auto cell=[&](int face,int level,int x,int y){return data.data()+4*(std::size_t(colorPageTableRow(face,level,y,depth_))*side+x);};
@@ -120,7 +128,7 @@ Texture2D ColorGpu::pageTable(){
 std::optional<std::array<float,4>> ColorGpu::lookup(Tile geometry)const{
  if(!atlas_.id)return {};
  Tile t=colorAncestor(geometry,depth_);
- for(;;){auto it=cache_.find(t.id);if(it!=cache_.end())return colorPageTransform(geometry,t,it->second.slot,columns_);if(!t.depth)break;t=parentTile(t);}
+ for(;;){auto it=cache_.find(t.id);if(it!=cache_.end())return colorPageTransform(geometry,t,it->second.slot,columns_,bool(model_));if(!t.depth)break;t=parentTile(t);}
  return {};
 }
 }

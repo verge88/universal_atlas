@@ -8,7 +8,7 @@
 namespace ua {
 class ColorGpu {
  struct Resident {int slot;std::uint64_t used;Tile tile;};
- struct Page {Tile tile;std::vector<unsigned char> bytes;};
+ struct Page {Tile tile;std::vector<unsigned char> bytes,material;};
  Texture2D atlas_{},table_{};
  bool tableDirty_=true;
  std::filesystem::path source_;
@@ -32,12 +32,14 @@ class ColorGpu {
  void prepareObserver(const std::filesystem::path& source,int mib,Vec observer,const std::vector<Tile>& active);
  void prepareModel(const ExoSurface& model,int quality,int mib,Vec observer,const std::vector<Tile>& active);
  Texture2D pageTable();
+ bool modelPages()const{return model_.has_value();}
+ bool rootsReady()const{for(std::uint64_t id=1;id<=6;++id)if(!cache_.contains(id))return false;return true;}
  int depth()const{return depth_;}
  std::uint64_t revision()const{return revision_;}
  int columns()const{return columns_;}
  std::optional<std::array<float,4>> lookup(Tile geometry)const;
  Texture2D texture()const{return atlas_;}
  std::size_t cached()const{return cache_.size();}
- std::size_t bytes()const{return std::size_t(columns_)*columns_*colorPageBytes;}
+ std::size_t bytes()const{return std::size_t(columns_)*columns_*colorPageBytes*(model_?2:1);}
 };
 }

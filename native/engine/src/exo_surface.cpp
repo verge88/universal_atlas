@@ -221,7 +221,7 @@ Vec ExoSurface::detailedColor(Vec d,double footprint)const{
  // Band-limit each octave to the actual angular texel size, so fine
  // procedural color is evaluated, not interpolated from the global map.
  double detail=0.;
- for(int i=0;i<8;++i){
+ for(int i=0;i<11;++i){
   double frequency=64.*std::pow(2.,i);
   double weight=1.-smooth((frequency*footprint-.25)/.55);
   if(weight<=0.)break;
@@ -235,8 +235,42 @@ Vec ExoSurface::detailedColor(Vec d,double footprint)const{
  }
  return {std::clamp(base.x*(1.+amplitude*detail),0.,1.),std::clamp(base.y*(1.+amplitude*detail),0.,1.),std::clamp(base.z*(1.+amplitude*detail),0.,1.)};
 }
+// Analytic gradient of the same cubic value-noise lattice; no finite
+// differences across cube faces and no tangent-basis discontinuity.
+static Vec noiseGradient(Vec p,std::uint32_t seed){
+ int x=int(std::floor(p.x)),y=int(std::floor(p.y)),z=int(std::floor(p.z));
+ double ax=p.x-x,ay=p.y-y,az=p.z-z,a=smooth(ax),b=smooth(ay),c=smooth(az);
+ double da=6*ax*(1-ax),db=6*ay*(1-ay),dc=6*az*(1-az);Vec g{};
+ for(int i=0;i<2;++i)for(int j=0;j<2;++j)for(int k=0;k<2;++k){
+  auto h=seed^std::uint32_t(x+i)*374761393u^std::uint32_t(y+j)*668265263u^std::uint32_t(z+k)*2246822519u;
+  double v=2*unit(h)-1,wx=i?a:1-a,wy=j?b:1-b,wz=k?c:1-c;
+  g=g+Vec{(i?da:-da)*wy*wz,wx*(j?db:-db)*wz,wx*wy*(k?dc:-dc)}*v;
+ }return g;
+}
+ExoMaterial exoMaterial(const ExoSurface& m,Vec d,double footprint){
+ d=d.unit();ExoMaterial out;
+ switch(m.biome){case ExoBiome::airless:out.roughness=.83;break;case ExoBiome::desert:out.roughness=.89;break;case ExoBiome::ice:out.roughness=.32;break;case ExoBiome::volcanic:out.roughness=.72;break;case ExoBiome::gas:out.roughness=.95;return out;default:out.roughness=.75;break;}
+ double strength=m.biome==ExoBiome::ice?.055:.12;
+ for(int i=0;i<11;++i){
+  double f=64.*std::pow(2.,i),keep=1.-smooth((f*footprint-.25)/.55);
+  if(keep<=0.)break;
+  out.gradient=out.gradient+noiseGradient(d*f,m.seed+941u+unsigned(i)*31337u)*(strength*keep*std::pow(.77,i));
+ }
+ out.gradient=out.gradient-d*out.gradient.dot(d);double len=out.gradient.length();if(len>.7)out.gradient=out.gradient*(.7/len);
+ double variation=noise(d*97.,m.seed+733)* (1.-smooth((97.*footprint-.25)/.55));
+ out.roughness=std::clamp(out.roughness+.14*variation,.12,.98);return out;
+}
+std::vector<unsigned char> exoMaterialPage(const ExoSurface& m,const Tile& t){
+ if(t.face<0||t.face>=6||t.depth<0||t.depth>9||!(t.size>0.))throw std::range_error("Invalid material page");
+ std::vector<unsigned char> out;out.reserve(colorPageBytes);double step=t.size/colorResolution;
+ auto byte=[](double v){return static_cast<unsigned char>(std::lround(255*std::clamp(v,0.,1.)));};
+ for(int y=0;y<colorSide;++y)for(int x=0;x<colorSide;++x){
+  auto mat=exoMaterial(m,cubeDirection(t.face,t.u+(x-.5)*step,t.v+(y-.5)*step),step);
+  for(double v:{mat.gradient.x,mat.gradient.y,mat.gradient.z})out.push_back(byte(.5+.5*v));out.push_back(byte(mat.roughness));
+ }return out;
+}
 std::vector<unsigned char> exoColorPage(const ExoSurface& m,const Tile& t){
- if(t.face<0||t.face>=6||t.depth<0||t.depth>7||!(t.size>0.))throw std::range_error("Invalid exoplanet color page");
+ if(t.face<0||t.face>=6||t.depth<0||t.depth>9||!(t.size>0.))throw std::range_error("Invalid exoplanet color page");
  std::vector<unsigned char> pixels;pixels.reserve(colorPageBytes);
  double step=t.size/colorResolution;
  // One-texel gutters sample the same spherical field across tile boundaries.

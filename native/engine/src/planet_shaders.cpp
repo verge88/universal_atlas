@@ -272,7 +272,7 @@ void main(){
  if(dot(normal,radial)<0.)normal=-normal;
  float h=raw*invRadius;
  vec3 col=h<-.001?vec3(48,91,130):h>.002?vec3(208,215,223):vec3(102,140,83);
- albedo=vec4(col/255.,water?0.:1.);
+ albedo=vec4(col/255.,water?0.:1.);if(water)albedo.r=clamp(log(1.+depth)/log(10001.),0.,1.);
  worldPos=patchOrigin+v*invRadius;relativePos=patchRelative+v*invRadius;
  detailPos=detailOrigin+v;gl_Position=mvp*vec4(v,1.);
 }
@@ -342,7 +342,12 @@ void main(){
  float rough=.82,ao=1.;vec3 f0=vec3(.04);
  bool water=albedo.a<.5;
  if(water){
-  base=vec3(.003,.018,.028);rough=.13;f0=vec3(.0204);
+  float depth=exp(albedo.r*log(10001.))-1.;
+  vec3 bottom=vec3(.21,.30,.22)*exp(-depth*vec3(.32,.095,.055));
+  base=vec3(.003,.018,.028)+bottom*.42;rough=.13;f0=vec3(.0204);
+  // Shallow surf is a filtered material response, not an extra fluid mesh.
+  float shore=(1.-smoothstep(.15,2.4,depth))*smoothstep(.48,.75,uaPlanetNoise(detailPos*.12));
+  base=mix(base,vec3(.44,.49,.48),shore*.58);rough=mix(rough,.64,shore);
   vec3 tangent=normalize(cross(abs(radial.y)>.95?vec3(1,0,0):vec3(0,1,0),radial));
   vec3 side=cross(radial,tangent);
   // Screen footprint is computed from the normalized surface position.
@@ -368,7 +373,8 @@ void main(){
   }else if(planetProfile>3.5)base=mix(vec3(.17,.045,.018),vec3(.36,.14,.057),climate);
   else if(planetProfile>1.5)base=mix(vec3(.12,.077,.032),vec3(.32,.23,.12),climate);
   else base=rock;
-  if(mapOn>.5){vec3 rgb=surfacePageOn>.5?texture(surfacePages,surfacePageTransform.xy+pageUV*surfacePageTransform.zw).rgb:texture(texture0,mapUV(radial)).rgb;base=pow(rgb,vec3(2.2));}
+  vec4 exoResponse=vec4(.5,.5,.5,.8);bool exoPage=surfacePageOn>.5&&planetProfile>=15.;
+  if(mapOn>.5){vec2 page=surfacePageTransform.xy+pageUV*surfacePageTransform.zw;vec3 rgb=surfacePageOn>.5?texture(surfacePages,page).rgb:texture(texture0,mapUV(radial)).rgb;base=pow(rgb,vec3(2.2));if(exoPage)exoResponse=texture(surfacePages,page+vec2(0.,.5));}
   if(materialDetail>.5&&materialLibraryOn>.5){
    float footprint=max(length(dFdx(detailPos)),length(dFdy(detailPos)));
    vec3 weights=pow(abs(n),vec3(4.));weights/=max(1e-5,weights.x+weights.y+weights.z);
@@ -397,6 +403,7 @@ void main(){
    vec3 g=mat.gradient-n*dot(mat.gradient,n);
    n=normalize(n-g);
   }
+  if(exoPage){rough=mix(rough,exoResponse.a,.75);vec3 g=exoResponse.rgb*2.-1.;n=normalize(n-(g-n*dot(g,n)));if(abs(planetProfile-18.)<.1)f0=vec3(.018);}
  }
  if(!water&&climateParams.x>.5){
   vec3 weather=climateField(radial,h*climateRadius);
@@ -625,6 +632,7 @@ void main(){
  for(int i=0;i<4;i++)light+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
  vec3 base=albedo.a<.5?vec3(.07,.22,.38):albedo.rgb;
  if(mapOn>.5){vec3 p=normalize(worldPos);vec2 uv=vec2(fract(.5-atan(p.z,p.x)/6.283185307),.5-asin(clamp(p.y,-1.,1.))/3.141592654);base=surfacePageOn>.5?texture(surfacePages,surfacePageTransform.xy+pageUV*surfacePageTransform.zw).rgb:texture(texture0,uv).rgb;}
+ if(albedo.a<.5){float depth=exp(albedo.r*log(10001.))-1.;base=mix(vec3(.10,.43,.45),vec3(.035,.12,.25),1.-exp(-depth*.09));}
  if(albedo.a>.5&&climateParams.x>.5){vec3 cw=climateField(worldPos,(length(worldPos)-1.)*climateRadius);base=mix(base,base*.73,cw.y);base=mix(base,vec3(.84,.89,.92),cw.z);}
  float path=length(worldPos-observer);float fog=1.-exp(-min(path,.2)*airDensity*exp(-max(0.,length(observer)-1.)/max(airScale,1e-6))*8.);fog=1.-(1.-fog)*exp(-climateFog*min(path*climateRadius,12000.)*.0014);vec3 haze=airTint*(.08+.92*smoothstep(-.13,.15,dot(normalize(worldPos),sun)));vec3 lit=pow(max(vec3(0.),pow(base,vec3(2.2))*light*lightGain),vec3(1./2.2));vec3 col=mix(lit,haze*pow(max(0.,solarFlux*lightGain),1./2.2),fog);vec4 cl=scCloud(observer,normalize(worldPos-observer),sun,path);col=col*(1.-cl.a)+cl.rgb*pow(max(0.,solarFlux*lightGain),1./2.2);finalColor=vec4(clamp(col,0.,1.),1.);
 }

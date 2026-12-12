@@ -5,6 +5,7 @@
 #include "raylib.h"
 #include "atlas/path_denoiser.hpp"
 #include "atlas/path_guides.hpp"
+#include "atlas/color_gpu.hpp"
 #include <array>
 namespace ua {
 class TerrainPathGpu {
@@ -19,6 +20,8 @@ class TerrainPathGpu {
  double previousYaw_{},previousPitch_{},waveClock_{};
  Lighting previousLighting_{};
  unsigned previousMap_{};
+ std::uint64_t previousColorRevision_{};
+ double previousRoll_{};
  bool previousAir_{},previousReflected_{},failed_{},valid_{},state_{};
  bool init();
  bool resize(int w,int h);
@@ -31,7 +34,7 @@ class TerrainPathGpu {
  bool needsGeometry(const SurfaceCamera& camera,std::uint64_t revision)const;
  bool geometry(std::vector<TraceTriangle> triangles,Vec anchor,std::uint64_t revision);
  void invalidate(){state_=false;samples_=0;}
- bool draw(const SurfaceCamera& camera,const PlanetEffects& effects,Texture2D map);
+ bool draw(const SurfaceCamera& camera,const PlanetEffects& effects,Texture2D map,ColorGpu* colors=nullptr);
  int samples()const{return samples_;}
 };
 }

@@ -71,9 +71,9 @@ int main(){try{
  }
  check(river&&lake,"routed river and elevated lake");
  check(!gas.hydrology()&&gas.waterDepth({1,0,0},-100)==0,"gas has no hydrology");
- check(exoFaceResolution(1)==8192&&exoFaceResolution(2)==16384,"8K and 16K virtual face resolution");
+ check(exoFaceResolution(0)==8192&&exoFaceResolution(1)==32768&&exoFaceResolution(2)==65536,"8K 32K and 64K virtual face resolution");
  ExoSurface detail;detail.seed=123;detail.biome=ExoBiome::airless;
- Tile root{0,0,-1,-1,2,1};for(int i=0;i<6;++i)root=tileChildren(root)[0];
+ Tile root{0,0,-1,-1,2,1};for(int i=0;i<8;++i)root=tileChildren(root)[0];
  auto children=tileChildren(root);auto p0=exoColorPage(detail,children[0]),p1=exoColorPage(detail,children[1]);
  std::ostringstream ppm;writeExoColorMap(detail,32,ppm);auto raw=ppm.str();auto rgba=exoColorMap(detail,32,16);std::string prefix="P6\n32 16\n255\n";
  check(raw.starts_with(prefix)&&raw.size()==prefix.size()+32*16*3,"streamed full-map dimensions");
@@ -83,5 +83,10 @@ int main(){try{
   check(p0[(y*colorSide+colorSide-1)*4+k]==p1[(y*colorSide+1)*4+k],"shared right gutter");
   check(p0[(y*colorSide+colorSide-2)*4+k]==p1[(y*colorSide)*4+k],"shared left gutter");
  }
+ auto m0=exoMaterialPage(detail,children[0]),m1=exoMaterialPage(detail,children[1]);
+ check(m0.size()==colorPageBytes&&m0==exoMaterialPage(detail,children[0]),"deterministic 64K material");
+ for(int y=0;y<colorSide;++y)for(int k=0;k<4;++k)check(m0[(y*colorSide+colorSide-1)*4+k]==m1[(y*colorSide+1)*4+k],"material shared gutter");
+ auto mat=exoMaterial(detail,{1,.3,.2},1./65536.);
+ check(mat.roughness>=.12&&mat.roughness<=.98&&std::abs(mat.gradient.dot(Vec{1,.3,.2}.unit()))<1e-10,"bounded tangent normal gradient");
  std::cout<<"Exoplanet procedural surface tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
