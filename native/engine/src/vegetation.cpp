@@ -47,7 +47,11 @@ ScatterBatch scatterSurface(unsigned seed,double radius,Vec observer,int quality
      else if(r==ExoRegion::grasslike&&density<.09+.18*bank)kind=ScatterKind::tree;
      else if(density>(green(r)?.16:.47)||r==ExoRegion::lava||r==ExoRegion::deepWater||r==ExoRegion::shallowWater||r==ExoRegion::lake||r==ExoRegion::river)continue;
     }else if(tier==1){if(!green(r)||density>std::min(.95,(r==ExoRegion::forestlike?.55:.32)+.28*bank))continue;kind=ScatterKind::shrub;}
-    else{if(!green(r)||density>std::min(.96,(r==ExoRegion::tundra?.22:.68)+.23*bank))continue;kind=ScatterKind::grass;}
+    else{
+     if(green(r)&&density<std::min(.96,(r==ExoRegion::tundra?.22:.68)+.23*bank))kind=ScatterKind::grass;
+     else if(density<.45&&!green(r)&&r!=ExoRegion::lava&&r!=ExoRegion::deepWater&&r!=ExoRegion::shallowWater&&r!=ExoRegion::lake&&r!=ExoRegion::river)kind=ScatterKind::rock;
+     else continue;
+    }
     // Reject steep terrain using fixed metre offsets, independent of terrain LOD.
     Vec east=(std::abs(d.y)<.9?Vec{0,1,0}:Vec{1,0,0}).cross(d).unit(),north=d.cross(east);
     if(kind==ScatterKind::tree||kind==ScatterKind::shrub){
@@ -55,13 +59,17 @@ ScatterBatch scatterSurface(unsigned seed,double radius,Vec observer,int quality
      auto a=sample((d+east*eps).unit()),b=sample((d+north*eps).unit());
      if(std::hypot(a.bed-site.bed,b.bed-site.bed)>3.2||a.water>.01||b.water>.01)continue;
     }
-    SurfaceInstance p;p.id=id;p.kind=kind;p.position=position;p.angle=2*pi*rand01(id+5);
+    SurfaceInstance p;p.id=id;p.kind=kind;p.position=position;p.angle=2*pi*rand01(id+5);p.range=spec.range;
     double q=rand01(id+6),shade=.75+.45*rand01(id+7);
     switch(kind){
     case ScatterKind::tree:p.height=4+13*q;p.width=p.height*(.26+.2*rand01(id+8));p.color=Vec{.12,.32,.11}*shade;break;
     case ScatterKind::shrub:p.height=.4+1.4*q;p.width=p.height*1.1;p.color=Vec{.24,.39,.13}*shade;break;
     case ScatterKind::grass:p.height=.12+.48*q;p.width=.15+.32*q;p.color=Vec{.31,.45,.17}*shade;break;
-    case ScatterKind::rock:p.height=.25+2.6*q*q;p.width=p.height*1.3;p.color=Vec{.40,.36,.31}*shade;break;
+    case ScatterKind::rock:
+     p.height=tier==2?.045+.31*q*q:.25+2.6*q*q;
+     if(tier==0&&rand01(id+9)<.035)p.height=6.+16.*q;
+     p.width=p.height*(.75+1.15*rand01(id+10));
+     p.color=(r==ExoRegion::basalt?Vec{.25,.23,.22}:r==ExoRegion::glacier||r==ExoRegion::snow?Vec{.67,.73,.77}:Vec{.40,.36,.31})*shade;break;
     }
     if(r==ExoRegion::tundra&&kind!=ScatterKind::rock)p.color=Vec{.38,.36,.19}*shade;
     candidates[tier].push_back({distance,p});
@@ -83,5 +91,88 @@ ScatterBatch exoScatter(const ExoSurface& model,Vec observer,int quality){
   if(hydro){auto s=hydro->sample(d);bank=std::clamp((s.runoff-3.)/24.,0.,1.);}
   return ScatterSite{h,model.waterDepth(d,h),model.region(d),bank};
  });
+}
+
+namespace {
+struct GeoBuilder {
+ ScatterGeometry out;
+ void triangle(Vec a,Vec b,Vec c,Vec color,double range,double fa=0,double fb=0,double fc=0){
+  Vec n=(b-a).cross(c-a).unit();if(n.length()<.5)return;
+  for(Vec v:{a,b,c}){v=v-out.anchor;for(double x:{v.x,v.y,v.z})out.positions.push_back(float(x));
+   for(double x:{n.x,n.y,n.z})out.normals.push_back(float(x));
+   for(double x:{color.x,color.y,color.z})out.colors.push_back(static_cast<unsigned char>(std::lround(255*std::clamp(x,0.,1.))));out.colors.push_back(255);}
+  for(double f:{fa,fb,fc}){out.texcoords.push_back(float(range));out.texcoords.push_back(float(f));}
+ }
+ // Frustum sides use outward winding; branch ends are covered by foliage.
+ void tube(Vec b,Vec t,double w0,double w1,Vec col,double range,int sides,double flex){
+  Vec axis=(t-b).unit();if(axis.length()<.5)return;
+  Vec u=axis.cross(std::abs(axis.y)<.9?Vec{0,1,0}:Vec{1,0,0}).unit(),v=axis.cross(u);
+  for(int j=0;j<sides;++j){double a=2*pi*j/sides,z=2*pi*(j+1)/sides;
+   Vec x=u*std::cos(a)+v*std::sin(a),y=u*std::cos(z)+v*std::sin(z);
+   triangle(b+x*w0,b+y*w0,t+y*w1,col,range,0,0,flex);
+   if(w1>0)triangle(b+x*w0,t+y*w1,t+x*w1,col,range,0,flex,flex);
+  }
+ }
+ void blob(Vec center,Vec up,Vec u,Vec v,double h,double w,Vec color,double range,std::uint64_t id,int sides,int rings,double flex,bool rock){
+  std::vector<Vec> points;points.reserve(std::size_t(sides*rings));
+  for(int k=0;k<rings;++k){
+   double q=double(k)/(rings-1),y=rock?(.02+.91*q):(-.86+1.72*q);
+   double profile=rock?(k==0?.72:k==rings-1?.34:std::sin(pi*(.19+.65*q))):std::sqrt(std::max(.08,1-y*y));
+   for(int j=0;j<sides;++j){auto n=id+std::uint64_t(k*97+j*11);double a=2*pi*(j+.22*(k&1))/sides;
+    Vec radial=u*std::cos(a)+v*std::sin(a);double jitter=.72+.48*rand01(n);
+    points.push_back(center+up*(h*(y+.09*(rand01(n+1)-.5)))+radial*(w*profile*jitter));
+   }
+  }
+  for(int k=0;k<rings-1;++k)for(int j=0;j<sides;++j){
+   int a=k*sides+j,b=k*sides+(j+1)%sides,c=a+sides,d=b+sides;
+   Vec col=color*(.78+.38*rand01(id+std::uint64_t(a)*51));
+   triangle(points[a],points[b],points[d],col,range,flex,flex,flex);triangle(points[a],points[d],points[c],col,range,flex,flex,flex);
+  }
+  Vec top=center+up*(h*(rock?1.:1.)),bottom=center+up*(h*(rock?-.06:-1.));
+  for(int j=0;j<sides;++j){int k=(j+1)%sides,base=(rings-1)*sides;triangle(points[base+j],points[base+k],top,color,range,flex,flex,flex);triangle(points[k],points[j],bottom,color*.82,range,flex,flex,flex);}
+ }
+ void instance(const SurfaceInstance& i,int quality){
+  Vec up=i.position.unit(),east=(std::abs(up.y)<.9?Vec{0,1,0}:Vec{1,0,0}).cross(up).unit(),north=up.cross(east);
+  Vec u=east*std::cos(i.angle)+north*std::sin(i.angle),v=up.cross(u);
+  double dist=(i.position-out.anchor).length(),h=i.height,w=i.width*.5,r=i.range>0?i.range:scatterRange(i.kind);
+  Vec b=i.position-up*std::min(.25,h*.13);
+  bool close=quality>0&&dist<(quality==2?100.:55.);
+  if(i.kind==ScatterKind::rock){
+   int sides=close?12:6,rings=close?4:2;
+   blob(b,up,u,v,h,w,i.color,r,i.id,sides,rings,0,true);
+  }else if(i.kind==ScatterKind::tree){
+   tube(b,b+up*h*.94,w*.11,w*.025,{.28,.17,.09},r,close?8:5,.08);
+   if(close){
+    for(int k=0;k<7;++k){double a=i.angle+k*2.399963,level=.27+.087*k;
+     Vec dir=u*std::cos(a)+v*std::sin(a),start=b+up*(h*level);
+     double extent=w*(1.-.065*k);Vec end=start+dir*extent+up*h*.11;
+     tube(start,end,w*.032,w*.011,{.29,.19,.10},r,5,.3);
+     blob(end,up,u,v,h*.14,extent*.72,i.color,r,i.id+std::uint64_t(k)*7919,7,3,.55,false);
+    }
+    blob(b+up*h*.84,up,u,v,h*.17,w*.57,i.color*1.1,r,i.id+91,8,3,.65,false);
+   }else{
+    tube(b+up*h*.28,b+up*h*.91,w,0,i.color,r,7,.35);
+    tube(b+up*h*.52,b+up*h,w*.68,0,i.color*1.1,r,7,.55);
+   }
+  }else if(i.kind==ScatterKind::shrub){
+   blob(b+up*h*.48,up,u,v,h*.53,w,i.color,r,i.id,close?8:5,close?3:2,.65,false);
+  }else{
+   int blades=close?7:3;
+   for(int j=0;j<blades;++j){double a=2*pi*j/blades;Vec axis=u*std::cos(a)+v*std::sin(a);
+    double hh=h*(.55+.45*rand01(i.id+j)),ww=w*.25;
+    Vec start=b+axis*w*.25,mid=start+up*hh*.56+axis*w*.22,tip=start+up*hh+axis*w*.85;
+    Vec across=up.cross(axis)*ww;
+    triangle(start-across,start+across,mid+across*.6,i.color*.85,r,0,0,.4);
+    triangle(start-across,mid+across*.6,mid-across*.6,i.color,r,0,.4,.4);
+    triangle(mid-across*.6,mid+across*.6,tip,i.color*1.12,r,.4,.4,1.);
+   }
+  }
+ }
+};
+}
+ScatterGeometry buildScatterGeometry(const ScatterBatch& batch,int quality){
+ GeoBuilder b;b.out.anchor=batch.anchor;b.out.count=batch.instances.size();
+ for(const auto& i:batch.instances)b.instance(i,std::clamp(quality,0,2));
+ return std::move(b.out);
 }
 }

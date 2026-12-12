@@ -13,6 +13,7 @@ uniform vec3 cameraPos,forwardDir,rightDir,upDir,anchorRadius,sun,skyTint;
 uniform vec3 extraDir[4],extraRgb[4];
 uniform vec2 viewport;
 uniform float invRadius,solarFlux,sunAngle,skyStrength,mapOn,planetProfile,waveClock;
+uniform vec3 waveWind;
 uniform vec3 materialOrigin;
 uniform int sampleCount,maxBounces,reflectedOn,guideMode;
 out vec4 finalColor;
@@ -26,10 +27,18 @@ float boxHit(vec3 o,vec3 inv,vec3 lo,vec3 hi,float limit){
  return far>=near?near:1e30;
 }
 float waveHeight(vec3 p,float time,float spacing){
- float a=sin(dot(p,vec3(2.,0.,1.))*.0981747704-time*1.1)*.36*(1.-smoothstep(6.,14.,spacing));
- float b=sin(dot(p,vec3(-1.,1.,3.))*.0981747704-time*1.7)*.21*(1.-smoothstep(4.,9.,spacing));
- float c=sin(dot(p,vec3(5.,2.,-3.))*.0981747704-time*2.5)*.09*(1.-smoothstep(2.,5.,spacing));
- return a+b+c;
+ // Integer harmonics preserve the existing 64 metre floating-origin phase.
+ // Total displacement stays below .64 m, inside existing BVH padding.
+ vec3 k[6]=vec3[6](vec3(1,0,1),vec3(2,0,1),vec3(-1,1,3),vec3(5,2,-3),vec3(8,-3,5),vec3(-11,7,9));
+ float amp[6]=float[6](.21,.17,.12,.075,.042,.023);
+ float hz[6]=float[6](.8,1.2,1.6,2.,2.8,3.8);
+ float result=0.;
+ for(int j=0;j<6;j++){
+  float wavelength=64./length(k[j]);float keep=1.-smoothstep(wavelength*.18,wavelength*.43,spacing);
+  float wind=length(waveWind),alignment=wind>.001?abs(dot(normalize(k[j]),waveWind/max(wind,.001))):.5;
+  float weight=mix(.72,1.,clamp(wind/14.,0.,1.))*mix(.65,1.,alignment);
+  result+=amp[j]*weight*sin(dot(p,k[j])*.098174770424681-time*hz[j])*keep;
+ }return result;
 }
 vec3 waveVertex(vec3 p,float spacing){
  return p+normalize(anchorRadius+p*invRadius)*waveHeight(materialOrigin+p,waveClock,spacing);
@@ -342,12 +351,12 @@ bool TerrainPathGpu::draw(const SurfaceCamera& cam,const PlanetEffects& e,Textur
  if(!state_||!same(cam.position,previousPosition_)||cam.yaw!=previousYaw_||cam.pitch!=previousPitch_||cam.roll!=previousRoll_||colorRevision!=previousColorRevision_||!same(sun,previousSun_)||!sameLight(e.lighting,previousLighting_)||bounces!=previousBounces_||e.atmosphere!=previousAir_||e.pathReflected!=previousReflected_||map.id!=previousMap_){
   samples_=0;state_=true;previousPosition_=cam.position;previousYaw_=cam.yaw;previousPitch_=cam.pitch;previousSun_=sun;previousLighting_=e.lighting;previousBounces_=bounces;previousAir_=e.atmosphere;previousReflected_=e.pathReflected;previousMap_=map.id;previousColorRevision_=colorRevision;previousRoll_=cam.roll;
  }
- if(samples_==0){denoiser_.reset();if(!historySafe)waveClock_=e.clock;}
+ if(samples_==0){denoiser_.reset();if(!historySafe){waveClock_=e.waveTime>=0?e.waveTime:e.clock;waveWind_=e.localWeather.wind;}}
  if(samples_<256){
   float viewport[]={float(w),float(h)},dirs[12]{},rgb[12]{};
   for(int i=0;i<4;++i){auto d=e.lighting.extra[i].direction,c=e.lighting.extra[i].rgb;dirs[3*i]=float(d.x);dirs[3*i+1]=float(d.y);dirs[3*i+2]=float(d.z);rgb[3*i]=float(c.x);rgb[3*i+1]=float(c.y);rgb[3*i+2]=float(c.z);}
   auto f=cam.forward(),up=cam.viewUp();vec(trace_,"cameraPos",cam.position-anchor_);vec(trace_,"anchorRadius",anchor_/cam.radiusM);scalar(trace_,"invRadius",1/cam.radiusM);
-  vec(trace_,"materialOrigin",{materialPhase(anchor_.x),materialPhase(anchor_.y),materialPhase(anchor_.z)});scalar(trace_,"planetProfile",e.profile);scalar(trace_,"waveClock",waveClock_);
+  vec(trace_,"materialOrigin",{materialPhase(anchor_.x),materialPhase(anchor_.y),materialPhase(anchor_.z)});scalar(trace_,"planetProfile",e.profile);scalar(trace_,"waveClock",waveClock_);vec(trace_,"waveWind",waveWind_);
   vec(trace_,"forwardDir",f);vec(trace_,"rightDir",f.cross(up).unit());vec(trace_,"upDir",up);vec(trace_,"sun",sun);
   scalar(trace_,"solarFlux",e.lighting.solar*e.lighting.visible);scalar(trace_,"sunAngle",std::clamp(.00465047*std::sqrt(e.lighting.solar),.00001,.03));
   auto air=atmospherePreset(e.profile);vec(trace_,"skyTint",e.profile==4?Vec{1,.44,.22}:e.profile==2?Vec{1,.79,.43}:Vec{.25,.48,1});scalar(trace_,"skyStrength",e.atmosphere&&air.height>0?.06:0.);

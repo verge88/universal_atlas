@@ -108,6 +108,38 @@ float exoWeatherField(vec3 p,float seed,float clock){
  q+=.9*vec3(uaNoise(q*.47+vec3(3,0,0)),uaNoise(q*.47+vec3(0,7,0)),uaNoise(q*.47+vec3(0,0,13)));
  return clamp(.6*uaNoise(q)+.3*uaNoise(q*2.1)+.1*uaNoise(q*4.3)+.36*(climateField(p,0.).x-.45)*step(.5,climateParams.x),0.,1.);
 }
+float cloudDensity(vec3 p,vec3 params,float seed,float clock,int quality){
+ float thickness=params.y-params.x;if(thickness<=0.)return 0.;
+ float h=(length(p)-1.-params.x)/thickness;if(h<=0.||h>=1.)return 0.;
+ float coverage=exoWeatherField(p,seed,clock);
+ float profile=smoothstep(0.,.16,h)*(1.-smoothstep(.66,1.,h));
+ if(quality<16)return smoothstep(params.z,min(.99,params.z+.24),coverage)*profile;
+ vec3 q=p*(1./max(.00025,thickness))+vec3(seed*.73,seed*.39,clock*.4);
+ // Low-frequency column structure plus true 3D erosion at cloud edges.
+ float billow=uaNoise(q*.65),detail=.65*uaNoise(q*2.7)+.35*uaNoise(q*6.1);
+ float body=coverage+.19*(billow-.5)-.12*(detail-.35);
+ float top=mix(.63,1.05,billow);
+ profile=smoothstep(0.,.13,h)*(1.-smoothstep(top-.25,top,h));
+ return smoothstep(params.z,min(1.05,params.z+.20),body)*profile;
+}
+float cloudPhase(float mu){
+ float g=.72;float hg=(1.-g*g)/pow(max(.04,1.+g*g-2.*g*mu),1.5);
+ return clamp(.55+.35*hg,.5,3.8);
+}
+
+vec3 bodyCloud(vec3 p){return rotateBody(rotateTilt(p,-axialTilt),spin);}
+float orbitalCloudDensity(vec3 p){return cloudDensity(bodyCloud(p),exoCloudParams,exoCloudSeed,exoClock,exoCloudSteps);}
+float orbitalCloudSun(vec3 p){
+ if(exoCloudParams.y<=exoCloudParams.x)return 1.;
+ float b=dot(p,sun),l2=dot(p,p),ro=1.+exoCloudParams.y,ri=1.+exoCloudParams.x;
+ float h=b*b-l2+ro*ro;if(h<=0.)return 1.;
+ float lo=max(0.,-b-sqrt(h)),hi=-b+sqrt(h),inner=b*b-l2+ri*ri;
+ if(inner>0.){float q=sqrt(inner),a=-b-q,z=-b+q;if(a>lo)hi=min(hi,a);else if(z>lo)lo=max(lo,z);}
+ if(hi<=lo)return 1.;
+ float ds=(hi-lo)/4.,tau=0.;
+ for(int i=0;i<4;i++)tau+=orbitalCloudDensity(p+sun*(lo+(float(i)+.5)*ds))*1200.*ds;
+ return exp(-tau);
+}
 bool blocked(vec3 ray,float hit){
  for(int j=0;j<15;j++){
   if(j>=blockerCount)break;
@@ -124,19 +156,16 @@ vec4 exoEnvelope(vec3 ray,vec3 perpendicular,float start,float stop){
  if(exoAirDensity<=0.||stop<=start)return vec4(0.);
  float trans=1.;vec3 sum=vec3(0.);
  float ds=(stop-start)/float(max(1,exoCloudSteps));
- for(int i=0;i<32;i++){
+ for(int i=0;i<64;i++){
   if(i>=exoCloudSteps||trans<.008)break;
   vec3 p=world(perpendicular+ray*(start+(float(i)+.5)*ds))*exoBound;
   float altitude=length(p)-1.;if(altitude<0.)continue;
   float air=exoAirDensity*exp(-altitude/max(.0001,exoAirScale));
-  float cloud=0.;
-  if(exoCloudParams.y>exoCloudParams.x&&altitude>=exoCloudParams.x&&altitude<=exoCloudParams.y){
-   float h=(altitude-exoCloudParams.x)/(exoCloudParams.y-exoCloudParams.x);
-   cloud=1200.*smoothstep(exoCloudParams.z,min(.99,exoCloudParams.z+.24),exoWeatherField(rotateBody(rotateTilt(p,-axialTilt),spin),exoCloudSeed,exoClock))*smoothstep(0.,.20,h)*(1.-smoothstep(.65,1.,h));
-  }
+  float cloud=1200.*orbitalCloudDensity(p);
   float light=max(0.,dot(normalize(p),sun));
+  float shadow=exoCloudSteps>=32&&cloud>.01?orbitalCloudSun(p):1.;
   vec3 airColor=exoAirTint*(.025+.75*sqrt(light));
-  vec3 cloudColor=mix(vec3(.055,.075,.12),vec3(.98,.94,.88),sqrt(light));
+  vec3 cloudColor=vec3(.055,.075,.12)+light*vec3(.16,.18,.21)*(1.-shadow)+vec3(.98,.94,.88)*light*shadow*cloudPhase(dot(world(ray),sun));
   float density=air+cloud,alpha=1.-exp(-density*ds*exoBound);
   vec3 col=(airColor*air+cloudColor*cloud)/max(.00001,density);
   sum+=trans*alpha*col;trans*=1.-alpha;
@@ -207,6 +236,7 @@ void main(){
   float mu=max(0.,dot(n,v));
   float diffuse=mix(nl,2.*nl/max(.025,nl+mu),.55);
   float spec=.008*pow(max(0.,dot(n,halfDir)),mix(110.,5.,rough))*nl;
+  if(exoCloudSteps>=16&&nl>0.&&exoCloudParams.y>exoCloudParams.x){float shadow=mix(.12,1.,orbitalCloudSun(rotateTilt(rotateBody(dir,-spin),axialTilt)));diffuse*=shadow;spec*=shadow;}
   vec4 env=exoEnvelope(ray,perpendicular,a-b,t);
   vec3 c=flux*primaryVisibility*((albedo*diffuse+vec3(spec))*(1.-env.a)+env.rgb)+secondaryFlux*albedo*max(0.,dot(n,secondaryDirection))*(1.-env.a);
   finalColor=vec4(display(c),1.);return;
@@ -300,7 +330,7 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  climate4("climateParams",{climate.enabled?(climate.liquid?2.:1.):0.,climate.meanK,climate.declination},climate.humidity);
  for(int i=0;i<3;++i)climate4(TextFormat("climateStorm%d",i),climate.storms[i].center,climate.storms[i].strength);
  v(shader_,"climateFront",climate.front);
- scalar(shader_,"exoCloudSeed",weather.seed);scalar(shader_,"exoClock",exoWeatherClock(jd));int cloudSteps=cloudQuality<=0?12:cloudQuality==1?20:32;
+ scalar(shader_,"exoCloudSeed",weather.seed);scalar(shader_,"exoClock",exoWeatherClock(jd));int cloudSteps=cloudQuality<=0?12:cloudQuality==1?24:56;
  SetShaderValue(shader_,GetShaderLocation(shader_,"exoCloudSteps"),&cloudSteps,SHADER_UNIFORM_INT);
  scalar(shader_,"primaryVisibility",primaryVisibility);scalar(shader_,"secondaryFlux",secondaryFlux);v(shader_,"secondaryDirection",secondaryDirection);
  scalar(shader_,"flux",flux);scalar(shader_,"gain",std::exp2(ev)*(solid&&adaptive?1./flux:1.));

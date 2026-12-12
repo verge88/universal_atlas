@@ -43,46 +43,7 @@ void main(){
  finalColor=vec4(c,1.);
 }
 )GLSL";
-struct Builder {
- Vec anchor;
- std::vector<float> p,n,uv;
- std::vector<unsigned char> colors;
- void triangle(Vec a,Vec b,Vec c,Vec color,double range,double fa=0,double fb=0,double fc=0){
-  Vec normal=(b-a).cross(c-a).unit();
-  if(normal.length()==0)return;
-  for(Vec v:{a,b,c}){v=v-anchor;for(double x:{v.x,v.y,v.z})p.push_back(float(x));for(double x:{normal.x,normal.y,normal.z})n.push_back(float(x));
-   for(double x:{color.x,color.y,color.z})colors.push_back(static_cast<unsigned char>(std::lround(255*std::clamp(x,0.,1.))));colors.push_back(255);}
-  for(double f:{fa,fb,fc}){uv.push_back(float(range));uv.push_back(float(f));}
- }
- void cone(Vec base,Vec up,Vec u,Vec v,double height,double width,Vec color,double range,int sides,double flex){
-  Vec tip=base+up*height;
-  for(int j=0;j<sides;++j){double a=2*pi*j/sides,b=2*pi*(j+1)/sides;
-   Vec x=base+(u*std::cos(a)+v*std::sin(a))*width,y=base+(u*std::cos(b)+v*std::sin(b))*width;
-   triangle(x,y,tip,color,range,flex*.25,flex*.25,flex);
-  }
- }
- void instance(const SurfaceInstance& i){
-  Vec up=i.position.unit(),east=(std::abs(up.y)<.9?Vec{0,1,0}:Vec{1,0,0}).cross(up).unit(),north=up.cross(east);
-  Vec u=east*std::cos(i.angle)+north*std::sin(i.angle),v=up.cross(u);
-  Vec b=i.position-up*.12;double h=i.height,w=i.width*.5,r=scatterRange(i.kind);
-  if(i.kind==ScatterKind::tree){
-   cone(b,up,u,v,h*.78,w*.14,{.28,.17,.09},r,5,0);
-   cone(b+up*h*.26,up,u,v,h*.65,w,i.color,r,6,.22);
-   cone(b+up*h*.49,up,u,v,h*.51,w*.72,i.color*1.12,r,6,.45);
-  }else if(i.kind==ScatterKind::shrub){
-   cone(b,up,u,v,h,w,i.color,r,5,.65);
-   cone(b+u*w*.5,up,u,v,h*.73,w*.64,i.color*1.1,r,4,.65);
-  }else if(i.kind==ScatterKind::grass){
-   for(int j=0;j<3;++j){double a=2*pi*j/3;Vec axis=u*std::cos(a)+v*std::sin(a);
-    triangle(b-axis*w,b+axis*w,b+up*h+axis*w*.65,i.color,r,0,0,1.);}
-  }else{
-   Vec peak=b+up*h+u*w*.18;
-   for(int j=0;j<6;++j){double a=2*pi*j/6,z=2*pi*(j+1)/6;
-    Vec x=b+(u*std::cos(a)+v*std::sin(a))*w,y=b+(u*std::cos(z)+v*std::sin(z))*w;
-    triangle(x,y,peak,i.color*(.87+.04*j),r);}
-  }
- }
-};
+
 }
 void VegetationGpu::releaseMesh(){if(mesh_.vertices)UnloadMesh(mesh_);mesh_={};count_=meshCount_=0;}
 VegetationGpu::~VegetationGpu(){reset();if(material_.maps){material_.shader={rlGetShaderIdDefault(),rlGetShaderLocsDefault()};UnloadMaterial(material_);}if(shader_.id)UnloadShader(shader_);}
@@ -96,15 +57,14 @@ bool VegetationGpu::initialize(){
  if(!shader_.id||shader_.id==rlGetShaderIdDefault()){shader_={};failed_=true;TraceLog(LOG_WARNING,"Surface scatter shader unavailable");return false;}
  material_=LoadMaterialDefault();material_.shader=shader_;return true;
 }
-void VegetationGpu::upload(const ScatterBatch& batch){
+void VegetationGpu::upload(const ScatterGeometry& batch){
  releaseMesh();anchor_=batch.anchor;valid_=true;
- Builder b;b.anchor=anchor_;for(const auto& i:batch.instances)b.instance(i);
- if(b.p.empty())return;
+ if(batch.positions.empty())return;
  auto copy=[](const auto& a){using T=typename std::decay_t<decltype(a)>::value_type;auto* p=static_cast<T*>(MemAlloc(a.size()*sizeof(T)));if(p)std::memcpy(p,a.data(),a.size()*sizeof(T));return p;};
- mesh_.vertexCount=int(b.p.size()/3);mesh_.triangleCount=mesh_.vertexCount/3;
- mesh_.vertices=copy(b.p);mesh_.normals=copy(b.n);mesh_.texcoords=copy(b.uv);mesh_.colors=copy(b.colors);
+ mesh_.vertexCount=int(batch.positions.size()/3);mesh_.triangleCount=mesh_.vertexCount/3;
+ mesh_.vertices=copy(batch.positions);mesh_.normals=copy(batch.normals);mesh_.texcoords=copy(batch.texcoords);mesh_.colors=copy(batch.colors);
  if(!mesh_.vertices||!mesh_.normals||!mesh_.texcoords||!mesh_.colors){releaseMesh();return;}
- UploadMesh(&mesh_,false);count_=meshCount_=batch.instances.size();
+ UploadMesh(&mesh_,false);count_=meshCount_=batch.count;
 }
 void VegetationGpu::draw(const SurfaceCamera& cam,double scale,const PlanetEffects& e){
  if(!e.exoplanet||!e.surfaceScatter||!e.exoplanet->solid()||cam.altitude()>700.){count_=0;return;}
@@ -117,7 +77,7 @@ void VegetationGpu::draw(const SurfaceCamera& cam,double scale,const PlanetEffec
  }
  double refresh=cam.altitude()<35.?12.:cam.altitude()<180.?35.:90.;
  if(!pending_.valid()&&(!requestedValid_||(requested_-cam.position).length()>refresh)){
-  requested_=cam.position;requestedValid_=true;pending_=std::async(std::launch::async,[model,p=requested_,quality]{return exoScatter(model,p,quality);});
+  requested_=cam.position;requestedValid_=true;pending_=std::async(std::launch::async,[model,p=requested_,quality]{return buildScatterGeometry(exoScatter(model,p,quality),quality);});
  }
  if(!valid_||!mesh_.vaoId||(anchor_-cam.position).length()>250.){count_=0;return;}
  count_=meshCount_;

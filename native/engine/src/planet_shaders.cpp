@@ -13,7 +13,7 @@ uniform float solarFlux,lightGain;
 uniform vec3 extraDir[4],extraRgb[4];
 uniform float betaM,scaleR,scaleM,outerRadius,cloudOn,cloudClock,exposure,linearOutput,materialDetail,planetProfile;
 uniform vec3 cloudParams;
-uniform float cloudSeed;
+uniform float cloudSeed,waveTime;
 uniform int cloudSamples;
 uniform sampler2D texture0;
 uniform float mapOn;
@@ -66,6 +66,7 @@ vec2 densityAt(vec3 p){
  float h=max(0.,length(p)-1.);
  return exp(-h/vec2(scaleR,scaleM));
 }
+float cloudSunTrans(vec3 p,int samples);
 vec3 scatter(vec3 d,float limit,out vec3 trans){
  trans=vec3(1.);
  if(max(max(betaR.r,betaR.g),betaR.b)+betaM<=0.)return vec3(0.);
@@ -88,7 +89,8 @@ vec3 scatter(vec3 d,float limit,out vec3 trans){
   for(int j=0;j<4;j++)lightDepth+=densityAt(p+sun*l*(float(j)+.5)/4.)*l/4.;
   vec2 allDepth=viewDepth+lightDepth;
   vec3 attenuation=exp(-betaR*allDepth.x-vec3(betaM*allDepth.y));
-  result+=attenuation*(betaR*local.x*phaseR+vec3(betaM*local.y*phaseM));
+  float shadow=cloudSamples>=32?cloudSunTrans(p,3):1.;
+  result+=attenuation*shadow*(betaR*local.x*phaseR+vec3(betaM*local.y*phaseM));
  }
  trans=exp(-betaR*optical.x-vec3(betaM*optical.y));
  return result*7.;
@@ -122,6 +124,34 @@ float weatherField(vec3 p,float seed,float clock){
  return clamp(.6*uaPlanetNoise(q)+.3*uaPlanetNoise(q*2.1)+.1*uaPlanetNoise(q*4.3)+.36*(climateField(p,0.).x-.45)*step(.5,climateParams.x),0.,1.);
 }
 float cloudField(vec3 p){return weatherField(p,cloudSeed,cloudClock);}
+float cloudDensity(vec3 p,vec3 params,float seed,float clock,int quality){
+ float thickness=params.y-params.x;if(thickness<=0.)return 0.;
+ float h=(length(p)-1.-params.x)/thickness;if(h<=0.||h>=1.)return 0.;
+ float coverage=weatherField(p,seed,clock);
+ float profile=smoothstep(0.,.16,h)*(1.-smoothstep(.66,1.,h));
+ if(quality<16)return smoothstep(params.z,min(.99,params.z+.24),coverage)*profile;
+ vec3 q=p*(1./max(.00025,thickness))+vec3(seed*.73,seed*.39,clock*.4);
+ // Low-frequency column structure plus true 3D erosion at cloud edges.
+ float billow=uaPlanetNoise(q*.65),detail=.65*uaPlanetNoise(q*2.7)+.35*uaPlanetNoise(q*6.1);
+ float body=coverage+.19*(billow-.5)-.12*(detail-.35);
+ float top=mix(.63,1.05,billow);
+ profile=smoothstep(0.,.13,h)*(1.-smoothstep(top-.25,top,h));
+ return smoothstep(params.z,min(1.05,params.z+.20),body)*profile;
+}
+float cloudPhase(float mu){
+ float g=.72;float hg=(1.-g*g)/pow(max(.04,1.+g*g-2.*g*mu),1.5);
+ return clamp(.55+.35*hg,.5,3.8);
+}
+
+float cloudSunTrans(vec3 p,int samples){
+ if(cloudOn<.5||cloudParams.y<=cloudParams.x)return 1.;
+ vec2 outer=hit(p,sun,1.+cloudParams.y),inner=hit(p,sun,1.+cloudParams.x);
+ float lo=max(0.,outer.x),hi=outer.y;if(inner.x>lo)hi=min(hi,inner.x);else if(inner.y>lo)lo=max(lo,inner.y);
+ if(hi<=lo)return 1.;
+ float ds=(hi-lo)/float(max(1,samples)),tau=0.;
+ for(int i=0;i<5;i++){if(i>=samples)break;tau+=cloudDensity(p+sun*(lo+(float(i)+.5)*ds),cloudParams,cloudSeed,cloudClock,cloudSamples)*ds*1200.;}
+ return exp(-tau);
+}
 vec4 clouds(vec3 d,float limit){
  if(cloudOn<.5||cloudParams.y<=cloudParams.x)return vec4(0.);
  vec2 outer=hit(observer,d,1.+cloudParams.y),inner=hit(observer,d,1.+cloudParams.x);
@@ -134,16 +164,17 @@ vec4 clouds(vec3 d,float limit){
   if(inner.y<inner.x){if(section==1)break;lo=a;hi=b;}
   if(hi<=lo)continue;
   float stepSize=(hi-lo)/float(max(1,cloudSamples));
-  for(int i=0;i<24;i++){
+  for(int i=0;i<48;i++){
    if(i>=cloudSamples||trans<.008)break;
    vec3 p=observer+d*(lo+(float(i)+.5)*stepSize);
-   float h=clamp((length(p)-1.-cloudParams.x)/(cloudParams.y-cloudParams.x),0.,1.);
-   float n=cloudField(p);
-   float den=smoothstep(cloudParams.z,min(.99,cloudParams.z+.24),n)*smoothstep(0.,.20,h)*(1.-smoothstep(.65,1.,h));
+   float den=cloudDensity(p,cloudParams,cloudSeed,cloudClock,cloudSamples);
+   if(den<.0005)continue;
    float alpha=1.-exp(-den*stepSize*1200.);
-   float daylight=max(0.,dot(normalize(p),sun));
-   float lit=daylight*exp(-1.1*smoothstep(cloudParams.z,cloudParams.z+.24,cloudField(p+sun*.005)));
-   vec3 col=mix(vec3(.055,.075,.12),vec3(.98,.94,.88),sqrt(lit));
+   float daylight=smoothstep(-.09,.12,dot(normalize(p),sun));
+   float lit=daylight*(cloudSamples>=32?cloudSunTrans(p,4):exp(-1.1*smoothstep(cloudParams.z,cloudParams.z+.24,cloudField(p+sun*.005))));
+   float phase=cloudPhase(dot(d,sun));
+   // Bounded multiple-scattering approximation softens deeply shadowed cores.
+   vec3 col=vec3(.055,.075,.12)+daylight*vec3(.16,.18,.21)*(1.-lit)+vec3(.98,.94,.88)*lit*phase;
    result+=trans*alpha*col;trans*=1.-alpha;
   }
  }
@@ -156,6 +187,7 @@ vec3 finishColor(vec3 c){
 }
 float cloudShadow(vec3 p){
  if(cloudOn<.5)return 1.;
+ if(cloudSamples>=16)return mix(.12,1.,cloudSunTrans(p,cloudSamples>=32?5:3));
  float t=hit(p,sun,1.+.5*(cloudParams.x+cloudParams.y)).y;
  if(t<=0.)return 1.;
  float optical=smoothstep(cloudParams.z,min(.99,cloudParams.z+.24),cloudField(p+sun*t));
@@ -202,22 +234,31 @@ in vec3 vertexPosition,vertexNormal;
 in vec4 vertexColor;
 uniform mat4 mvp;
 uniform vec3 patchOrigin,patchRelative,detailOrigin;
-uniform float invRadius,cloudClock,waveOn,waveGrid;
+uniform float invRadius,waveTime,waveOn,waveGrid;
+uniform vec3 waveWind;
 out vec3 worldPos,normal,relativePos,detailPos;
 out vec4 albedo;
 in vec2 vertexTexCoord;
 out vec2 pageUV;
 float waveHeight(vec3 p,float time,float spacing){
- float a=sin(dot(p,vec3(2.,0.,1.))*.0981747704-time*1.1)*.36*(1.-smoothstep(6.,14.,spacing));
- float b=sin(dot(p,vec3(-1.,1.,3.))*.0981747704-time*1.7)*.21*(1.-smoothstep(4.,9.,spacing));
- float c=sin(dot(p,vec3(5.,2.,-3.))*.0981747704-time*2.5)*.09*(1.-smoothstep(2.,5.,spacing));
- return a+b+c;
+ // Integer harmonics preserve the existing 64 metre floating-origin phase.
+ // Total displacement stays below .64 m, inside existing BVH padding.
+ vec3 k[6]=vec3[6](vec3(1,0,1),vec3(2,0,1),vec3(-1,1,3),vec3(5,2,-3),vec3(8,-3,5),vec3(-11,7,9));
+ float amp[6]=float[6](.21,.17,.12,.075,.042,.023);
+ float hz[6]=float[6](.8,1.2,1.6,2.,2.8,3.8);
+ float result=0.;
+ for(int j=0;j<6;j++){
+  float wavelength=64./length(k[j]);float keep=1.-smoothstep(wavelength*.18,wavelength*.43,spacing);
+  float wind=length(waveWind),alignment=wind>.001?abs(dot(normalize(k[j]),waveWind/max(wind,.001))):.5;
+  float weight=mix(.72,1.,clamp(wind/14.,0.,1.))*mix(.65,1.,alignment);
+  result+=amp[j]*weight*sin(dot(p,k[j])*.098174770424681-time*hz[j])*keep;
+ }return result;
 }
 void main(){
  vec3 v=vertexPosition;
  if(vertexColor.a<.5&&waveOn>.5){
   vec3 radial=normalize(patchOrigin+v*invRadius);
-  v+=radial*waveHeight(detailOrigin+v,cloudClock,waveGrid);
+  v+=radial*waveHeight(detailOrigin+v,waveTime,waveGrid);
  }
  worldPos=patchOrigin+v*invRadius;
  relativePos=patchRelative+v*invRadius;
@@ -233,7 +274,8 @@ in vec3 vertexPosition;
 uniform mat4 mvp;
 uniform vec3 patchOrigin,patchRelative,detailOrigin,cubeCenter,cubeU,cubeV;
 uniform vec2 atlasOffset;
-uniform float invRadius,centerRadius,centerHeight,centerWater,tileSize,oceanOn,cloudClock,waveOn;
+uniform float invRadius,centerRadius,centerHeight,centerWater,tileSize,oceanOn,waveTime,waveOn;
+uniform vec3 waveWind;
 uniform sampler2D terrainData;
 out vec3 worldPos,normal,relativePos,detailPos;
 out vec4 albedo;
@@ -241,10 +283,18 @@ out vec2 pageUV;
 const float RES=32.;
 vec2 sampleHeight(ivec2 p){return texelFetch(terrainData,ivec2(atlasOffset)+p+ivec2(1),0).rg;}
 float waveHeight(vec3 p,float time,float spacing){
- float a=sin(dot(p,vec3(2.,0.,1.))*.0981747704-time*1.1)*.36*(1.-smoothstep(6.,14.,spacing));
- float b=sin(dot(p,vec3(-1.,1.,3.))*.0981747704-time*1.7)*.21*(1.-smoothstep(4.,9.,spacing));
- float c=sin(dot(p,vec3(5.,2.,-3.))*.0981747704-time*2.5)*.09*(1.-smoothstep(2.,5.,spacing));
- return a+b+c;
+ // Integer harmonics preserve the existing 64 metre floating-origin phase.
+ // Total displacement stays below .64 m, inside existing BVH padding.
+ vec3 k[6]=vec3[6](vec3(1,0,1),vec3(2,0,1),vec3(-1,1,3),vec3(5,2,-3),vec3(8,-3,5),vec3(-11,7,9));
+ float amp[6]=float[6](.21,.17,.12,.075,.042,.023);
+ float hz[6]=float[6](.8,1.2,1.6,2.,2.8,3.8);
+ float result=0.;
+ for(int j=0;j<6;j++){
+  float wavelength=64./length(k[j]);float keep=1.-smoothstep(wavelength*.18,wavelength*.43,spacing);
+  float wind=length(waveWind),alignment=wind>.001?abs(dot(normalize(k[j]),waveWind/max(wind,.001))):.5;
+  float weight=mix(.72,1.,clamp(wind/14.,0.,1.))*mix(.65,1.,alignment);
+  result+=amp[j]*weight*sin(dot(p,k[j])*.098174770424681-time*hz[j])*keep;
+ }return result;
 }
 vec3 localPosition(ivec2 p,float drop,out vec3 radial,out float raw,out float depth){
  vec2 uv=vec2(p)/RES-.5;
@@ -257,7 +307,7 @@ vec3 localPosition(ivec2 p,float drop,out vec3 radial,out float raw,out float de
  raw=centerHeight+dh;depth=oceanOn>.5?max(0.,data.y):0.;
  float heightDelta=dh+depth-centerWater;
  vec3 v=dd*centerRadius+radial*(heightDelta-drop);
- if(depth>0.&&waveOn>.5)v+=radial*waveHeight(detailOrigin+v+radial*drop,cloudClock,tileSize/(RES*invRadius))*smoothstep(0.,2.,depth);
+ if(depth>0.&&waveOn>.5)v+=radial*waveHeight(detailOrigin+v+radial*drop,waveTime,tileSize/(RES*invRadius))*smoothstep(0.,2.,depth);
  return v;
 }
 void main(){
@@ -356,7 +406,7 @@ void main(){
   for(int k=0;k<4;k++){
    float freq=1800.*pow(2.4,float(k));
    float angle=float(k)*2.39996;vec3 dir=vec3(cos(angle),.37,sin(angle));
-   float q=dot(radial,dir)*freq+cloudClock*(1.4+.7*float(k));
+   float q=dot(radial,dir)*freq+waveTime*(1.4+.8*float(k));
    float keep=1.-smoothstep(.20,1.,footprint*freq);
    float a=.035*pow(.68,float(k))*cos(q)*keep;
    wx+=a*cos(angle);wy+=a*sin(angle);
@@ -736,7 +786,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
   setFloat(s,"climateFog",e.atmosphere?e.localWeather.fog*std::exp(-std::max(0.,c.altitude())/1500.):0.);
   setVec(s,"cloudParams",{weather.base,weather.top,weather.coverage});setFloat(s,"cloudSeed",weather.seed);
   setFloat(s,"cloudClock",e.clock);setFloat(s,"cloudOn",e.clouds&&e.atmosphere&&atmospherePreset(e.profile).clouds?1:0);
-  int samples=std::clamp(e.cloudSamples,1,24);int location=GetShaderLocation(s,"cloudSamples");if(location>=0)SetShaderValue(s,location,&samples,SHADER_UNIFORM_INT);
+  int samples=std::clamp(e.cloudSamples,1,48);int location=GetShaderLocation(s,"cloudSamples");if(location>=0)SetShaderValue(s,location,&samples,SHADER_UNIFORM_INT);
  };
  auto auroraUniforms=[&](Shader s){
   setVec(s,"magneticAxis",e.magneticAxis.unit());setFloat(s,"auroraActivity",e.atmosphere?e.auroraActivity:0.);
@@ -763,7 +813,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
  for(auto s:{sky_,ground()}){
   setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"betaR",e.atmosphere?p.rayleigh:Vec{});
   setFloat(s,"betaM",e.atmosphere?p.mie:0);setFloat(s,"scaleR",p.scaleR);setFloat(s,"scaleM",p.scaleM);setFloat(s,"outerRadius",1+p.height);
-  weatherUniforms(s);setFloat(s,"waveOn",c.ocean?1.:0.);
+  weatherUniforms(s);setFloat(s,"waveOn",c.ocean?1.:0.);setFloat(s,"waveTime",e.waveTime>=0?e.waveTime:e.clock);setVec(s,"waveWind",e.localWeather.wind);
   setFloat(s,"exposure",e.exposure);setFloat(s,"linearOutput",e.hdr?1:0);setFloat(s,"materialDetail",e.materialDetail?1:0);setFloat(s,"planetProfile",e.profile);setLightUniforms(s,e.lighting);
  }
  auroraUniforms(sky_);

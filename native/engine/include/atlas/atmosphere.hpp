@@ -19,7 +19,7 @@ struct PlanetEffects {
  int profile=0;
  std::optional<ExoSurface> exoplanet;
  bool atmosphere=true,clouds=true;
- double sunAngle=.7,clock=0,exposure=0;
+ double sunAngle=.7,clock=0,exposure=0,waveTime=-1;
  bool bloom=true,materialDetail=true,hdr=true,compatibility=true,gpuTerrain=true,virtualTextures=true;
  int textureCacheMiB=16;
  bool surfaceScatter=true;

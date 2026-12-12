@@ -14,7 +14,7 @@ class TerrainPathGpu {
  PathGuides guides_;
  Texture2D triangles_{},nodes_{};
  std::array<RenderTexture2D,2> targets_{};
- Vec anchor_{},previousPosition_{},previousSun_{};
+ Vec anchor_{},previousPosition_{},previousSun_{},waveWind_{};
  std::uint64_t revision_{};
  int width_{},height_{},samples_{},front_{},previousBounces_{};
  double previousYaw_{},previousPitch_{},waveClock_{};

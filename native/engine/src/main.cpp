@@ -246,7 +246,7 @@ int main(int argc,char** argv){
     RenderTexture2D target=LoadRenderTexture(720,480);if(!IsRenderTextureValid(target))throw std::runtime_error("Exoplanet test framebuffer unavailable");
     AdditionalGpu gpu;TerrainGpu terrain;SurfaceCamera local;local.reset(model.radiusM,model.seed);local.dem=exoElevation(model);local.ocean=true;
     enterExoFrame(local,{0,0,-1.23*r},{0,0,1});
-    PlanetEffects effects;effects.exoplanet=model;effects.profile=model.atmosphereProfile();effects.actualSun=(lamp-planet.position).unit();effects.compatibility=false;effects.gpuTerrain=true;effects.hdr=false;effects.materialDetail=false;effects.clock=0.;effects.cloudSamples=20;
+    PlanetEffects effects;effects.exoplanet=model;effects.profile=model.atmosphereProfile();effects.actualSun=(lamp-planet.position).unit();effects.compatibility=false;effects.gpuTerrain=true;effects.hdr=false;effects.materialDetail=false;effects.clock=0.;effects.cloudSamples=40;
     auto readback=[&]{
      Image im=LoadImageFromTexture(target.texture);if(!im.data)throw std::runtime_error("Exoplanet readback unavailable");
      std::vector<unsigned char> data;data.reserve(720*480*3);
@@ -1204,6 +1204,7 @@ int main(int argc,char** argv){
     auto drawTerrainFrame=[&](const SurfaceCamera& view,PlanetEffects renderEffects,double alpha,bool preview){
      renderEffects.exposure=prefs.exposure;renderEffects.bloom=prefs.bloom;renderEffects.materialDetail=prefs.materialDetail;
      renderEffects.surfaceScatter=prefs.materialDetail&&!safeLaunch;renderEffects.scatterQuality=quality;
+     renderEffects.waveTime=std::fmod(GetTime(),10*pi);
      if(renderEffects.exoplanet){renderEffects.climate=exoClimate(*renderEffects.exoplanet,jd);renderEffects.localWeather=sampleClimate(renderEffects.climate,view.radial(),view.groundRadius()-view.radiusM);}
      renderEffects.compatibility=prefs.compatibility;renderEffects.gpuTerrain=prefs.gpuTerrain&&!safeLaunch;renderEffects.virtualTextures=prefs.virtualTextures&&!safeLaunch;renderEffects.textureCacheMiB=prefs.textureCacheMiB;
      renderEffects.pathTracing=prefs.pathTracing&&!safeLaunch;renderEffects.pathBounces=prefs.pathBounces;renderEffects.pathScale=std::min(prefs.pathScale,quality==0?.50:quality==1?.75:1.);renderEffects.pathReflected=prefs.reflectedLight;
@@ -1228,7 +1229,7 @@ int main(int argc,char** argv){
     else if(deep)deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars);
     else if(terrain){
      auto renderEffects=effects;
-     if(effects.exoplanet){renderEffects.clock=exoWeatherClock(jd);renderEffects.cloudSamples=quality==0?8:quality==1?12:20;renderEffects.lighting.gain=prefs.autoExposure?1./effects.exoplanet->irradiance:1.;}
+     if(effects.exoplanet){renderEffects.clock=exoWeatherClock(jd);renderEffects.cloudSamples=quality==0?8:quality==1?20:40;renderEffects.lighting.gain=prefs.autoExposure?1./effects.exoplanet->irradiance:1.;}
      if(linkedBody>0){renderEffects.lighting=solarLighting(linkedBody,jd,prefs.reflectedLight,prefs.autoExposure,emitters);for(auto& l:renderEffects.lighting.extra)l.direction=spinVector(l.direction,bodySpin(linkedBody,jd));}
      if(linkedBody==3&&prefs.starCorona){
       auto magnetic=planetMagnetosphere(3);
@@ -1268,7 +1269,7 @@ int main(int argc,char** argv){
       if(model.solid()&&alpha>0.){
        prepareExo(navExo,model);auto orbit=exoOrbit(navExo);enterExoFrame(exoPreview,exoBodyVector(orbit,jd,localExo.position),exoBodyVector(orbit,jd,localExo.forward()),exoBodyVector(orbit,jd,localExo.up()));
        PlanetEffects preview;preview.exoplanet=model;preview.profile=model.atmosphereProfile();preview.atmosphere=prefs.atmosphere;preview.clouds=prefs.clouds;
-       preview.actualSun=exoBodyVector(orbit,jd,exoplanetOffsetAt(orbit,jd).unit()*-1.);preview.clock=exoWeatherClock(jd);preview.cloudSamples=quality==0?8:quality==1?12:20;
+       preview.actualSun=exoBodyVector(orbit,jd,exoplanetOffsetAt(orbit,jd).unit()*-1.);preview.clock=exoWeatherClock(jd);preview.cloudSamples=quality==0?8:quality==1?20:40;
        preview.lighting.solar=model.irradiance;preview.lighting.gain=prefs.autoExposure?1./model.irradiance:1.;
        if(auto sys=exoplanetSystems.find(activeHost);sys!=exoplanetSystems.end()){auto light=systemLight(objects,sys->second,exoOrbit(navExo),jd);preview.lighting.solar*=light.primaryVisibility;preview.lighting.extra[0]={exoBodyVector(orbit,jd,light.secondaryDirection),Vec{1.,.92,.82}*light.secondaryFlux};}
        if(!drawTerrainFrame(exoPreview,preview,alpha,true))TraceLog(LOG_WARNING,"Exoplanet overlap unavailable; orbital fallback");

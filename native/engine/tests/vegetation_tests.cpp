@@ -25,5 +25,12 @@ int main(){try{
  auto water=scatterSurface(42,r,p,2,[](Vec){return ScatterSite{-2,2,ExoRegion::lake};});check(water.instances.empty(),"no underwater objects");
  auto desert=scatterSurface(42,r,p,1,[](Vec){return ScatterSite{0,0,ExoRegion::dunes};});check(!desert.instances.empty(),"desert rocks");for(auto& x:desert.instances)check(x.kind==ScatterKind::rock,"no desert trees");
  ExoSurface gas;gas.biome=ExoBiome::gas;check(exoScatter(gas,p,2).instances.empty(),"no gas giant scatter");
+ ScatterBatch fixture;fixture.anchor=p;
+ SurfaceInstance rock;rock.id=123;rock.kind=ScatterKind::rock;rock.position=d*r;rock.height=8.;rock.width=5.;rock.color={.5,.4,.3};fixture.instances.push_back(rock);
+ auto high=buildScatterGeometry(fixture,2),again=buildScatterGeometry(fixture,2),lowMesh=buildScatterGeometry(fixture,0);
+ check(high.positions==again.positions&&high.normals==again.normals&&high.colors==again.colors,"deterministic rock geometry");
+ check(high.positions.size()>lowMesh.positions.size()&&high.positions.size()==high.normals.size()&&high.positions.size()/3*4==high.colors.size()&&high.positions.size()/3*2==high.texcoords.size(),"geometry LOD and valid buffers");
+ double lo=1e9,hi=-1e9;for(std::size_t j=0;j<high.positions.size();j+=3){Vec v{high.positions[j],high.positions[j+1],high.positions[j+2]};double z=(v+p-rock.position).dot(d);lo=std::min(lo,z);hi=std::max(hi,z);}
+ check(lo<0&&hi>7.,"embedded volumetric rock");
  std::cout<<"Vegetation scatter tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
