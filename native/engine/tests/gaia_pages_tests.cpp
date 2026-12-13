@@ -12,6 +12,19 @@ int main(){try{
  {GaiaPages pager(root);Camera c;c.lookAt({0,0,1});
  for(int n=0;n<400;++n){pager.update(c,720,480,3,2018.5);if(pager.residentPages()==2){ok=pager.objects().size()==3&&pager.ids().size()==3&&pager.page()>=1&&pager.release()=="Gaia DR4";for(auto& o:pager.objects())ok=ok&&std::abs(o.position.z-o.distancePc)<1e-8;auto moved=std::find_if(pager.objects().begin(),pager.objects().end(),[](const auto& o){return o.id=="Gaia DR4 123";});ok=ok&&moved!=pager.objects().end()&&moved->position.x>0;break;}std::this_thread::sleep_for(std::chrono::milliseconds(5));}
  c.lookAt({0,0,-1});std::this_thread::sleep_for(std::chrono::milliseconds(550));pager.update(c,720,480,2);ok=ok&&pager.objects().empty()&&pager.residentPages()<=8;
+ // Spherical neighbourhood includes sources behind the camera and does
+ // not change as the observer rotates, preserving procedural masks.
+ for(int n=0;n<400;++n){
+  pager.update(c,720,480,3,2018.5,20.);
+  if(pager.objects().size()==3)break;
+  std::this_thread::sleep_for(std::chrono::milliseconds(5));
+ }
+ ok=ok&&pager.objects().size()==3;
+ auto gen=pager.page();c.lookAt({0,0,1});
+ std::this_thread::sleep_for(std::chrono::milliseconds(550));pager.update(c,720,480,3,2018.5,20.);
+ ok=ok&&pager.objects().size()==3&&pager.page()==gen;
+ std::this_thread::sleep_for(std::chrono::milliseconds(550));pager.update(c,720,480,3,2018.5,5.);
+ ok=ok&&pager.objects().empty();
  }
  std::filesystem::remove_all(root);if(!ok)throw std::runtime_error("Gaia multi-page streaming test");std::cout<<"Gaia multi-page streaming passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

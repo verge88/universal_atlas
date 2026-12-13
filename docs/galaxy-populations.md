@@ -126,3 +126,17 @@ so CPU density and GPU texture coordinates share the same approximate
 field of view. Actual deprojection and individual foreground-source
 segmentation remain unavailable. Existing cutouts without scale metadata
 use the legacy unit scale.
+
+## Paged Gaia archive inside the Milky Way
+
+The existing bounded asynchronous Gaia pager now supports a spherical
+working set (250 pc, up to 8 pages and 16,384 published sources) instead
+of a camera frustum in the Milky Way explorer. Source IDs already in the
+resident catalog are omitted from the archive overlay. The same 2 pc
+procedural exclusion applies to current archive sources. An observed
+archive-only star can be selected/searched in the loaded set and approached
+without inventing a planetary system; it is pinned during flight even if
+its page leaves the working set. Its pinned position is the selected epoch
+snapshot. The archive is still a finite downloaded sample, not the entire
+Gaia database; cross-release astrophysical source matching and globally
+persistent masks for unloaded pages remain future work.

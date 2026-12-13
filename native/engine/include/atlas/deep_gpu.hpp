@@ -3,6 +3,7 @@
 #include "atlas/stellar_evolution.hpp"
 #include "atlas/star_gpu.hpp"
 #include "raylib.h"
+#include <unordered_set>
 namespace ua {
 class DeepGpu {
  Shader volume_{},evolution_{};
@@ -14,7 +15,12 @@ class DeepGpu {
  double photoScale_=1.;
  GalaxyProfile profile_{};
  GalaxyPopulation population_;
- GalaxyCatalogIndex observed_;
+ GalaxyCatalogIndex observed_,archiveIndex_;
+ std::vector<Object> archive_;
+ std::unordered_set<std::string> residentIds_;
+ int archiveGeneration_=-2;
+ std::optional<Object> pinnedObserved_;
+ bool occupied(Vec p)const{return observed_.occupied(p)||archiveIndex_.occupied(p)||(pinnedObserved_&&(p-pinnedObserved_->position).length()<=2.);}
  const std::vector<Object>* catalog_=nullptr;
  Object observedObject(const GalaxyCatalogPoint& point)const;
  std::vector<Object> local_;
@@ -36,7 +42,11 @@ class DeepGpu {
  DeepGpu& operator=(const DeepGpu&)=delete;
  void configure(std::string_view id,const std::filesystem::path& data,const Object* catalog=nullptr);
  void attachCatalog(const GalaxyFrame& frame,const std::vector<Object>& catalog,std::size_t count);
+ void updateArchive(const GalaxyFrame& frame,const std::vector<Object>& stars,int generation);
+ void pinObserved(std::optional<Object> star);
+ bool hasCatalog()const{return catalog_!=nullptr;}
  std::size_t observedCount()const{return observed_.size();}
+ std::size_t archiveCount()const{return archiveIndex_.size();}
  std::optional<Object> catalogStar(std::string_view id)const;
  DeepKind morphology()const{return profile_.kind;}
  bool drawEvolution(double mass,double age,double time,int quality,double zoom,bool magneticMap);

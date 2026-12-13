@@ -960,8 +960,10 @@ int main(int argc,char** argv){
      }
     }
     if(!deepSystem.empty()){syncDeepSystem();clearDeepSystem();}
+    deepRenderer.pinObserved(isProcedural(o)?std::nullopt:std::optional<Object>(o));
     deepTarget=o;double scale=deepRenderer.radiusPc();
-    Vec target=o.position/scale;double d=std::max(1e-14,4*estimatedRadiusPc(o)/scale);
+    Vec target=o.position/scale;double radius=estimatedRadiusPc(o);
+    double d=radius>0?std::max(1e-14,4*radius/scale):1./(pcAu*scale);
     Vec direction=(deepCamera.position-target).unit();if(direction.length()==0)direction={0,0,1};
     deepFlight.start(deepCamera,target+direction*d,target,d*.2,3);
    };
@@ -1324,7 +1326,7 @@ int main(int argc,char** argv){
       if(IsKeyPressed(KEY_T))prefs.dust=deepDust=!deepDust;
       if(IsKeyPressed(KEY_C))prefs.modelStars=deepStars=!deepStars;
       if(IsKeyPressed(KEY_X))modelCount=modelCount==8192?32768:modelCount==32768?65536:8192;
-      if(IsKeyPressed(KEY_O)){deepFlight.cancel();deepTarget.reset();deepCamera.position=deepRenderer.photographed()?Vec{0,2.4,.01}:Vec{.4,1.3,2.4};deepCamera.lookAt({});deepCamera.speed=.6;}
+      if(IsKeyPressed(KEY_O)){deepFlight.cancel();deepTarget.reset();deepRenderer.pinObserved(std::nullopt);deepCamera.position=deepRenderer.photographed()?Vec{0,2.4,.01}:Vec{.4,1.3,2.4};deepCamera.lookAt({});deepCamera.speed=.6;}
       if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))deepCamera.turn(delta.x,delta.y);
       deepCamera.speed=std::clamp(deepCamera.speed*std::exp(wheel*.25),1e-16,4.);
       if(wheel||IsMouseButtonDown(MOUSE_BUTTON_RIGHT)||IsKeyDown(KEY_W)||IsKeyDown(KEY_S)||IsKeyDown(KEY_A)||IsKeyDown(KEY_D)||IsKeyDown(KEY_Q)||IsKeyDown(KEY_E))deepFlight.cancel();
@@ -1597,6 +1599,12 @@ int main(int argc,char** argv){
     else if(deep&&evolution){if(!deepRenderer.drawEvolution(evolutionMass,evolutionAge,evolutionTime,quality,evolutionZoom,evolutionMagnetic))ua::drawUiText("Evolution shader unavailable",20,h/2,20,ORANGE);}
     else if(deep){
      StarGpu::forceCompatibility(safeLaunch||safeStars||prefs.compatibilityStars);
+     if(deepFrame&&deepRenderer.hasCatalog()&&gaiaArchive.available()&&gaiaPage.empty()&&!smoke&&!inputTest){
+      // A spherical working set is independent of look direction, avoiding
+      // changes in the synthetic exclusion mask when the camera rotates.
+      gaiaArchive.update(deepFrame->leave(deepCamera),w,h,16384,2000.0+(jd-j2000)/365.25,250.);
+      deepRenderer.updateArchive(*deepFrame,gaiaArchive.objects(),gaiaArchive.page());
+     }
      deepRenderer.stellarSurface(stellarClock,prefs.starSurfaceDetail,prefs.starCorona,prefs.starActivity,quality);
      deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars,deepSystem.empty()?std::string_view{}:std::string_view(deepSystem.front().id));
      if(!deepSystem.empty()){
@@ -1742,7 +1750,7 @@ int main(int argc,char** argv){
       uiText("M morphology | N seed | T dust",24,225,13,LIGHTGRAY);
       uiText("C stars | X count | L quality | O reset",24,246,13,LIGHTGRAY);
       uiText(deepFrame?"B exit galaxy | WASD QE fly | RMB look":"B return | WASD QE fly | RMB look",24,267,13,SKYBLUE);
-      if(deepKind<DeepKind::cluster){uiText("Click star / F approach / / enter star ID",24,288,13,SKYBLUE);if(deepTarget)uiText((deepTarget->id+(isProcedural(*deepTarget)?" / model":" / observed")).c_str(),24,309,13,LIGHTGRAY);else if(deepRenderer.observedCount())uiText(TextFormat("%zu resident catalog stars indexed",deepRenderer.observedCount()),24,309,13,LIGHTGRAY);if(!notice.empty())uiText(notice.c_str(),24,330,13,ORANGE);}
+      if(deepKind<DeepKind::cluster){uiText("Click star / F approach / / enter star ID",24,288,13,SKYBLUE);if(deepTarget)uiText((deepTarget->id+(isProcedural(*deepTarget)?" / model":" / observed")).c_str(),24,309,13,LIGHTGRAY);else if(deepRenderer.observedCount())uiText(TextFormat("%zu catalog | %zu Gaia page stars",deepRenderer.observedCount(),deepRenderer.archiveCount()),24,309,13,LIGHTGRAY);if(!notice.empty())uiText(notice.c_str(),24,330,13,ORANGE);}
      }else if(terrain){
       uiText(TextFormat("Altitude: %.2f m | seed %u",surface.altitude(),surface.seed),24,183,14,SKYBLUE);
       if(effects.exoplanet){

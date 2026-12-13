@@ -191,18 +191,34 @@ void DeepGpu::configure(std::string_view id,const std::filesystem::path& data,co
    if(photoImage_.data&&photoImage_.width>0&&photoImage_.height>0){photo_=LoadTextureFromImage(photoImage_);if(photo_.id)SetTextureFilter(photo_,TEXTURE_FILTER_BILINEAR);}
   }
  }
- observed_=GalaxyCatalogIndex{};catalog_=nullptr;
+ observed_=GalaxyCatalogIndex{};archiveIndex_=GalaxyCatalogIndex{};archive_.clear();residentIds_.clear();archiveGeneration_=-2;pinnedObserved_.reset();catalog_=nullptr;
  population_=GalaxyPopulation{};populationKind_=DeepKind::nebula;localValid_=false;count_=0;localStars_.invalidate();
 }
 void DeepGpu::attachCatalog(const GalaxyFrame& frame,const std::vector<Object>& catalog,std::size_t count){
  observed_.reset(frame,catalog,count);catalog_=&catalog;localValid_=false;count_=0;
+ residentIds_.clear();
+ for(std::size_t i=0;i<std::min(count,catalog.size());++i)if(catalog[i].kind==Kind::star&&!isProcedural(catalog[i]))residentIds_.insert(catalog[i].id);
+}
+void DeepGpu::updateArchive(const GalaxyFrame& frame,const std::vector<Object>& stars,int generation){
+ if(!catalog_||generation==archiveGeneration_)return;
+ archiveGeneration_=generation;archive_.clear();archive_.reserve(stars.size());
+ std::unordered_set<std::string> seen;
+ for(const auto& o:stars)if(!residentIds_.contains(o.id)&&seen.insert(o.id).second)archive_.push_back(o);
+ archiveIndex_.reset(frame,archive_,archive_.size());localValid_=false;
+}
+void DeepGpu::pinObserved(std::optional<Object> star){
+ if(star&&isProcedural(*star))star.reset();
+ pinnedObserved_=std::move(star);localValid_=false;
 }
 Object DeepGpu::observedObject(const GalaxyCatalogPoint& p)const{
  Object o=catalog_->at(p.index);o.position=p.position;return o;
 }
 std::optional<Object> DeepGpu::catalogStar(std::string_view id)const{
  if(!catalog_)return {};
- auto p=observed_.find(*catalog_,id);return p?std::optional<Object>(observedObject(*p)):std::nullopt;
+ if(auto p=observed_.find(*catalog_,id))return observedObject(*p);
+ if(auto p=archiveIndex_.find(archive_,id)){Object o=archive_[p->index];o.position=p->position;return o;}
+ if(pinnedObserved_&&lowercase(pinnedObserved_->id)==lowercase(std::string(id)))return pinnedObserved_;
+ return {};
 }
 void DeepGpu::prepare(DeepKind kind,std::uint32_t seed){
  if(kind==populationKind_&&seed==populationSeed_&&population_.size())return;
@@ -216,14 +232,19 @@ void DeepGpu::prepare(DeepKind kind,std::uint32_t seed){
  }else population_.reset(p,seed);
  populationKind_=kind;populationSeed_=seed;localValid_=false;
 }
-std::optional<Object> DeepGpu::address(std::uint64_t id)const{if(id>=population_.size())return {};auto o=population_.star(id);if(observed_.occupied(o.position))return {};return o;}
+std::optional<Object> DeepGpu::address(std::uint64_t id)const{if(id>=population_.size())return {};auto o=population_.star(id);if(occupied(o.position))return {};return o;}
 std::optional<Object> DeepGpu::nearest(const Camera& cam)const{
  Vec p=cam.position*profile_.radiusPc;
- auto stars=population_.nearby(p,observed_.size()?64:1);
+ auto stars=population_.nearby(p,observed_.size()||archiveIndex_.size()?64:1);
  auto observed=observed_.nearby(p,1,profile_.radiusPc*5.);
  std::optional<Object> best;
  if(!observed.empty())best=observedObject(observed.front());
- for(const auto& o:stars)if(!observed_.occupied(o.position)){
+ auto archived=archiveIndex_.nearby(p,1,profile_.radiusPc*5.);
+ if(!archived.empty()&&(!best||(archived.front().position-p).length()<(best->position-p).length())){
+  best=archive_[archived.front().index];best->position=archived.front().position;
+ }
+ if(pinnedObserved_&&(!best||(pinnedObserved_->position-p).length()<(best->position-p).length()))best=pinnedObserved_;
+ for(const auto& o:stars)if(!occupied(o.position)){
   if(!best||(o.position-p).length()<(best->position-p).length())best=o;
   break;
  }
@@ -270,11 +291,16 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
    Camera physical=cam;physical.position=cam.position*profile_.radiusPc;
    if(!localValid_||(physical.position-localOrigin_).length()>std::clamp(local_.empty()?3.:(local_.back().position-localOrigin_).length()*.2,.001,3.)){
     local_=population_.nearby(physical.position,2048);
-    if(observed_.size()){
-     std::erase_if(local_,[&](const Object& o){return observed_.occupied(o.position);});
+    if(observed_.size()||archiveIndex_.size()||pinnedObserved_){
+     std::erase_if(local_,[&](const Object& o){return occupied(o.position);});
      // Up to 2048 resident catalog stars in the local 250pc neighbourhood.
      // Known stars take priority in occupied regions, not fake replacements.
      for(const auto& p:observed_.nearby(physical.position,2048,250.))local_.push_back(observedObject(p));
+     for(const auto& p:archiveIndex_.nearby(physical.position,2048,250.)){
+      Object o=archive_[p.index];o.position=p.position;
+      if(!pinnedObserved_||o.id!=pinnedObserved_->id)local_.push_back(std::move(o));
+     }
+     if(pinnedObserved_)local_.push_back(*pinnedObserved_);
      std::sort(local_.begin(),local_.end(),[&](const Object& a,const Object& b){return (a.position-physical.position).length()<(b.position-physical.position).length();});
     }
     localOrigin_=physical.position;localValid_=true;
