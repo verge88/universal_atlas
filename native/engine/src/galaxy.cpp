@@ -80,6 +80,7 @@ Camera GalaxyFrame::leave(const Camera& local)const{
 }
 bool enterGalaxyDistance(const GalaxyFrame& frame,Vec world){return frame.localPosition(world).length()<=galaxyEnterRadius;}
 bool leaveGalaxyDistance(Vec local){return local.length()>=galaxyExitRadius;}
+double galaxyLocalWeight(double distance){double t=std::clamp((1.65-distance)/.5,0.,1.);return t*t*(3.-2.*t);}
 Camera galaxyExitCamera(const GalaxyFrame& frame,const Camera& local,bool forceOutside){
  Camera c=local;
  if(forceOutside&&!leaveGalaxyDistance(c.position)){

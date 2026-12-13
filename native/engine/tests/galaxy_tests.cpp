@@ -60,5 +60,9 @@ int main(){try{
  check(landed.length()>=ground(landed.unit())+1.99,"terrain collision");
  auto final=radialFlightStep(ground({1,0,0})+2.1,ground({1,0,0})+2.,.1);
  check(std::abs(final-ground({1,0,0})-2.)<1e-6,"landing converges");
+ check(galaxyLocalWeight(1.0)==1.&&galaxyLocalWeight(2.)==0.,"LOD endpoints");
+ check(std::abs(galaxyLocalWeight(1.4)-.5)<1e-12,"LOD midpoint");
+ double lastWeight=1.;
+ for(int i=0;i<101;++i){double weight=galaxyLocalWeight(1.+i*.01);check(weight<=lastWeight+1e-12&&weight>=0.&&weight<=1.,"monotone LOD fade");lastWeight=weight;}
  std::cout<<"Galaxy population tests passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

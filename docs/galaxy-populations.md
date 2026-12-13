@@ -81,3 +81,12 @@ Gas giants do not have a solid landing surface. The body-fixed frame moves
 with orbital and rotational time updates. This is a synthetic terrain, not
 observed geography. The new path uses the existing raster terrain renderer;
 path-traced landing and graphical runtime verification are separate work.
+
+## Star detail overlap
+
+The overview star samples and local physical star stream overlap between
+1.15 and 1.65 model radii with a smooth exposure ramp. Any overview ID
+already present in the local stream is excluded from that overview draw.
+Photographed galaxies keep their integrated image volume and fade in the
+local stars. This avoids the previous single-radius star-cloud switch; the
+atlas-to-galaxy scene boundary itself still does not cross-fade.

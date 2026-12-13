@@ -5,6 +5,7 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <unordered_set>
 namespace ua {
 namespace {
 constexpr const char* fragment=R"GLSL(#version 330 core
@@ -225,28 +226,25 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
  integer(volume_,"photoOn",photographed()&&kind<DeepKind::cluster?1:0);
  integer(volume_,"morphology",int(kind));integer(volume_,"steps",steps);integer(volume_,"dustOn",dust?1:0);
  BeginShaderMode(volume_);integer(volume_,"nebulaVolumeOn",nebulaVolume_.id?1:0);if(nebulaVolume_.id)SetShaderValueTexture(volume_,GetShaderLocation(volume_,"nebulaVolume"),nebulaVolume_);if(photographed())SetShaderValueTexture(volume_,GetShaderLocation(volume_,"galaxyPhoto"),photo_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();
- if(kind<DeepKind::cluster){
+ const bool galaxy=kind<DeepKind::cluster;
+ const double localWeight=galaxy?galaxyLocalWeight(cam.position.length()):0.;
+ if(galaxy){
   prepare(kind,seed);
-  if(!showStars)return;
-  if(cam.position.length()<1.38){
+  if(!showStars){localValid_=false;return;}
+  if(localWeight>0.){
    Camera physical=cam;physical.position=cam.position*profile_.radiusPc;
    if(!localValid_||(physical.position-localOrigin_).length()>std::clamp(local_.empty()?3.:(local_.back().position-localOrigin_).length()*.2,.001,3.)){
     local_=population_.nearby(physical.position,2048);localOrigin_=physical.position;localValid_=true;
     localIds_.resize(local_.size());std::iota(localIds_.begin(),localIds_.end(),std::size_t(0));localStars_.invalidate();
    }
-   if(omitStar.empty())localStars_.draw(local_,localIds_,physical,GetScreenWidth(),GetScreenHeight());
-   else{
-    auto ids=localIds_;
-    std::erase_if(ids,[&](std::size_t i){return local_[i].id==omitStar;});
-    localStars_.draw(local_,ids,physical,GetScreenWidth(),GetScreenHeight());
-   }
-   return;
-  }
-  localValid_=false;
-  // The photograph is already the integrated light of unresolved stars.
-  if(photographed())return;
+  }else localValid_=false;
  }
- if(!showStars)return;
+ if(!showStars){localValid_=false;return;}
+ // Photographs already include unresolved integrated light. For purely
+ // procedural galaxies, fade the overview samples out over a broad shell
+ // rather than abruptly replacing the entire visible point population.
+ const double overviewWeight=galaxy?1.-localWeight:1.;
+ if(overviewWeight>0.&&(!galaxy||!photographed())){
  if(kind!=kind_||seed!=seed_||count!=count_){
   points_.clear();points_.reserve(count);ids_.resize(count);std::iota(ids_.begin(),ids_.end(),std::size_t(0));
   if(kind<DeepKind::cluster){
@@ -259,6 +257,24 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
   }else for(auto p:generateDeepPoints(kind,seed,count)){Object o;o.position=p;o.kind=Kind::star;points_.push_back(std::move(o));}
   kind_=kind;seed_=seed;count_=count;stars_.invalidate();
  }
- stars_.draw(points_,ids_,cam,GetScreenWidth(),GetScreenHeight(),true);
+  if(galaxy&&localValid_){
+   std::unordered_set<std::string_view> nearby;
+   nearby.reserve(local_.size());
+   for(const auto& o:local_)nearby.insert(o.id);
+   std::vector<std::size_t> filtered;filtered.reserve(ids_.size());
+   for(auto i:ids_)if(!nearby.contains(points_[i].id)&&points_[i].id!=omitStar)filtered.push_back(i);
+   stars_.draw(points_,filtered,cam,GetScreenWidth(),GetScreenHeight(),true,false,false,std::log2(std::max(1e-8,overviewWeight)));
+  }else stars_.draw(points_,ids_,cam,GetScreenWidth(),GetScreenHeight(),true,false,false,std::log2(std::max(1e-8,overviewWeight)));
+ }
+ if(galaxy&&localValid_&&localWeight>0.){
+  Camera physical=cam;physical.position=cam.position*profile_.radiusPc;
+  const double ev=std::log2(std::max(1e-8,localWeight));
+  if(omitStar.empty())localStars_.draw(local_,localIds_,physical,GetScreenWidth(),GetScreenHeight(),false,false,true,ev);
+  else{
+   auto ids=localIds_;
+   std::erase_if(ids,[&](std::size_t i){return local_[i].id==omitStar;});
+   localStars_.draw(local_,ids,physical,GetScreenWidth(),GetScreenHeight(),false,false,true,ev);
+  }
+ }
 }
 }

@@ -26,6 +26,8 @@ GalaxyFrame galaxyFrame(const Object& galaxy,double radiusPc);
 inline constexpr double galaxyEnterRadius=2.8,galaxyExitRadius=4.2;
 bool enterGalaxyDistance(const GalaxyFrame& frame,Vec world);
 bool leaveGalaxyDistance(Vec local);
+// Smooth cross-fade of unresolved overview samples and physical local stars.
+double galaxyLocalWeight(double normalizedDistance);
 Camera galaxyExitCamera(const GalaxyFrame& frame,const Camera& local,bool forceOutside);
 // A bounded, reproducible illustrative planetary system. The first object
 // is the primary; remaining objects reuse the regular atlas orbit model.
