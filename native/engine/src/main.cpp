@@ -1202,6 +1202,10 @@ int main(int argc,char** argv){
     if(IsKeyPressed(KEY_B)&&!searching){if(black){black=false;renderer.clearHits();}else if(deep){if(!evolution&&!deepSystem.empty()){if(!ascendDeepPlanet())exitDeepSystem(true);}else leaveDeep(true);}else if(terrain)leaveTerrain();else ascend();}
     if(IsKeyPressed(KEY_SLASH)){searching=true;search.clear();notice.clear();while(GetCharPressed()>0){}}
     if(searching){
+     if((IsKeyDown(KEY_LEFT_CONTROL)||IsKeyDown(KEY_RIGHT_CONTROL))&&IsKeyPressed(KEY_V)){
+      if(const char* clipboard=GetClipboardText())for(const unsigned char* p=reinterpret_cast<const unsigned char*>(clipboard);*p&&search.size()<240;++p)if(*p>=32&&*p<=126)search+=char(*p);
+      while(GetCharPressed()>0){}
+     }
      int c;while((c=GetCharPressed())>0)if(c>=32&&c<=126&&search.size()<240)search+=char(c);
      if(IsKeyPressed(KEY_BACKSPACE)&&!search.empty())search.pop_back();
      if(IsKeyPressed(KEY_ENTER)){searching=false;

@@ -27,7 +27,7 @@ class GaiaPages {
  Camera previous_{};
  int previousW_{},previousH_{};
  std::size_t previousBudget_{};
- double previousRadius_=0.;
+ double previousRadius_=0.,requestedRadius_=0.;
  bool dirty_=true;
  double previousEpochYear_=std::numeric_limits<double>::quiet_NaN();
  std::string release_="Gaia archive";
@@ -99,7 +99,8 @@ class GaiaPages {
    requested_=-1;
   }
   auto now=std::chrono::steady_clock::now();
-  if(now>=next_||radiusPc!=previousRadius_){
+  if(now>=next_||radiusPc!=requestedRadius_){
+   requestedRadius_=radiusPc;
    next_=now+std::chrono::milliseconds(500);
    Vec f=c.forward(),r=c.right(),u=c.up();double ty=std::tan(pi/6),tx=ty*w/h;
    std::vector<std::pair<double,int>> scores;scores.reserve(pages_.size());

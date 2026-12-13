@@ -192,7 +192,7 @@ void DeepGpu::configure(std::string_view id,const std::filesystem::path& data,co
   }
  }
  observed_=GalaxyCatalogIndex{};archiveIndex_=GalaxyCatalogIndex{};archive_.clear();residentIds_.clear();archiveGeneration_=-2;pinnedObserved_.reset();catalog_=nullptr;
- population_=GalaxyPopulation{};populationKind_=DeepKind::nebula;localValid_=false;count_=0;localStars_.invalidate();
+ population_=GalaxyPopulation{};populationKind_=DeepKind::nebula;localValid_=false;count_=0;points_.clear();ids_.clear();stars_.invalidate();localStars_.invalidate();
 }
 void DeepGpu::attachCatalog(const GalaxyFrame& frame,const std::vector<Object>& catalog,std::size_t count){
  observed_.reset(frame,catalog,count);catalog_=&catalog;localValid_=false;count_=0;
