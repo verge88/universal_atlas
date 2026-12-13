@@ -165,3 +165,15 @@ the galaxy overview. Manual movement cancels the queued second stage.
 Arrival tests use the current camera point; a single exceptionally large
 manual step can still skip the arrival sphere. The scene boundary is not
 yet visually cross-faded.
+
+## External population ownership
+
+Interactive atlas generation no longer creates the separate 256-star
+`PG STAR <galaxy>` samples or external `PGS` sectors. External galaxies
+use the GS explorer as their single interactive procedural stellar
+population, with atlas galaxy markers outside the local frame. This avoids
+two inconsistent sets of fictional stars at the same galaxy. The old
+external IDs are not migrated to GS coordinates; standalone generator APIs
+retain an opt-in compatibility path (default for existing callers).
+Milky Way PGS sectors are unchanged, so global/home GS identity is still
+not unified. Observed catalog rows are unchanged.

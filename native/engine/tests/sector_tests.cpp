@@ -24,5 +24,9 @@ int main(){try{
  check(!s.indices.empty()&&s.indices.size()<=256,"far galaxy stream visible");
  for(auto id:s.indices)check(id>0&&id<base.size()&&base[id].kind==Kind::star,"tail index");
  check(stream.update(p,false)&&stream.residentCount()==0,"observed only");
+ SectorStream unified(base,proceduralSeed,false);
+ unified.update(p);check(unified.residentCount()==0&&unified.population().objects.empty(),"external galaxy owned by GS explorer");
+ auto home=cartesian(266.4051,-28.936175,3000.);
+ unified.update(home);check(unified.residentCount()>0,"legacy home sector retained");
  std::cout<<"Streaming sector tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

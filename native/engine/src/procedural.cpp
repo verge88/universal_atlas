@@ -74,7 +74,7 @@ void addPlanets(ProceduralPopulation& out,const Object& host,double mass,Random&
  }
 }
 }
-ProceduralPopulation generateUniverse(const std::vector<Object>& observed,std::uint64_t seed){
+ProceduralPopulation generateUniverse(const std::vector<Object>& observed,std::uint64_t seed,bool legacyExternalStars){
  ProceduralPopulation out;out.objects.reserve(160000);
  std::unordered_set<Cell,CellHash> occupiedStars;
  constexpr double starCell=250.;
@@ -129,6 +129,10 @@ ProceduralPopulation generateUniverse(const std::vector<Object>& observed,std::u
    out.objects.push_back(std::move(o));++out.counts.galaxies;
   }
  }
+ // The interactive atlas uses the galaxy explorer as the authoritative
+ // external stellar population. Retain the old sampler only for compatibility
+ // with callers explicitly using the legacy standalone generator.
+ if(!legacyExternalStars)return out;
  // Populate a bounded set of nearby galaxies with individually navigable
  // star samples. The observed galaxy itself remains untouched.
  std::vector<const Object*> galaxies;
@@ -159,11 +163,11 @@ namespace {
 std::uint64_t galaxyId(const std::string& id){std::uint64_t s=0x9e3779b97f4a7c15ULL;for(unsigned char ch:id)s=mix(s^ch);return s?s:1;}
 SectorKey fineKey(Vec p){return {0,int(std::floor(p.x/2.)),int(std::floor(p.y/2.)),int(std::floor(p.z/2.))};}
 }
-SectorStream::SectorStream(const std::vector<Object>& catalog,std::uint64_t seed):seed_(seed){
+SectorStream::SectorStream(const std::vector<Object>& catalog,std::uint64_t seed,bool legacyExternalStars):seed_(seed){
  galaxies_.push_back({0,world({8200,0,0}),16000.,true,4.,pole,gx,gy});
  for(const auto& o:catalog){
   if(o.kind==Kind::star&&!isProcedural(o)&&o.distancePc<100000.)occupied_.insert(fineKey(o.position));
-  if(o.kind==Kind::galaxy&&o.id!="Milky Way"&&o.distancePc>100000.&&o.distancePc<1.42e10)
+  if(legacyExternalStars&&o.kind==Kind::galaxy&&o.id!="Milky Way"&&o.distancePc>100000.&&o.distancePc<1.42e10)
   {
    SectorGalaxy g{galaxyId(o.id),o.position,o.extentPc>0?std::clamp(o.extentPc,300.,50000.):10000.,false,o.morphology==99?4.:o.morphology};
    Random r{g.id};g.normal=Vec{r.signedUnit(),r.signedUnit(),r.signedUnit()}.unit();if(g.normal.length()==0)g.normal={0,1,0};

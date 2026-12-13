@@ -32,6 +32,10 @@ int main(){try{
   auto off=selectCombined(real,nullptr,cam,Mode::universe,gaia,0,1280,720,4096);
   for(auto id:off.indices)check(!isProcedural(objects[id]),"observed-only view");
  }
+ auto unified=generateUniverse(observed,proceduralSeed,false);
+ check(unified.counts.galaxies==a.counts.galaxies&&unified.counts.planets==a.counts.planets,"galaxy and home planet catalogs retained");
+ check(unified.counts.stars<a.counts.stars,"duplicate legacy external population removed");
+ for(const auto& o:unified.objects)check(o.kind!=Kind::star||o.id.find("PG STAR Known galaxy /")!=0,"no independent external star samples");
  std::cout<<"Procedural population: "<<a.counts.stars<<" stars, "<<a.counts.galaxies<<" galaxies, "<<a.counts.planets<<" planets, "<<a.counts.nebulae<<" nebulae, "<<a.counts.clusters<<" clusters\n";
  return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

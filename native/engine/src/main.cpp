@@ -130,7 +130,7 @@ int main(int argc,char** argv){
   const auto observedCount=objects.size();
   ProceduralCounts generatedCounts;
   if(!observedOnly){
-   auto model=generateUniverse(objects);generatedCounts=model.counts;
+   auto model=generateUniverse(objects,proceduralSeed,false);generatedCounts=model.counts;
    objects.reserve(objects.size()+model.objects.size());
    objects.insert(objects.end(),std::make_move_iterator(model.objects.begin()),std::make_move_iterator(model.objects.end()));
   }
@@ -193,7 +193,7 @@ int main(int argc,char** argv){
    }
    if(!observedOnly){
     const auto started=Clock::now();
-    SectorStream stream(objects);Vec observer=cartesian(266.4051,-28.936175,3000.);
+    SectorStream stream(objects,proceduralSeed,false);Vec observer=cartesian(266.4051,-28.936175,3000.);
     stream.update(observer);auto fine=stream.population();auto lod=stream.hierarchy(observer,2048);
     if(stream.residentCount()>sectorResidentLimit||fine.counts.stars>sectorResidentLimit*sectorStarLimit||lod.cells.size()>2048||lod.virtualStars<1e9||lod.points.empty()||std::abs(lod.virtualStars-lod.localStars-lod.representedStars)>lod.virtualStars*1e-9)throw std::runtime_error("Galaxy hierarchy validation failed");
     std::cout<<"Galaxy LOD: "<<lod.virtualStars<<" virtual stars; "<<lod.cells.size()<<" cells; "<<lod.points.size()<<" proxies; "<<fine.counts.stars<<" local stars; preparation ms "<<ms(Clock::now()-started)<<"\n";
@@ -750,7 +750,7 @@ int main(int argc,char** argv){
    const std::size_t staticCount=objects.size();
    GalaxyGateway galaxyGateway;galaxyGateway.reset(objects,staticCount);
    if(staticCount+sectorResidentLimit*sectorStarLimit*64>=std::size_t(offset))throw std::runtime_error("Catalog ID range exhausted");
-   std::optional<SectorStream> sectors;if(!observedOnly&&!safeLaunch)sectors.emplace(objects);
+   std::optional<SectorStream> sectors;if(!observedOnly&&!safeLaunch)sectors.emplace(objects,proceduralSeed,false);
    std::optional<SpatialIndex> streamedIndex;
    ProceduralCounts streamedCounts;
    std::vector<std::string> streamedHosts;

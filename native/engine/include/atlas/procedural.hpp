@@ -42,11 +42,11 @@ class SectorStream {
  SectorKey key(const SectorGalaxy& galaxy,Vec observer)const;
  ProceduralPopulation generate(const SectorGalaxy& galaxy,SectorKey key)const;
  public:
- explicit SectorStream(const std::vector<Object>& catalog,std::uint64_t seed=proceduralSeed);
+ explicit SectorStream(const std::vector<Object>& catalog,std::uint64_t seed=proceduralSeed,bool legacyExternalStars=true);
  bool update(Vec observer,bool enabled=true,std::optional<Vec> pin={});
  ProceduralPopulation population()const;
  GalacticLod hierarchy(Vec observer,std::size_t budget=2048)const;
  std::size_t residentCount()const{return resident_.size();}
 };
-ProceduralPopulation generateUniverse(const std::vector<Object>& observed,std::uint64_t seed=proceduralSeed);
+ProceduralPopulation generateUniverse(const std::vector<Object>& observed,std::uint64_t seed=proceduralSeed,bool legacyExternalStars=true);
 }
