@@ -1,0 +1,5 @@
+numpy>=1.26,<3
+astropy>=6,<9
+OpenEXR>=3.3,<4
+opencolorio>=2.4,<3
+Pillow>=10,<13

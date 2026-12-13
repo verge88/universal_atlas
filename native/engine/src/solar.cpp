@@ -69,6 +69,12 @@ Vec solarBodyPosition(int id,double jd){
  }
  return planetPosition(planets.at(std::size_t(id-1)),jd);
 }
+SolarOrbitInfo solarOrbitInfo(int id,double jd){
+ if(id==moonId)return {3,384400./auKm,.0549,5.145,27.321661};
+ if(id>=firstOuterMoon){auto s=satellite(id);return {s.parent,s.a/auKm,s.e,s.tilt,s.period};}
+ if(id<=0||id>8)return {};
+ auto a=elements(planets.at(std::size_t(id-1)),jd);return {0,a[0],a[1],a[2],365.25*std::pow(a[0],1.5)};
+}
 double solarBodyRadius(int id){return id==0?695700:id==moonId?moonRadiusKm:id>=firstOuterMoon?satellite(id).radius:planets.at(std::size_t(id-1)).radiusKm;}
 const char* solarBodyName(int id){return id==0?"Sun":id==moonId?"Moon":id==3?"Earth":id>=firstOuterMoon?satellite(id).name:planets.at(std::size_t(id-1)).name;}
 }

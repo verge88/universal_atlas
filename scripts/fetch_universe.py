@@ -18,6 +18,7 @@ from scripts.galaxies import H0, OM, C, download as sdss_download, query as sdss
 
 VIZIER = "https://tapvizier1.cds.unistra.fr/TAPVizieR/tap/sync"
 SIMBAD = "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync"
+SIMBAD_MIRROR = "https://simbad.cds.unistra.fr/simbad/sim-tap/sync"
 # Comoving radial distances: integrate in log(1+z) for a uniform high-z grid.
 STEP = math.log1p(20) / 8192
 def integrand(u):
@@ -39,7 +40,12 @@ def tap(endpoint, query, limit):
     body = urllib.parse.urlencode(dict(REQUEST="doQuery", LANG="ADQL", FORMAT="csv",
                                       QUERY=query, MAXREC=limit)).encode()
     req = urllib.request.Request(endpoint, data=body, headers={"User-Agent":"UniversalAtlas/0.12"})
-    with urllib.request.urlopen(req, timeout=45) as response:
+    try:
+        response = urllib.request.urlopen(req, timeout=45)
+    except urllib.error.HTTPError as error:
+        detail = error.read(2048).decode("utf-8", errors="replace")
+        raise RuntimeError(f"TAP HTTP {error.code}: {detail}") from error
+    with response:
         reader = csv.DictReader(io.StringIO(response.read().decode("utf-8-sig")))
         if not reader.fieldnames or not any(k.lower() in ("name","column_name","main_id") for k in reader.fieldnames):
             raise ValueError("Unexpected TAP CSV response")
@@ -144,7 +150,7 @@ def simbad_record(row):
     kinds={"PN":"nebula","HII":"nebula","SNR":"nebula","GNe":"nebula","RNe":"nebula",
            "DNe":"nebula","MoC":"nebula","BH":"black_hole","GlC":"cluster","OpC":"cluster"}
     kind=kinds.get(row.get("otype"))
-    unit={"pc":1,"kpc":1000,"Mpc":1e6,"ly":1/3.261563777}.get(row.get("unit"))
+    unit={"pc":1,"kpc":1000,"Mpc":1e6,"ly":1/3.261563777}.get(row.get("dist_unit",row.get("unit")))
     dist=positive(row.get("dist"))
     if not kind or not unit or not dist or not row.get("main_id"):
         return None
@@ -176,10 +182,15 @@ def fetch_vizier(source):
                          distance=field("Dist"),period=field("P0",required=False)),5000)
         convert=pulsar_record
     elif source=="simbad":
-        rows=tap(SIMBAD,"SELECT TOP 20000 b.main_id,b.ra,b.dec,b.otype,d.dist,d.unit,d.bibcode "
+        query = ("SELECT TOP 20000 b.main_id,b.ra,b.dec,b.otype,d.dist,d.unit AS dist_unit,d.bibcode AS bibcode "
                  "FROM basic AS b JOIN mesDistance AS d ON b.oid=d.oidref "
                  "WHERE b.otype IN ('PN','HII','SNR','GNe','RNe','DNe','MoC','BH','GlC','OpC') "
-                 "AND d.dist > 0 ORDER BY d.bibcode DESC",20000)
+                 "AND d.dist > 0 ORDER BY bibcode DESC")
+        try:
+            rows=tap(SIMBAD,query,20000)
+        except (OSError,ValueError,RuntimeError) as error:
+            print(f"SIMBAD primary failed: {error}",flush=True)
+            rows=tap(SIMBAD_MIRROR,query,20000)
         convert=simbad_record
     else:
         raise ValueError(source)

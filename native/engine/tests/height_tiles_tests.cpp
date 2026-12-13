@@ -1,4 +1,5 @@
 #include "atlas/height_tiles.hpp"
+#include "atlas/surface_pages.hpp"
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -27,6 +28,31 @@ int main(){try{
    }
   }
  }
+ // An inland lake is above the global sea level. Both terrain pipelines and
+ // collision must use its actual surface, not clamp only negative elevations.
+ ElevationGrid inland([](Vec){return 1200.;},[](Vec,double){return 80.;});
+ for(bool enabled:{false,true}){
+  auto tile=buildHeightTile(roots[0],radius,42,enabled,&inland);
+  auto mesh=buildPatch(roots[0],radius,42,heightResolution,enabled,&inland);
+  auto d=cubeDirection(roots[0].face,-1,-1);
+  double level=radius+1200.+(enabled?80.:0.);
+  check(std::abs(tile.centerWater-(enabled?80.:0.))<1e-8,"inland water height channel");
+  check((tile.origin+heightTilePosition(tile,0,0)-d*level).length()<.002,"inland GPU reconstruction");
+  check((mesh.origin+Vec{mesh.positions[0],mesh.positions[1],mesh.positions[2]}-d*level).length()<1.,"inland CPU reconstruction");
+  check(mesh.colors[3]==(enabled?0:255),"inland water material");
+  SurfaceCamera camera;camera.reset(radius,42);camera.dem=std::make_shared<const ElevationGrid>(inland);camera.ocean=enabled;camera.position=d*radius;camera.clampGround();
+  check(std::abs(camera.position.length()-level-2.)<.001,"inland lake collision");
+ }
+ for(int face=0;face<6;++face)for(double u:{-.8,0.,.8})for(double v:{-.7,0.,.7}){
+  auto q=colorCubeUV(cubeDirection(face,u,v));
+  check(q.face==face&&std::abs(q.u-u)<1e-12&&std::abs(q.v-v)<1e-12,"inverse cube map orientation");
+ }
+ check(colorPageTableRow(5,7,127,7)==1529,"page table last row");
+ auto far=orbitalColorTiles({0,0,10.},800.,96,7),close=orbitalColorTiles({0,0,1.001},800.,96,7);
+ int farDepth=0,closeDepth=0;double area=0.;
+ for(auto t:far)farDepth=std::max(farDepth,t.depth);
+ for(auto t:close){closeDepth=std::max(closeDepth,t.depth);area+=t.size*t.size;}
+ check(close.size()<=96&&closeDepth>farDepth&&closeDepth==7&&std::abs(area-24.)<1e-10,"orbital page LOD and complete coverage");
  auto desired=terrainTiles({0,0,1.00001},96);auto all=tileHierarchy(desired);
  check(all.size()<=128&&all.size()>=desired.size(),"hierarchy size");
  std::set<std::uint64_t> resident;for(auto t:roots)resident.insert(t.id);

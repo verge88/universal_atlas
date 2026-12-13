@@ -26,7 +26,7 @@ class HeightGpu {
  HeightGpu& operator=(const HeightGpu&)=delete;
  void reset();
  bool prepare(const SurfaceCamera& camera,std::size_t budget);
- void prepareColor(const std::filesystem::path& path,int mib,const SurfaceCamera& cam){colors_.prepare(path,mib,cam,active_);}
+ void prepareColor(const std::filesystem::path& path,int mib,const SurfaceCamera& cam,const std::optional<ExoSurface>& model={},int quality=2){if(model)colors_.prepareModel(*model,quality,mib,cam.position/cam.radiusM,active_);else colors_.prepare(path,mib,cam,active_);}
  std::size_t colorCached()const{return colors_.cached();}
  std::size_t colorBytes()const{return colors_.bytes();}
  void render(const SurfaceCamera& camera,double scale,Material material,PlanetShaders& shaders);

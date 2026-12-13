@@ -15,7 +15,7 @@ void HeightGpu::reset(){
 bool HeightGpu::init(){
  if(failed_)return false;if(atlas_.id&&grid_.vaoId)return true;
  constexpr int size=heightSide*heightAtlasColumns;
- atlas_={rlLoadTexture(nullptr,size,size,PIXELFORMAT_UNCOMPRESSED_R32,1),size,size,1,PIXELFORMAT_UNCOMPRESSED_R32};
+ atlas_={rlLoadTexture(nullptr,size,size,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32,1),size,size,1,PIXELFORMAT_UNCOMPRESSED_R32G32B32A32};
  if(!atlas_.id){failed_=true;TraceLog(LOG_WARNING,"Height atlas unavailable; CPU terrain retained");return false;}
  SetTextureFilter(atlas_,TEXTURE_FILTER_POINT);SetTextureWrap(atlas_,TEXTURE_WRAP_CLAMP);
  auto data=sharedTerrainGrid();grid_.vertexCount=int(data.vertices.size()/3);grid_.triangleCount=int(data.indices.size()/3);
@@ -31,15 +31,16 @@ bool HeightGpu::init(){
 bool HeightGpu::upload(HeightTile tile){
  if(cache_.contains(tile.tile.id))return true;if(free_.empty())return false;
  int slot=free_.back();free_.pop_back();int x=(slot%heightAtlasColumns)*heightSide,y=(slot/heightAtlasColumns)*heightSide;
- UpdateTextureRec(atlas_,{float(x),float(y),float(heightSide),float(heightSide)},tile.heights.data());
- auto id=tile.tile.id;std::vector<float>().swap(tile.heights);
+ std::vector<float> packed(tile.heights.size()*4,0.f);for(std::size_t i=0;i<tile.heights.size();++i){packed[4*i]=tile.heights[i];packed[4*i+1]=tile.waterDepths[i];}
+ UpdateTextureRec(atlas_,{float(x),float(y),float(heightSide),float(heightSide)},packed.data());
+ auto id=tile.tile.id;std::vector<float>().swap(tile.heights);std::vector<float>().swap(tile.waterDepths);
  cache_.emplace(id,Resident{std::move(tile),slot,frame_});return true;
 }
 bool HeightGpu::prepare(const SurfaceCamera& cam,std::size_t budget){
  if(!init())return false;
  try{
   ++frame_;
-  auto wanted=terrainTiles(cam.position/cam.radiusM,budget,.28,19,cam.seed,cam.ocean,cam.dem.get(),cam.radiusM);
+  auto wanted=terrainTiles(cam.position/cam.radiusM,budget,.10,20,cam.seed,cam.ocean,cam.dem.get(),cam.radiusM);
   auto hierarchy=tileHierarchy(wanted);
   std::unordered_set<std::uint64_t> needed;for(auto t:hierarchy)needed.insert(t.id);
   // All six roots must be available before drawing; subsequent jobs are asynchronous.
@@ -74,7 +75,7 @@ void HeightGpu::render(const SurfaceCamera& cam,double scale,Material material,P
   auto& p=cache_.at(t.id);auto& h=p.tile;Vec d=(h.origin-cam.position)*scale;
   Matrix transform=MatrixIdentity();transform.m0=transform.m5=transform.m10=float(scale);
   transform.m12=float(d.x);transform.m13=float(d.y);transform.m14=float(d.z);
-  shaders.patch(h.origin,cam.position,cam.radiusM);shaders.heightPatch(h,p.slot);shaders.colorPatch(colors_.lookup(t));
+  shaders.patch(h.origin,cam.position,cam.radiusM,t.size*cam.radiusM/heightResolution);shaders.heightPatch(h,p.slot);shaders.colorPatch(colors_.lookup(t));
   DrawMesh(grid_,material,transform);
  }
  material.maps[MATERIAL_MAP_METALNESS].texture=saved;material.maps[MATERIAL_MAP_NORMAL].texture=savedColor;

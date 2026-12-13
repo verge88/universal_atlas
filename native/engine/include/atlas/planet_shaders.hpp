@@ -14,7 +14,9 @@ class PlanetShaders {
  void prepareMaterials();
  std::filesystem::path surfacePages_;
  int loadedProfile_=-1;
- void loadSurface(int profile);
+ std::optional<std::uint32_t> loadedExoSeed_;
+ std::filesystem::path loadedScience_;
+ void loadSurface(int profile,const std::optional<ExoSurface>& model);
  public:
  ~PlanetShaders();
  PlanetShaders()=default;
@@ -31,6 +33,6 @@ class PlanetShaders {
  void heightPatch(const HeightTile& tile,int slot);
  bool compatibility()const{return safe_;}
  Texture2D surfaceMap()const{return surfaceMap_;}
- void patch(Vec origin,Vec observer,double radius);
+ void patch(Vec origin,Vec observer,double radius,double spacing=1e9);
 };
 }
