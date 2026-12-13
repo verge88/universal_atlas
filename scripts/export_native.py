@@ -41,5 +41,12 @@ if __name__=="__main__":
     p.add_argument("--galaxies",type=Path)
     p.add_argument("--gaia",type=Path)
     p.add_argument("--output",type=Path,default=ROOT/"build/native-data/catalog.tsv")
+    p.add_argument("--skip-galaxy-images", action="store_true")
     a=p.parse_args()
     export([a.catalog]+([a.galaxies] if a.galaxies else [])+([a.gaia] if a.gaia else []),a.output)
+    if not a.skip_galaxy_images:
+        if __package__:
+            from .fetch_galaxy_images import build
+        else:
+            from fetch_galaxy_images import build
+        build(a.output.parent/"galaxy-images", a.galaxies)

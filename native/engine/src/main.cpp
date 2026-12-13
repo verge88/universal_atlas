@@ -360,8 +360,8 @@ int main(int argc,char** argv){
     if(deep)return;
     if(terrain)leaveTerrain();
     black=false;deep=true;flight.cancel();renderer.clearHits();notice.clear();deepKind=DeepKind::spiral;modelSeed=42;deepDust=prefs.dust;deepStars=prefs.modelStars;modelLabel="Generic synthetic model";deepRenderer.configure("",{});deepTarget.reset();deepFlight.cancel();
-    if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];if(o.kind==Kind::galaxy||o.kind==Kind::nebula||o.kind==Kind::cluster){modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;if(o.kind==Kind::galaxy){deepRenderer.configure(o.id,catalogPath.parent_path());deepKind=galaxyProfile(o.id).kind;modelLabel=(deepRenderer.photographed()?"DSS2 image / inferred 3D: ":"Procedural galaxy: ")+o.name;}if(o.kind==Kind::nebula)deepKind=DeepKind::nebula;else if(o.kind==Kind::cluster)deepKind=DeepKind::cluster;}}
-    deepCamera.position={.4,1.3,2.4};deepCamera.lookAt({});deepCamera.speed=.6;
+    if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];if(o.kind==Kind::galaxy||o.kind==Kind::nebula||o.kind==Kind::cluster){modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;if(o.kind==Kind::galaxy){deepRenderer.configure(o.id,catalogPath.parent_path());deepKind=galaxyProfile(o.id).kind;modelLabel=(deepRenderer.photographed()?"Survey image / inferred 3D: ":"Procedural galaxy: ")+o.name;}if(o.kind==Kind::nebula)deepKind=DeepKind::nebula;else if(o.kind==Kind::cluster)deepKind=DeepKind::cluster;}}
+    deepCamera.position=deepRenderer.photographed()?Vec{0,2.4,.01}:Vec{.4,1.3,2.4};deepCamera.lookAt({});deepCamera.speed=.6;
    };
    auto flyDeepStar=[&](const Object& o){
     deepTarget=o;double scale=deepRenderer.radiusPc();
@@ -429,7 +429,7 @@ int main(int argc,char** argv){
     if(searching){
      int c;while((c=GetCharPressed())>0)if(c>=32&&c<=126&&search.size()<100)search+=char(c);
      if(IsKeyPressed(KEY_BACKSPACE)&&!search.empty())search.pop_back();
-     if(IsKeyPressed(KEY_ENTER)){searching=false;if(deep&&deepKind<DeepKind::cluster){try{auto s=search;auto pos=s.rfind('-');if(s.rfind("GS-",0)==0&&pos!=std::string::npos)s=s.substr(pos+1);std::size_t used=0;auto id=std::stoull(s,&used);auto o=used==s.size()&&s[0]!='-'?deepRenderer.address(id):std::nullopt;if(o){flyDeepStar(*o);notice.clear();}else notice="Invalid galaxy star ID";}catch(const std::exception&){notice="Enter a numeric galaxy star ID";}}else{selected=-1;auto q=lowercase(search);
+     if(IsKeyPressed(KEY_ENTER)){searching=false;if(deep&&deepKind<DeepKind::cluster){try{auto s=search;auto pos=s.rfind('-');if(s.rfind("GS-",0)==0&&pos!=std::string::npos)s=s.substr(pos+1);std::size_t used=0;auto id=std::stoull(s,&used);auto o=used==s.size()&&s[0]!='-'?deepRenderer.address(id):std::nullopt;if(o&&search.rfind("GS-",0)==0&&o->id!=search)o.reset();if(o){flyDeepStar(*o);notice.clear();}else notice="Invalid galaxy star ID";}catch(const std::exception&){notice="Enter a numeric galaxy star ID";}}else{selected=-1;auto q=lowercase(search);
       if(!q.empty()){
        if(q=="sun")selected=offset;
        else for(int id=moonId;id<=lastSolarBody;++id)if(q==lowercase(solarBodyName(id))){selected=offset+id;break;}
@@ -471,7 +471,7 @@ int main(int argc,char** argv){
       if(IsKeyPressed(KEY_T))prefs.dust=deepDust=!deepDust;
       if(IsKeyPressed(KEY_C))prefs.modelStars=deepStars=!deepStars;
       if(IsKeyPressed(KEY_X))modelCount=modelCount==8192?32768:modelCount==32768?65536:8192;
-      if(IsKeyPressed(KEY_O)){deepFlight.cancel();deepTarget.reset();deepCamera.position={.4,1.3,2.4};deepCamera.lookAt({});deepCamera.speed=.6;}
+      if(IsKeyPressed(KEY_O)){deepFlight.cancel();deepTarget.reset();deepCamera.position=deepRenderer.photographed()?Vec{0,2.4,.01}:Vec{.4,1.3,2.4};deepCamera.lookAt({});deepCamera.speed=.6;}
       if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))deepCamera.turn(delta.x,delta.y);
       deepCamera.speed=std::clamp(deepCamera.speed*std::exp(wheel*.25),1e-16,4.);
       if(wheel||IsMouseButtonDown(MOUSE_BUTTON_RIGHT)||IsKeyDown(KEY_W)||IsKeyDown(KEY_S)||IsKeyDown(KEY_A)||IsKeyDown(KEY_D)||IsKeyDown(KEY_Q)||IsKeyDown(KEY_E))deepFlight.cancel();
@@ -583,7 +583,7 @@ int main(int argc,char** argv){
       uiText("Wheel r | J/K tilt | Q/E light | L quality",24,267,13,SKYBLUE);
       uiText("B return | O reset | Space texture motion",24,305,13,SKYBLUE);
      }else if(deep){
-      uiText(deepRenderer.photographed()?"DSS2 image / simulated depth and stars":"SYNTHETIC MODEL / not observed",24,183,14,SKYBLUE);
+      uiText(deepRenderer.photographed()?"Survey image / simulated depth and stars":"SYNTHETIC MODEL / not observed",24,183,14,SKYBLUE);
       uiText(deepKind<DeepKind::cluster?TextFormat("%.1f billion virtual stars | %d ray steps",double(deepRenderer.population())/1e9,raySteps):TextFormat("Seed %u | %zu particles | %d ray steps",modelSeed,modelCount,raySteps),24,204,13,LIGHTGRAY);
       uiText("M morphology | N seed | T dust",24,225,13,LIGHTGRAY);
       uiText("C stars | X count | L quality | O reset",24,246,13,LIGHTGRAY);

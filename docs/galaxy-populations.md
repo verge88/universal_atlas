@@ -1,0 +1,40 @@
+# Galaxy explorer (native)
+ 
+Select a galaxy from the atlas (search with /), then press **6**. The local
+galaxy viewer uses parsecs internally for stellar distances and a normalised
+coordinate frame for the volume. This is a separate local scene, not yet
+a seamless transition from the global atlas.
+ 
+- **WASD/QE**, right mouse and wheel: free flight, view and speed.
+- **F**: fly to the selected or nearest generated star; click a nearby star
+  to select it. **/** then a numeric ID (0 to population minus one) or the
+  displayed GS ID: fly to that star. **O** resets the view, **B** returns.
+- **M/N** select a generic morphology or seed, intentionally removing the
+  observed image association.
+ 
+The 64-bit population is distributed in weighted cells, then recursively
+subdivided into one star per leaf. IDs resolve without allocating billions
+of records; nearby stars are streamed under a fixed 2048-star budget.
+Star colours, luminosities and radii are synthetic estimates. Distant
+procedural points are unresolved visual samples, not an individual census.
+ 
+Nearby galaxy observations use CDS DSS2 colour cutouts; SDSS objects use
+DR17 ImgCutout when cached. The image is projected into a depth model and
+its brightness informs the stellar population. A photograph is a
+two-dimensional projection, includes foreground/background contamination,
+and cannot recover individual positions or actual three-dimensional dust,
+stellar properties or the reverse view. Populations and sizes are approximate.
+The renderer does not claim a scientifically exact 3D reconstruction.
+ 
+Native data export caches seven curated images and up to 24 SDSS images;
+failed/unavailable requests retain the procedural model. To download
+another batch into the executable's data directory:
+ 
+```sh
+python scripts/fetch_galaxy_images.py --catalog site/galaxies.json --offset 24 --limit 24 --output dist/data/galaxy-images
+```
+ 
+The cache's sources.json records original URLs and credits. Data sources:
+[CDS HiPS2FITS](https://alasky.cds.unistra.fr/hips-image-services/hips2fits),
+[SDSS DR17 JPEG images](https://www.sdss4.org/dr17/imaging/jpg-images-on-skyserver/).
+The browser viewer and seamless universe-scale navigation are not modified.

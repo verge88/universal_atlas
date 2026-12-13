@@ -46,7 +46,7 @@ void medium(vec3 p,out vec3 emission,out float extinction){
   dust=glow*(.5+1.6*n(q*1.7));tint=mix(vec3(.14,.46,1.),vec3(1.,.12,.32),smoothstep(.2,.8,n(q*.7)));
  }
  if(photoOn==1&&morphology<3){
-  vec2 uv=vec2(p.x,-p.z)*.5+.5;
+  vec2 uv=vec2(p.x,p.z)*.5+.5;
   if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)))){emission=vec3(0.);extinction=0.;return;}
   vec3 observed=texture(galaxyPhoto,uv).rgb;
   vec3 light=pow(max(observed-vec3(.035),vec3(0.)),vec3(2.2));
@@ -98,7 +98,7 @@ void DeepGpu::prepare(DeepKind kind,std::uint32_t seed){
  auto p=profile_;p.kind=kind;
  if(photographed()){
   population_.reset(p,seed,[&](Vec v){
-   double u=.5+.5*v.x,t=.5-.5*v.z;if(u<0||u>=1||t<0||t>=1)return 0.;
+   double u=.5+.5*v.x,t=.5+.5*v.z;if(u<0||u>=1||t<0||t>=1)return 0.;
    auto c=GetImageColor(photoImage_,int(u*photoImage_.width),int(t*photoImage_.height));
    double l=(.2126*c.r+.7152*c.g+.0722*c.b)/255.;return std::pow(std::max(0.,l-.035),2.2);
   });
@@ -130,7 +130,7 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
   if(!showStars)return;
   if(cam.position.length()<1.38){
    Camera physical=cam;physical.position=cam.position*profile_.radiusPc;
-   if(!localValid_||(physical.position-localOrigin_).length()>3.){
+   if(!localValid_||(physical.position-localOrigin_).length()>std::clamp(local_.empty()?3.:(local_.back().position-localOrigin_).length()*.2,.001,3.)){
     local_=population_.nearby(physical.position,2048);localOrigin_=physical.position;localValid_=true;
     localIds_.resize(local_.size());std::iota(localIds_.begin(),localIds_.end(),std::size_t(0));localStars_.invalidate();
    }
