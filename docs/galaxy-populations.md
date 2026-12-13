@@ -215,3 +215,8 @@ A click selects a stable physical object and shows a cyan screen-space
 marker and address. The Z focus and Approach menu now act on the local
 selection rather than doing nothing in deep mode. UI clicks are excluded
 from scene picking. F with no selection still approaches the nearest star.
+
+The optional orbital OpenGL regression now also captures the same synthetic
+elliptical galaxy before/after the atlas hand-off and verifies overview
+picking against the deterministic GS population. Captures are emitted as
+native-smoke-galaxy-atlas.png and native-smoke-galaxy-local.png.

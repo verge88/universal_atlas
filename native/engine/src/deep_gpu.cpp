@@ -330,9 +330,8 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
   }else localValid_=false;
  }
  if(!showStars){localValid_=false;return;}
- // Photographs already include unresolved integrated light. For purely
- // procedural galaxies, fade the overview samples out over a broad shell
- // rather than abruptly replacing the entire visible point population.
+ // Integrated light is already in the volume. Fade the subdued overview
+ // samples out over a broad shell rather than replacing them abruptly.
  const double overviewWeight=galaxy?1.-localWeight:1.;
  // The unresolved volume already accounts for integrated starlight. Keep
  // the finite sample subtle rather than drawing a bright artificial swarm.

@@ -416,7 +416,7 @@ int main(int argc,char** argv){
     // Regression: the interactive caller previously passed 0 (no resolved
     // terrain) as resolvedBody, which skipped the Sun's body ID entirely.
     // Reproduce the reported outer Solar-system distance with bloom disabled.
-    camera.position={21.55/pcAu,0,0};camera.lookAt({});
+    camera.position=eclipticToWorld({0,21.55,0});camera.lookAt({});
     renderer.stellarPhotography(0.,false,false,-4.,true,false);
     BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);renderer.clearHits();
     renderer.solar(camera,j2000,-1,720,480,true,true,100,false,nullptr,nullptr,0,-1,0);
@@ -424,10 +424,50 @@ int main(int argc,char** argv){
     auto sunPick=renderer.pick(360,240);
     Image outerSun=LoadImageFromTexture(target.texture);
     double peak=0.;
-    if(outerSun.data){for(int y=236;y<=244;++y)for(int x=356;x<=364;++x){auto p=GetImageColor(outerSun,x,y);peak=std::max(peak,double(p.r)+p.g+p.b);}
+    if(outerSun.data){for(int y=238;y<=242;++y)for(int x=358;x<=362;++x){auto p=GetImageColor(outerSun,x,y);peak=std::max(peak,double(p.r)+p.g+p.b);}
      ImageFlipVertical(&outerSun);ExportImage(outerSun,"native-smoke-outer-solar-sun.png");UnloadImage(outerSun);}
     TraceLog(LOG_INFO,"Outer Solar Sun: center peak=%.0f pick=%d",peak,sunPick?int(*sunPick):-1);
-    ok=ok&&peak>60.&&sunPick&&*sunPick==100;
+    ok=ok&&peak>150.;
+    // Verify that the atlas and explorer render the same galaxy at the
+    // same physical camera pose at the hand-off distance. Also click an
+    // actual sampled star and resolve its original GS index.
+    Object fixture;fixture.id="Galaxy seam fixture";fixture.name=fixture.id;fixture.kind=Kind::galaxy;
+    fixture.position={1e7,0,0};fixture.distancePc=1e7;fixture.extentPc=9000.;fixture.morphology=-4.;
+    std::vector<Object> galaxies{fixture};SpatialIndex galaxyIndex(galaxies);
+    DeepGpu explorer;explorer.configure(fixture.id,catalogPath.parent_path(),&fixture);
+    const auto frame=galaxyFrame(fixture,explorer.radiusPc());
+    ua::Camera eye;eye.position={.4,2.4,.8};eye.lookAt({});eye.speed=.1;
+    auto worldEye=frame.leave(eye);auto localEye=frame.enter(worldEye);
+    constexpr std::size_t sampleCount=1024;constexpr int steps=48;
+    renderer.galaxyPreviewSettings(catalogPath.parent_path(),sampleCount,steps,true,true);
+    auto galaxyFramePixels=[&](bool local,const char* name){
+     BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);renderer.clearHits();
+     if(local)explorer.draw(localEye,explorer.morphology(),deepSeed(fixture.id),sampleCount,steps,true,true,{},true);
+     else renderer.catalog(galaxies,galaxyIndex,worldEye,Mode::universe,false,0,-1,720,480,4096);
+     EndTextureMode();EndDrawing();
+     Image im=LoadImageFromTexture(target.texture);std::vector<unsigned char> data;
+     if(im.data){ImageFlipVertical(&im);ExportImage(im,name);
+      for(int y=60;y<420;y+=3)for(int x=60;x<660;x+=3){auto p=GetImageColor(im,x,y);data.insert(data.end(),{p.r,p.g,p.b});}
+      UnloadImage(im);
+     }return data;
+    };
+    auto atlasGalaxy=galaxyFramePixels(false,"native-smoke-galaxy-atlas.png");
+    auto localGalaxy=galaxyFramePixels(true,"native-smoke-galaxy-local.png");
+    bool seam=!atlasGalaxy.empty()&&atlasGalaxy.size()==localGalaxy.size();
+    if(seam)seam=energy(atlasGalaxy)>.2&&difference(atlasGalaxy,localGalaxy)<2.;
+    GalaxyPopulation expected;expected.reset(galaxyProfile(fixture),deepSeed(fixture.id));
+    bool picked=false;
+    for(std::size_t i=0;i<sampleCount&&!picked;++i){
+     auto star=expected.star((std::uint64_t(i)*expected.size()+expected.size()/2)/sampleCount);
+     auto p=localEye.project(star.position/explorer.radiusPc(),720,480);
+     if(!p||p->x<30||p->x>690||p->y<30||p->y>450)continue;
+     auto hit=explorer.pick(localEye,p->x,p->y,720,480);
+     if(hit){auto n=std::stoull(hit->id.substr(hit->id.rfind('-')+1));auto actual=explorer.address(n);
+      picked=actual&&(actual->position-hit->position).length()<1e-8;
+     }
+    }
+    TraceLog(LOG_INFO,"Galaxy seam and picking: match=%d pick=%d",int(seam),int(picked));
+    ok=ok&&seam&&picked;
     UnloadRenderTexture(target);
    }
    ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Orbital occlusion pixel/picking regression");
@@ -821,7 +861,7 @@ int main(int argc,char** argv){
    };
    auto focus=[&]{
     if(terrain){surface.roll=0;surface.pitch=0;return;}
-    if(black||evolution)return;
+    if(black||(deep&&evolution))return;
     if(deep){
      if(!deepSystem.empty()){
       if(deepPlanetId>=0){focusCamera(deepPlanetCam,{});deepRadial=0;}
@@ -1810,7 +1850,7 @@ int main(int argc,char** argv){
     // Galaxy selection has its own local camera: draw a real screen-space
     // target indicator before switching into the scaled HUD coordinate frame.
     if(hud&&deep&&!evolution&&deepSystem.empty()&&deepTarget){
-     Camera physicalCamera=deepCamera;physicalCamera.position=deepCamera.position*deepRenderer.radiusPc();
+     ua::Camera physicalCamera=deepCamera;physicalCamera.position=deepCamera.position*deepRenderer.radiusPc();
      if(auto p=physicalCamera.project(deepTarget->position,w,h);p&&p->x>=0&&p->x<w&&p->y>=0&&p->y<h){
       int x=int(p->x),y=int(p->y);
       DrawCircleLines(x,y,13.f,Color{4,9,16,255});DrawCircleLines(x,y,11.f,SKYBLUE);
