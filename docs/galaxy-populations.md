@@ -177,3 +177,13 @@ external IDs are not migrated to GS coordinates; standalone generator APIs
 retain an opt-in compatibility path (default for existing callers).
 Milky Way PGS sectors are unchanged, so global/home GS identity is still
 not unified. Observed catalog rows are unchanged.
+
+## Manual system arrival
+
+A manual pass through a locally streamed procedural star's 250 AU entry
+sphere now acquires its deterministic planetary system without requiring
+F or prior selection. A swept segment test protects against crossing the
+entire sphere in one frame; guided flights retain their existing target.
+The query operates on the bounded visible-local cache, so it cannot detect
+all unstreamed stars during an arbitrarily large interstellar jump. The
+observer's speed is reduced on entry to preserve local controllability.

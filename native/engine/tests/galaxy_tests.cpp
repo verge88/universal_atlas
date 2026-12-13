@@ -90,5 +90,11 @@ int main(){try{
  check(gateway.nearest(closeB.position)==std::optional<std::size_t>(1),"nearest overlapping galaxy");
  check(!gateway.nearest(mw.position)&&!gateway.nearest(closeA.position+Vec{0,1e6,0}),"home and vacuum excluded");
  check(gateway.nearest(closeA.position+Vec{0,closeA.extentPc*2.7,0})==std::optional<std::size_t>(0),"arrival radius");
+ const double entry=galaxySystemEntryPc;Vec hostPos{1234.,-5678.,9000.};
+ auto crossing=galaxySystemEntry(hostPos+Vec{-10*entry,0,0},hostPos+Vec{10*entry,0,0},hostPos);
+ check(crossing&&std::abs(*crossing-.45)<1e-8,"fast system sphere crossing");
+ check(!galaxySystemEntry(hostPos+Vec{-10*entry,2*entry,0},hostPos+Vec{10*entry,2*entry,0},hostPos),"system near miss");
+ check(galaxySystemEntry(hostPos,hostPos,hostPos)==std::optional<double>(0.),"already inside system");
+ check(!galaxySystemEntry(hostPos+Vec{2*entry,0,0},hostPos+Vec{3*entry,0,0},hostPos),"moving away from host");
  std::cout<<"Galaxy population tests passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

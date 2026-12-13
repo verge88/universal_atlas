@@ -996,11 +996,11 @@ int main(int argc,char** argv){
     if(!deepTarget||!isProcedural(*deepTarget)||!deepSystem.empty()||deepFlight.active||deepKind>=DeepKind::cluster)return;
     Vec relative=deepCamera.position*deepRenderer.radiusPc()-deepTarget->position;
     // The host-centred camera takes over before AU-scale precision is lost.
-    if(relative.length()>250./pcAu)return;
+    if(relative.length()>galaxySystemEntryPc*(1.+1e-8))return;
     auto generated=galaxyStarSystem(*deepTarget);if(generated.size()<2)return;
     deepSystem=std::move(generated);deepSystemIds.resize(deepSystem.size()-1);
     for(std::size_t i=0;i<deepSystemIds.size();++i)deepSystemIds[i]=i+1;
-    deepSystemLimit=std::max(250./pcAu,systemRadiusPc(deepSystem,deepSystemIds));
+    deepSystemLimit=std::max(galaxySystemEntryPc,systemRadiusPc(deepSystem,deepSystemIds));
     deepSystemCam=deepCamera;deepSystemCam.position=relative;
     deepSystemCam.speed=deepCamera.speed*deepRenderer.radiusPc();
     deepSystemFlight.cancel();deepBody=0;renderer.clearHits();notice.clear();
@@ -1360,8 +1360,24 @@ int main(int argc,char** argv){
       if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))deepCamera.turn(delta.x,delta.y);
       deepCamera.speed=std::clamp(deepCamera.speed*std::exp(wheel*.25),1e-16,4.);
       if(wheel||IsMouseButtonDown(MOUSE_BUTTON_RIGHT)||IsKeyDown(KEY_W)||IsKeyDown(KEY_S)||IsKeyDown(KEY_A)||IsKeyDown(KEY_D)||IsKeyDown(KEY_Q)||IsKeyDown(KEY_E))deepFlight.cancel();
+      Vec previousDeepPosition=deepCamera.position;
       deepCamera.move(int(IsKeyDown(KEY_W))-int(IsKeyDown(KEY_S)),int(IsKeyDown(KEY_D))-int(IsKeyDown(KEY_A)),int(IsKeyDown(KEY_E))-int(IsKeyDown(KEY_Q)),dt*prefs.movement,IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));
+      const bool guided=deepFlight.active;
       deepFlight.advance(deepCamera,dt);
+      if(!guided&&prefs.proceduralUniverse&&deepKind<DeepKind::cluster){
+       if(auto arrival=deepRenderer.systemEntry(previousDeepPosition,deepCamera.position)){
+        deepTarget=arrival->first;deepRenderer.pinObserved(std::nullopt);
+        // Keep the entry just inside the sphere in local physical units,
+        // preserving the approach direction and preventing a fast crossing.
+        Vec hit=previousDeepPosition+(deepCamera.position-previousDeepPosition)*arrival->second;
+        Vec radial=(hit*deepRenderer.radiusPc()-deepTarget->position).unit();
+        if(radial.length()==0)radial=deepCamera.forward()*-1.;
+        if((hit*deepRenderer.radiusPc()-deepTarget->position).length()>galaxySystemEntryPc*.9999)
+         hit=(deepTarget->position+radial*(galaxySystemEntryPc*.9999))/deepRenderer.radiusPc();
+        deepCamera.position=hit;
+        deepCamera.speed=std::min(deepCamera.speed,galaxySystemEntryPc/deepRenderer.radiusPc()*.2);
+       }
+      }
       acquireDeepSystem();
       if(deepFrame&&leaveGalaxyDistance(deepCamera.position))leaveDeep(false);
       else if(deepCamera.position.length()>20)deepCamera.position=deepCamera.position.unit()*20.;

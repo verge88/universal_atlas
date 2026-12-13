@@ -250,6 +250,18 @@ std::optional<Object> DeepGpu::nearest(const Camera& cam)const{
  }
  return best;
 }
+std::optional<std::pair<Object,double>> DeepGpu::systemEntry(Vec from,Vec to)const{
+ if(!localValid_)return {};
+ from=from*profile_.radiusPc;to=to*profile_.radiusPc;
+ std::optional<std::pair<Object,double>> best;
+ for(const auto& o:local_)if(isProcedural(o)){
+  // An archive update invalidates localValid_ before this cache is reused.
+  if(auto t=galaxySystemEntry(from,to,o.position)){
+   if(!best||*t<best->second||(*t==best->second&&o.id<best->first.id))best=std::pair{o,*t};
+  }
+ }
+ return best;
+}
 std::optional<Object> DeepGpu::pick(const Camera& cam,double x,double y,int w,int h)const{
  Camera c=cam;c.position=c.position*profile_.radiusPc;
  std::optional<Object> best;double d=18.;

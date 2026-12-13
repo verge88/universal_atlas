@@ -29,6 +29,9 @@ bool leaveGalaxyDistance(Vec local);
 // Smooth cross-fade of unresolved overview samples and physical local stars.
 double galaxyLocalWeight(double normalizedDistance);
 Camera galaxyExitCamera(const GalaxyFrame& frame,const Camera& local,bool forceOutside);
+inline constexpr double galaxySystemEntryPc=250./pcAu;
+// First segment entry into a host-centred system sphere, including a start inside.
+std::optional<double> galaxySystemEntry(Vec from,Vec to,Vec host,double radiusPc=galaxySystemEntryPc);
 // A bounded, reproducible illustrative planetary system. The first object
 // is the primary; remaining objects reuse the regular atlas orbit model.
 std::vector<Object> galaxyStarSystem(const Object& primary);

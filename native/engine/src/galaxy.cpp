@@ -96,6 +96,21 @@ Camera galaxyExitCamera(const GalaxyFrame& frame,const Camera& local,bool forceO
  }
  return frame.leave(c);
 }
+std::optional<double> galaxySystemEntry(Vec from,Vec to,Vec host,double radiusPc){
+ if(!(radiusPc>0.)||!std::isfinite(radiusPc))return {};
+ Vec a=from-host,b=to-from;
+ if(a.length()<=radiusPc)return 0.;
+ double length=b.length();if(!(length>0.)||!std::isfinite(length))return {};
+ Vec direction=b/length;double projection=-a.dot(direction);
+ if(projection<0.)return {};
+ // Use the perpendicular vector rather than subtracting squared long
+ // distances, which loses accuracy on high-speed passes.
+ Vec perpendicular=a+direction*projection;
+ double impact=perpendicular.length();if(impact>radiusPc)return {};
+ double distance=projection-std::sqrt(std::max(0.,radiusPc*radiusPc-impact*impact));
+ if(distance<0.||distance>length)return {};
+ return std::clamp(distance/length,0.,1.);
+}
 Camera galaxyPlanetEnter(const Camera& host,const Object& planet,double jd){
  constexpr double scale=auKm*pcAu*1000.;
  return orientedCamera(host,exoBodyVector(planet,jd,host.position-exoplanetOffsetAt(planet,jd))*scale,host.speed*scale,
