@@ -1,5 +1,7 @@
 #include "atlas/deep_gpu.hpp"
 #include "rlgl.h"
+#include <algorithm>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 namespace ua {
@@ -8,7 +10,8 @@ constexpr const char* fragment=R"GLSL(#version 330 core
 uniform vec3 observer,viewForward,viewRight,viewUp;
 uniform vec2 viewport;
 uniform float seed;
-uniform int morphology,steps,dustOn;
+uniform int morphology,steps,dustOn,photoOn;
+uniform sampler2D galaxyPhoto;
 out vec4 finalColor;
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float n(vec3 p){
@@ -42,6 +45,15 @@ void medium(vec3 p,out vec3 emission,out float extinction){
   glow=filaments*pow(max(0.,1.-s/1.35),1.2)*3.;
   dust=glow*(.5+1.6*n(q*1.7));tint=mix(vec3(.14,.46,1.),vec3(1.,.12,.32),smoothstep(.2,.8,n(q*.7)));
  }
+ if(photoOn==1&&morphology<3){
+  vec2 uv=vec2(p.x,-p.z)*.5+.5;
+  if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)))){emission=vec3(0.);extinction=0.;return;}
+  vec3 observed=texture(galaxyPhoto,uv).rgb;
+  vec3 light=pow(max(observed-vec3(.035),vec3(0.)),vec3(2.2));
+  float depth=morphology==1?.23:.09;
+  emission=light*exp(-y/depth)/(2.*depth)*2.5;
+  extinction=0.;return;
+ }
  emission=tint*glow*edge;extinction=(dustOn==1?dust:0.)*edge;
 }
 void main(){
@@ -68,15 +80,67 @@ void main(){
 void vec(Shader s,const char* name,Vec p){float a[]={float(p.x),float(p.y),float(p.z)};SetShaderValue(s,GetShaderLocation(s,name),a,SHADER_UNIFORM_VEC3);}
 void integer(Shader s,const char* name,int x){SetShaderValue(s,GetShaderLocation(s,name),&x,SHADER_UNIFORM_INT);}
 }
-DeepGpu::~DeepGpu(){if(volume_.id)UnloadShader(volume_);}
+DeepGpu::~DeepGpu(){if(volume_.id)UnloadShader(volume_);if(photo_.id)UnloadTexture(photo_);if(photoImage_.data)UnloadImage(photoImage_);}
+void DeepGpu::configure(std::string_view id,const std::filesystem::path& data){
+ if(photo_.id)UnloadTexture(photo_);if(photoImage_.data)UnloadImage(photoImage_);
+ photo_={};photoImage_={};profile_=id.empty()?GalaxyProfile{}:galaxyProfile(id);
+ if(!id.empty()&&!data.empty()){
+  auto path=data/"galaxy-images"/(std::to_string(deepSeed(id))+".jpg");
+  if(std::filesystem::exists(path)){
+   photoImage_=LoadImage(path.string().c_str());
+   if(photoImage_.data&&photoImage_.width>0&&photoImage_.height>0){photo_=LoadTextureFromImage(photoImage_);if(photo_.id)SetTextureFilter(photo_,TEXTURE_FILTER_BILINEAR);}
+  }
+ }
+ population_=GalaxyPopulation{};populationKind_=DeepKind::nebula;localValid_=false;count_=0;localStars_.invalidate();
+}
+void DeepGpu::prepare(DeepKind kind,std::uint32_t seed){
+ if(kind==populationKind_&&seed==populationSeed_&&population_.size())return;
+ auto p=profile_;p.kind=kind;
+ if(photographed()){
+  population_.reset(p,seed,[&](Vec v){
+   double u=.5+.5*v.x,t=.5-.5*v.z;if(u<0||u>=1||t<0||t>=1)return 0.;
+   auto c=GetImageColor(photoImage_,int(u*photoImage_.width),int(t*photoImage_.height));
+   double l=(.2126*c.r+.7152*c.g+.0722*c.b)/255.;return std::pow(std::max(0.,l-.035),2.2);
+  });
+ }else population_.reset(p,seed);
+ populationKind_=kind;populationSeed_=seed;localValid_=false;
+}
+std::optional<Object> DeepGpu::address(std::uint64_t id)const{if(id>=population_.size())return {};return population_.star(id);}
+std::optional<Object> DeepGpu::nearest(const Camera& cam)const{
+ auto stars=population_.nearby(cam.position*profile_.radiusPc,1);if(stars.empty())return {};return stars.front();
+}
+std::optional<Object> DeepGpu::pick(const Camera& cam,double x,double y,int w,int h)const{
+ if(!localValid_)return {};
+ Camera c=cam;c.position=c.position*profile_.radiusPc;
+ const Object* best=nullptr;double d=18.;
+ for(const auto& o:local_)if(auto p=c.project(o.position,w,h)){double r=std::hypot(p->x-x,p->y-y);if(r<d){best=&o;d=r;}}
+ if(best)return *best;return {};
+}
 void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool showStars){
  if(!volume_.id){volume_=LoadShaderFromMemory(nullptr,fragment);if(!volume_.id||volume_.id==rlGetShaderIdDefault()){volume_={};throw std::runtime_error("Deep space shader compilation failed");}}
  vec(volume_,"observer",cam.position);vec(volume_,"viewForward",cam.forward());vec(volume_,"viewRight",cam.right());vec(volume_,"viewUp",cam.up());
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())},s=float(seed%8192u)*.031f;
  SetShaderValue(volume_,GetShaderLocation(volume_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
  SetShaderValue(volume_,GetShaderLocation(volume_,"seed"),&s,SHADER_UNIFORM_FLOAT);
+ integer(volume_,"photoOn",photographed()&&kind<DeepKind::cluster?1:0);
  integer(volume_,"morphology",int(kind));integer(volume_,"steps",steps);integer(volume_,"dustOn",dust?1:0);
- BeginShaderMode(volume_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();
+ BeginShaderMode(volume_);if(photographed())SetShaderValueTexture(volume_,GetShaderLocation(volume_,"galaxyPhoto"),photo_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();
+ if(kind<DeepKind::cluster){
+  prepare(kind,seed);
+  if(!showStars)return;
+  if(cam.position.length()<1.38){
+   Camera physical=cam;physical.position=cam.position*profile_.radiusPc;
+   if(!localValid_||(physical.position-localOrigin_).length()>3.){
+    local_=population_.nearby(physical.position,2048);localOrigin_=physical.position;localValid_=true;
+    localIds_.resize(local_.size());std::iota(localIds_.begin(),localIds_.end(),std::size_t(0));localStars_.invalidate();
+   }
+   localStars_.draw(local_,localIds_,physical,GetScreenWidth(),GetScreenHeight());
+   return;
+  }
+  localValid_=false;
+  // The photograph is already the integrated light of unresolved stars.
+  if(photographed())return;
+ }
  if(!showStars)return;
  if(kind!=kind_||seed!=seed_||count!=count_){
   auto positions=generateDeepPoints(kind,seed,count);
