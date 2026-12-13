@@ -68,3 +68,16 @@ Positions and orbital parameters are deterministic. These are synthetic systems,
 not discoveries. The existing raster orbital planet renderer is used; local
 surface landing, planet-fixed time transport, and full global sector ID
 unification are not implemented for GS systems yet.
+
+## Landing on virtual planets
+
+Select a solid body in the local star system and press P. From space this
+approaches the body, acquires a rotating planet-centred frame in metres and
+starts a radial descent to two metres above the modeled ground/water surface.
+Manual WASD/QE or wheel cancels descent; O/B commands ascent to 160 radii and
+then releases the body frame back to host-centred flight. The local view uses
+the existing terrain, atmosphere, hydrology, weather and stellar-light models.
+Gas giants do not have a solid landing surface. The body-fixed frame moves
+with orbital and rotational time updates. This is a synthetic terrain, not
+observed geography. The new path uses the existing raster terrain renderer;
+path-traced landing and graphical runtime verification are separate work.

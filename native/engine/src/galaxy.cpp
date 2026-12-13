@@ -1,6 +1,7 @@
 #include "atlas/galaxy.hpp"
 #include "atlas/stellar.hpp"
 #include "atlas/system_model.hpp"
+#include "atlas/exoplanet.hpp"
 #include <algorithm>
 #include <queue>
 #include <stdexcept>
@@ -87,6 +88,16 @@ Camera galaxyExitCamera(const GalaxyFrame& frame,const Camera& local,bool forceO
   c.lookAt({});c.alignUp({0,0,-1});
  }
  return frame.leave(c);
+}
+Camera galaxyPlanetEnter(const Camera& host,const Object& planet,double jd){
+ constexpr double scale=auKm*pcAu*1000.;
+ return orientedCamera(host,exoBodyVector(planet,jd,host.position-exoplanetOffsetAt(planet,jd))*scale,host.speed*scale,
+  exoBodyVector(planet,jd,host.forward()),exoBodyVector(planet,jd,host.up()));
+}
+Camera galaxyPlanetLeave(const Camera& local,const Object& planet,double jd){
+ constexpr double scale=auKm*pcAu*1000.;
+ return orientedCamera(local,exoplanetOffsetAt(planet,jd)+exoWorldVector(planet,jd,local.position/scale),local.speed/scale,
+  exoWorldVector(planet,jd,local.forward()),exoWorldVector(planet,jd,local.up()));
 }
 std::vector<Object> galaxyStarSystem(const Object& primary){
  if(primary.kind!=Kind::star||primary.id.empty()||primary.luminositySolar<=0)return {};

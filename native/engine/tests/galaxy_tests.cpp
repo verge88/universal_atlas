@@ -1,6 +1,7 @@
 #include "atlas/galaxy.hpp"
 #include "atlas/exoplanet.hpp"
 #include "atlas/stellar.hpp"
+#include "atlas/planet_flight.hpp"
 #include <stdexcept>
 #include <iostream>
 using namespace ua;
@@ -45,5 +46,19 @@ int main(){try{
   if(!p.localBody){++planets;check(p.orbitAu>prev&&p.kind==Kind::exoplanet,"ordered primary planets");prev=p.orbitAu;}
  }
  check(planets>=1&&planets<=6,"bounded planet count");
+ Object planet=sys[1];planet.rotationDays=1.25;planet.axialTiltDeg=23.;
+ constexpr double metres=auKm*pcAu*1000.;
+ Camera host;host.position=exoplanetOffsetAt(planet,j2000)+Vec{1e7,-2e7,3e7}/metres;host.speed=100./metres;host.lookAt(exoplanetOffsetAt(planet,j2000));
+ auto body=galaxyPlanetEnter(host,planet,j2000);auto restored=galaxyPlanetLeave(body,planet,j2000);
+ check((restored.position-host.position).length()*metres<.01,"planet frame roundtrip metres");
+ check((restored.forward()-host.forward()).length()<1e-7&&(restored.up()-host.up()).length()<1e-7,"planet frame orientation");
+ check(std::abs(body.speed-100.)<1e-9,"planet speed metres per second");
+ auto moved=galaxyPlanetLeave(body,planet,j2000+2.);auto fixed=galaxyPlanetEnter(moved,planet,j2000+2.);
+ check((fixed.position-body.position).length()<.01,"body-fixed time transport");
+ double radius=6371000.;auto ground=[&](Vec){return radius+1200.;};
+ auto landed=constrainPlanetFlight(Vec{radius*2,0,0},Vec{radius-100,0,0},radius,ground);
+ check(landed.length()>=ground(landed.unit())+1.99,"terrain collision");
+ auto final=radialFlightStep(ground({1,0,0})+2.1,ground({1,0,0})+2.,.1);
+ check(std::abs(final-ground({1,0,0})-2.)<1e-6,"landing converges");
  std::cout<<"Galaxy population tests passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

@@ -30,6 +30,11 @@ Camera galaxyExitCamera(const GalaxyFrame& frame,const Camera& local,bool forceO
 // A bounded, reproducible illustrative planetary system. The first object
 // is the primary; remaining objects reuse the regular atlas orbit model.
 std::vector<Object> galaxyStarSystem(const Object& primary);
+// Host-centred parsecs <-> rotating planet-centred metres. The latter is
+// authoritative close to the surface, even in a distant galaxy.
+Camera galaxyPlanetEnter(const Camera& host,const Object& planet,double jd);
+Camera galaxyPlanetLeave(const Camera& local,const Object& planet,double jd);
+
 class GalaxyPopulation {
  struct Cell {Vec center;std::uint64_t begin,count;};
  std::vector<Cell> cells_;
