@@ -3,6 +3,7 @@
 #include "atlas/system_model.hpp"
 #include "atlas/spatial.hpp"
 #include "atlas/star_gpu.hpp"
+#include "atlas/deep_gpu.hpp"
 #include "atlas/terrain_gpu.hpp"
 #include "atlas/body_gpu.hpp"
 #include "atlas/additional_gpu.hpp"
@@ -38,6 +39,12 @@ class Renderer {
  Camera pickCamera_;
  int pickWidth_{},pickHeight_{};
  TerrainGpu terrain_;
+ DeepGpu galaxyPreview_;
+ std::filesystem::path galaxyData_;
+ std::string previewGalaxyId_;
+ std::size_t previewCount_=32768;
+ int previewSteps_=48;
+ bool previewDust_=true,previewStars_=true;
  std::size_t candidates_{},tiles_{};
  void additionalBody(const Object& object,std::size_t id,const Camera& cam,int selected,int w,int h,std::span<const OpaqueSphere> blockers={},double jd=2451545.);
  double labelScale_=1;
@@ -58,7 +65,8 @@ class Renderer {
  Renderer()=default;
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;
- void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun=false,const std::vector<Object>* archive=nullptr,const std::vector<std::size_t>* archiveIds=nullptr,int archivePage=-1,const std::vector<std::size_t>* system=nullptr,const SpatialIndex* generated=nullptr,const SpatialIndex* streamed=nullptr,const std::vector<Object>* aggregates=nullptr);
+ void galaxyPreviewSettings(const std::filesystem::path& data,std::size_t count,int steps,bool dust,bool stars){if(data!=galaxyData_){galaxyData_=data;previewGalaxyId_.clear();}previewCount_=count;previewSteps_=steps;previewDust_=dust;previewStars_=stars;}
+ void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun=false,const std::vector<Object>* archive=nullptr,const std::vector<std::size_t>* archiveIds=nullptr,int archivePage=-1,const std::vector<std::size_t>* system=nullptr,const SpatialIndex* generated=nullptr,const SpatialIndex* streamed=nullptr,const std::vector<Object>* aggregates=nullptr,std::string_view omitGalaxy={});
  void exoplanetSystem(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& camera,double jd,int selected,int w,int h,bool atmosphere=true,bool clouds=true,int quality=2,const Camera* hostCamera=nullptr,int resolvedBody=-1);
  void invalidateGalaxy(){galaxyStars_.invalidate();}
  void invalidateCatalog(){stars_.invalidate();exoplanetHost_.clear();primaryCatalogId_.reset();clearHits();}

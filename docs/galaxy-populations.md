@@ -195,3 +195,14 @@ collided with the Sun's orbital body ID. The orbital renderer now accepts
 only positive body IDs for terrain omission and always renders a visible
 unresolved solar photosphere independently of the bloom toggle. The optional
 OpenGL regression includes a 21.55 AU view with the old zero sentinel.
+
+## Consistent atlas and galaxy rendering
+
+For the highest-priority resolved galaxy, the global atlas now uses the same
+DeepGpu volume, morphology, photograph, physical scale, seed, and sampled
+star population as the explorer. The active external galaxy is omitted from
+the background catalog in the explorer and its light is composited additively,
+so the sky is retained instead of being replaced by the old opaque blue-black
+background. Overview stars are dimmed because the volume already represents
+integrated light. The old cheap marker remains for very small and secondary
+galaxies. This is a shared rendering path rather than a timed screen fade.

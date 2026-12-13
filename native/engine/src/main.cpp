@@ -1683,8 +1683,15 @@ int main(int argc,char** argv){
       gaiaArchive.update(deepFrame->leave(deepCamera),w,h,16384,2000.0+(jd-j2000)/365.25,250.);
       deepRenderer.updateArchive(*deepFrame,gaiaArchive.objects(),gaiaArchive.page());
      }
+     // Keep the surrounding atlas sky visible on both sides of the external
+     // galaxy boundary, but omit the active galaxy to avoid double emission.
+     if(deepFrame&&!deepGalaxyId.empty()&&deepGalaxyId!="Milky Way"){
+      renderer.stellarPhotography(prefs.exposure,prefs.bloom,prefs.hdr&&!safeLaunch,0.,false,prefs.autoExposure);
+      renderer.catalog(objects,spatial,cam,Mode::universe,gaia,0,-1,w,h,budget,false,nullptr,nullptr,-1,nullptr,prefs.proceduralUniverse?&proceduralSpatial:nullptr,nullptr,nullptr,deepGalaxyId);
+      renderer.clearHits();
+     }
      deepRenderer.stellarSurface(stellarClock,prefs.starSurfaceDetail,prefs.starCorona,prefs.starActivity,quality);
-     deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars,deepSystem.empty()?std::string_view{}:std::string_view(deepSystem.front().id));
+     deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars,deepSystem.empty()?std::string_view{}:std::string_view(deepSystem.front().id),deepFrame&&!deepGalaxyId.empty()&&deepGalaxyId!="Milky Way");
      if(!deepSystem.empty()){
       renderer.clearHits();
       renderer.stellarSurface(stellarClock,prefs.starSurfaceDetail,prefs.starCorona,prefs.starActivity,quality);
@@ -1734,6 +1741,7 @@ int main(int argc,char** argv){
      double starBackgroundBias=-prefs.solarBackgroundDim*contrastWeight;
      const std::vector<std::size_t>* activeSystem=nullptr;
      if(auto sys=exoplanetSystems.find(activeHost);sys!=exoplanetSystems.end()&&!sys->second.empty()&&(prefs.proceduralUniverse||!isProcedural(objects[sys->second.front()])))activeSystem=&sys->second;
+     renderer.galaxyPreviewSettings(catalogPath.parent_path(),modelCount,raySteps,prefs.dust,prefs.modelStars&&prefs.proceduralUniverse);
      renderer.stellarPhotography(prefs.exposure,prefs.bloom,prefs.hdr&&!safeLaunch,starBackgroundBias,contrastWeight>.001,prefs.autoExposure);renderer.labelScale(uiZoom*prefs.fontScale);renderer.catalog(objects,spatial,cam,Mode::universe,gaia,filter,selected<offset?selected:-1,w,h,budget,solar,gaia&&gaiaPage.empty()?&gaiaArchive.objects():nullptr,gaia&&gaiaPage.empty()?&gaiaArchive.ids():nullptr,gaiaArchive.page(),activeSystem,prefs.proceduralUniverse?&proceduralSpatial:nullptr,prefs.proceduralUniverse&&streamedIndex?&*streamedIndex:nullptr,prefs.proceduralUniverse?&galaxyDetail.points:nullptr);
      renderer.virtualPlanetColor(prefs.virtualTextures&&!safeLaunch,prefs.textureCacheMiB);
      if(activeSystem){renderer.lighting(prefs.reflectedLight,prefs.autoExposure,prefs.exposure,emitters);std::optional<ua::Camera> localHost;if(navExo>=0&&exoOrbit(navExo).hostName==activeHost)localHost=exoHostCamera(localExo,exoplanetOffsetAt(exoOrbit(navExo),jd));renderer.exoplanetSystem(objects,*activeSystem,cam,jd,selected,w,h,prefs.atmosphere,prefs.clouds,quality,localHost?&*localHost:nullptr,resolvedExo);}

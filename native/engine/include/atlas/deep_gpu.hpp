@@ -59,6 +59,6 @@ class DeepGpu {
  std::optional<Object> nearest(const Camera& cam)const;
  std::optional<std::pair<Object,double>> systemEntry(Vec fromNormalized,Vec toNormalized)const;
  std::optional<Object> pick(const Camera& cam,double x,double y,int w,int h)const;
- void draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool stars,std::string_view omitStar={});
+ void draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool stars,std::string_view omitStar={},bool overlay=false);
 };
 }

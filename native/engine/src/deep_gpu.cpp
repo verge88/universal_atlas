@@ -13,7 +13,7 @@ constexpr const char* fragment=R"GLSL(#version 330 core
 uniform vec3 observer,viewForward,viewRight,viewUp;
 uniform vec2 viewport;
 uniform float seed,armCount,armWinding,armPhase,photoScale;
-uniform int morphology,steps,dustOn,photoOn;
+uniform int morphology,steps,dustOn,photoOn,overlayOn;
 uniform sampler2D galaxyPhoto,nebulaVolume;
 uniform int nebulaVolumeOn;
 out vec4 finalColor;
@@ -83,7 +83,7 @@ void main(){
  vec2 uv=(gl_FragCoord.xy-.5*viewport)/viewport.y;
  vec3 d=normalize(viewForward+1.1547005*(viewRight*uv.x+viewUp*uv.y));
  float b=dot(observer,d),h=b*b-dot(observer,observer)+1.35*1.35;
- vec3 base=vec3(.001,.002,.006),col=vec3(0.);
+ vec3 base=overlayOn==1?vec3(0.):vec3(.001,.002,.006),col=vec3(0.);
  float trans=1.;
  if(h>=0.){
   float a=max(0.,-b-sqrt(h)),e=-b+sqrt(h);
@@ -286,7 +286,7 @@ bool DeepGpu::drawEvolution(double mass,double age,double time,int quality,doubl
  integer(evolution_,"magneticMap",magneticMap?1:0);integer(evolution_,"stage",int(state.stage));integer(evolution_,"compactKind",state.neutronStar?1:state.blackHole?2:0);integer(evolution_,"steps",24+20*std::clamp(quality,0,2));
  BeginShaderMode(evolution_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();return true;
 }
-void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool showStars,std::string_view omitStar){
+void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool showStars,std::string_view omitStar,bool overlay){
  if(!volume_.id){volume_=LoadShaderFromMemory(nullptr,fragment);if(!volume_.id||volume_.id==rlGetShaderIdDefault()){volume_={};throw std::runtime_error("Deep space shader compilation failed");}nebulaVolume_=loadFloatAsset("nebula.uaf",512,512);}
  vec(volume_,"observer",cam.position);vec(volume_,"viewForward",cam.forward());vec(volume_,"viewRight",cam.right());vec(volume_,"viewUp",cam.up());
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())},s=float(seed%8192u)*.031f;
@@ -298,8 +298,11 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
  SetShaderValue(volume_,GetShaderLocation(volume_,"armPhase"),&phase,SHADER_UNIFORM_FLOAT);
  float imageScale=float(photoScale_);SetShaderValue(volume_,GetShaderLocation(volume_,"photoScale"),&imageScale,SHADER_UNIFORM_FLOAT);
  integer(volume_,"photoOn",photographed()&&kind<DeepKind::cluster?1:0);
+ integer(volume_,"overlayOn",overlay?1:0);
  integer(volume_,"morphology",int(kind));integer(volume_,"steps",steps);integer(volume_,"dustOn",dust?1:0);
+ if(overlay)BeginBlendMode(BLEND_ADDITIVE);
  BeginShaderMode(volume_);integer(volume_,"nebulaVolumeOn",nebulaVolume_.id?1:0);if(nebulaVolume_.id)SetShaderValueTexture(volume_,GetShaderLocation(volume_,"nebulaVolume"),nebulaVolume_);if(photographed())SetShaderValueTexture(volume_,GetShaderLocation(volume_,"galaxyPhoto"),photo_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();
+ if(overlay)EndBlendMode();
  const bool galaxy=kind<DeepKind::cluster;
  const double localWeight=galaxy?galaxyLocalWeight(cam.position.length()):0.;
  if(galaxy){
@@ -331,6 +334,9 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
  // procedural galaxies, fade the overview samples out over a broad shell
  // rather than abruptly replacing the entire visible point population.
  const double overviewWeight=galaxy?1.-localWeight:1.;
+ // The unresolved volume already accounts for integrated starlight. Keep
+ // the finite sample subtle rather than drawing a bright artificial swarm.
+ const double overviewEV=(galaxy?-3.5:0.)+std::log2(std::max(1e-8,overviewWeight));
  if(overviewWeight>0.&&(!galaxy||!photographed())){
  if(kind!=kind_||seed!=seed_||count!=count_){
   points_.clear();points_.reserve(count);ids_.resize(count);std::iota(ids_.begin(),ids_.end(),std::size_t(0));
@@ -351,8 +357,8 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
    for(const auto& o:local_)nearby.insert(o.id);
    std::vector<std::size_t> filtered;filtered.reserve(ids_.size());
    for(auto i:ids_)if(!nearby.contains(points_[i].id)&&points_[i].id!=omitStar)filtered.push_back(i);
-   stars_.draw(points_,filtered,cam,GetScreenWidth(),GetScreenHeight(),true,false,false,std::log2(std::max(1e-8,overviewWeight)));
-  }else stars_.draw(points_,ids_,cam,GetScreenWidth(),GetScreenHeight(),true,false,false,std::log2(std::max(1e-8,overviewWeight)));
+   stars_.draw(points_,filtered,cam,GetScreenWidth(),GetScreenHeight(),true,false,false,overviewEV);
+  }else stars_.draw(points_,ids_,cam,GetScreenWidth(),GetScreenHeight(),true,false,false,overviewEV);
  }
  if(galaxy&&localValid_&&localWeight>0.){
   Camera physical=cam;physical.position=cam.position*profile_.radiusPc;

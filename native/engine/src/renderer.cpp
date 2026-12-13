@@ -18,7 +18,7 @@ static Color rgba(unsigned rgb){return {static_cast<unsigned char>(rgb>>16),stat
 static bool onscreen(const ScreenPoint& p,int w,int h){return p.x>=0&&p.x<w&&p.y>=0&&p.y<h;}
 static Vector2 point(ScreenPoint p){return {float(p.x),float(p.y)};}
 Renderer::~Renderer()=default;
-void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun,const std::vector<Object>* archive,const std::vector<std::size_t>* archiveIds,int archivePage,const std::vector<std::size_t>* system,const SpatialIndex* generated,const SpatialIndex* streamed,const std::vector<Object>* aggregates){
+void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& cam,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun,const std::vector<Object>* archive,const std::vector<std::size_t>* archiveIds,int archivePage,const std::vector<std::size_t>* system,const SpatialIndex* generated,const SpatialIndex* streamed,const std::vector<Object>* aggregates,std::string_view omitGalaxy){
  hits_.clear();
  auto local=streamed?streamed->select(cam,mode,false,filter,w,h,budget/4):SpatialSelection{};
  std::vector<std::size_t> aggregateIds;
@@ -45,6 +45,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   std::erase_if(selection.indices,[&](auto id){return objects[id].kind==Kind::star&&objects[id].id!="Sun"&&!isProcedural(objects[id]);});
  }
  if(system&&!system->empty())std::erase_if(selection.indices,[&](auto id){return std::find(system->begin(),system->end(),id)!=system->end()||(objects[id].kind==Kind::star&&(objects[id].id==objects[system->front()].hostName||objects[id].name==objects[system->front()].hostName)&&(objects[id].position-objects[system->front()].position).length()<1e-4);});
+ if(!omitGalaxy.empty())std::erase_if(selection.indices,[&](auto id){return objects[id].kind==Kind::galaxy&&objects[id].id==omitGalaxy;});
  candidates_=selection.indices.size()+aggregateIds.size();hits_.reserve(selection.indices.size());
  // The GPU receives stable high/low coordinates; only selected labels and click picking use CPU projection.
  // Adapt only for a resolved inspection target; ordinary catalog photometry remains unchanged.
@@ -80,14 +81,15 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  std::vector<std::pair<double,std::size_t>> resolved;
  const Vec forward=cam.forward();
  const double focal=h/(2*std::tan(pi/6));
+ auto extendedRadius=[&](const Object& o){return o.kind==Kind::galaxy&&!galaxyData_.empty()?galaxyProfile(o).radiusPc:illustrationRadiusPc(o);};
  for(auto id:selection.indices){
   const auto& o=objects[id];if(!extendedObject(o.kind))continue;
-  const double radius=illustrationRadiusPc(o);
+  const double radius=extendedRadius(o);
   const Vec d=o.position-cam.position;
   if(radius<=0||d.dot(forward)+radius<=0)continue;
   // The home galaxy encloses the Sun. Its external overview is illustrative;
   // avoid painting that large volume over the local observed star field.
-  if(o.kind==Kind::galaxy&&d.length()<radius*1.05)continue;
+  if(o.kind==Kind::galaxy&&(o.id=="Milky Way"||galaxyData_.empty())&&d.length()<radius*1.05)continue;
   const double angular=radius/std::max(radius*.01,d.length());
   if(angular*focal<12.)continue;
   if(o.extentPc<=0&&extragalactic(o.kind)&&angular<.09&&int(id)!=selected)continue;
@@ -95,10 +97,15 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  }
  std::sort(resolved.begin(),resolved.end(),[](auto a,auto b){return a.first>b.first;});
  if(resolved.size()>8)resolved.resize(8);
+ // At most one expensive detailed galaxy in the atlas. Prefer the selected
+ // galaxy, otherwise the largest apparent galaxy. The explorer uses the
+ // identical profile, camera transform, texture, volume and point samples.
+ std::optional<std::size_t> detailedGalaxy;
+ if(!galaxyData_.empty()&&omitGalaxy.empty())for(auto entry:resolved){if(objects[entry.second].kind==Kind::galaxy){detailedGalaxy=entry.second;break;}}
  std::vector<std::size_t> points;points.reserve(selection.indices.size());
  for(auto id:selection.indices){
   const auto& o=objects[id];
-  if(o.kind==Kind::galaxy&&(o.position-cam.position).length()<illustrationRadiusPc(o)*1.05)continue;
+  if(o.kind==Kind::galaxy&&(o.id=="Milky Way"||galaxyData_.empty())&&(o.position-cam.position).length()<extendedRadius(o)*1.05)continue;
   if(o.kind!=Kind::exoplanet&&std::none_of(resolved.begin(),resolved.end(),[&](auto p){return p.second==id;}))points.push_back(id);
  }
  if(aggregates&&!aggregateIds.empty())galaxyStars_.draw(*aggregates,aggregateIds,cam,w,h,false,hdr,false,catalogExposure);
@@ -112,7 +119,18 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
   if(auto p=cam.project(o.position,w,h);p&&onscreen(*p,w,h))DrawCircleLines(int(p->x),int(p->y),float(std::clamp(h/480.,1.5,3.)),Color{139,155,172,140});
  }
  std::sort(resolved.begin(),resolved.end(),[&](auto a,auto b){return (objects[a.second].position-cam.position).dot(forward)>(objects[b.second].position-cam.position).dot(forward);});
- for(auto entry:resolved)additionalBody(objects[entry.second],entry.second,cam,selected,w,h);
+ for(auto entry:resolved){
+  const auto& o=objects[entry.second];
+  if(detailedGalaxy&&entry.second==*detailedGalaxy){
+   if(previewGalaxyId_!=o.id){galaxyPreview_.configure(o.id,galaxyData_,&o);previewGalaxyId_=o.id;}
+   auto frame=galaxyFrame(o,galaxyPreview_.radiusPc());
+   galaxyPreview_.draw(frame.enter(cam),galaxyPreview_.morphology(),deepSeed(o.id),previewCount_,previewSteps_,previewDust_,previewStars_,{},true);
+   if(auto p=cam.project(o.position,w,h);p&&onscreen(*p,w,h)){
+    double rad=std::clamp(galaxyPreview_.radiusPc()*focal/p->depth,9.,1200.);
+    hits_.push_back({entry.second,p->x,p->y,rad});
+   }
+  }else additionalBody(o,entry.second,cam,selected,w,h);
+ }
  pickObjects_=&objects;pickIds_=std::move(selection.indices);pickCamera_=cam;pickWidth_=w;pickHeight_=h;
  if(!system&&selected>=0&&std::size_t(selected)<objects.size()&&allowed(objects[std::size_t(selected)])){
   const auto& o=objects[std::size_t(selected)];auto p=cam.project(o.position,w,h);
