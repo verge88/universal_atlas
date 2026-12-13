@@ -212,7 +212,7 @@ bool DeepGpu::drawEvolution(double mass,double age,double time,int quality,doubl
  integer(evolution_,"magneticMap",magneticMap?1:0);integer(evolution_,"stage",int(state.stage));integer(evolution_,"compactKind",state.neutronStar?1:state.blackHole?2:0);integer(evolution_,"steps",24+20*std::clamp(quality,0,2));
  BeginShaderMode(evolution_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();return true;
 }
-void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool showStars){
+void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool showStars,std::string_view omitStar){
  if(!volume_.id){volume_=LoadShaderFromMemory(nullptr,fragment);if(!volume_.id||volume_.id==rlGetShaderIdDefault()){volume_={};throw std::runtime_error("Deep space shader compilation failed");}nebulaVolume_=loadFloatAsset("nebula.uaf",512,512);}
  vec(volume_,"observer",cam.position);vec(volume_,"viewForward",cam.forward());vec(volume_,"viewRight",cam.right());vec(volume_,"viewUp",cam.up());
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())},s=float(seed%8192u)*.031f;
@@ -234,7 +234,12 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
     local_=population_.nearby(physical.position,2048);localOrigin_=physical.position;localValid_=true;
     localIds_.resize(local_.size());std::iota(localIds_.begin(),localIds_.end(),std::size_t(0));localStars_.invalidate();
    }
-   localStars_.draw(local_,localIds_,physical,GetScreenWidth(),GetScreenHeight());
+   if(omitStar.empty())localStars_.draw(local_,localIds_,physical,GetScreenWidth(),GetScreenHeight());
+   else{
+    auto ids=localIds_;
+    std::erase_if(ids,[&](std::size_t i){return local_[i].id==omitStar;});
+    localStars_.draw(local_,ids,physical,GetScreenWidth(),GetScreenHeight());
+   }
    return;
   }
   localValid_=false;

@@ -1,4 +1,6 @@
 #include "atlas/galaxy.hpp"
+#include "atlas/stellar.hpp"
+#include "atlas/system_model.hpp"
 #include <algorithm>
 #include <queue>
 #include <stdexcept>
@@ -85,6 +87,43 @@ Camera galaxyExitCamera(const GalaxyFrame& frame,const Camera& local,bool forceO
   c.lookAt({});c.alignUp({0,0,-1});
  }
  return frame.leave(c);
+}
+std::vector<Object> galaxyStarSystem(const Object& primary){
+ if(primary.kind!=Kind::star||primary.id.empty()||primary.luminositySolar<=0)return {};
+ Object host=primary;host.temperatureK=stellarTemperature(host);host.radiusKm=estimatedRadiusPc(host)*auKm*pcAu;
+ host.distancePc=host.position.length();
+ if(!(host.radiusKm>0&&host.temperatureK>0))return {};
+ std::uint64_t state=0x47414c4158595359ULL;
+ for(unsigned char c:host.id)state=hash(state^c);
+ auto next=[&](){return random(++state);};
+ const double mass=std::clamp(std::pow(host.luminositySolar,1./3.8),.08,30.);
+ const double hab=std::sqrt(std::clamp(host.luminositySolar,.0001,400.));
+ const double inner=std::max(.025,host.radiusKm/auKm*8.);
+ double a=std::max(inner,hab*(.25+.75*next()));
+ double inc=8.+164.*next();
+ // Illustrative 1-6 primary planets per explored star, not an occurrence-rate claim.
+ const int n=1+int(next()*6);
+ std::vector<Object> planets;planets.reserve(n);
+ for(int i=0;i<n;++i){
+  Object p;p.id=host.id+" P"+std::to_string(i+1);p.name=p.id;p.kind=Kind::exoplanet;
+  p.source="Procedural / synthetic";p.note="Illustrative planet around a virtual galaxy star";
+  p.hostName=host.id;p.hostRadiusKm=host.radiusKm;p.temperatureK=host.temperatureK;
+  p.position=host.position;p.distancePc=host.distancePc;
+  p.orbitAu=a;p.periodDays=365.25*std::sqrt(a*a*a/mass);p.eccentricity=.12*next();
+  p.inclinationDeg=std::clamp(inc+4.*(next()-.5),0.,180.);
+  p.radiusKm=6371.*(a>1.8*hab&&next()<.36?3.+7.*next():.45+1.8*next());
+  planets.push_back(std::move(p));a*=1.8+.6*next();
+ }
+ auto model=modelSystem(host,planets);
+ for(std::size_t i=0;i<planets.size()&&i<model.planets.size();++i){
+  planets[i].rotationDays=model.planets[i].rotationDays;
+  planets[i].axialTiltDeg=model.planets[i].tiltDeg;
+ }
+ auto extra=materializeSystem(host,planets);
+ std::vector<Object> out;out.reserve(1+planets.size()+extra.size());out.push_back(std::move(host));
+ for(auto& p:planets)out.push_back(std::move(p));
+ for(auto& p:extra)out.push_back(std::move(p));
+ return out;
 }
 void GalaxyPopulation::reset(GalaxyProfile profile,std::uint32_t seed,const std::function<double(Vec)>& photo){
  if(!std::isfinite(profile.radiusPc)||profile.radiusPc<=0||!profile.population||profile.population>10000000000000ULL)throw std::range_error("Galaxy profile");

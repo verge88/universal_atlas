@@ -1,4 +1,6 @@
 #include "atlas/galaxy.hpp"
+#include "atlas/exoplanet.hpp"
+#include "atlas/stellar.hpp"
 #include <stdexcept>
 #include <iostream>
 using namespace ua;
@@ -31,5 +33,17 @@ int main(){try{
  auto exited=galaxyExitCamera(frame,lc,true);
  check(!enterGalaxyDistance(frame,exited.position)&&leaveGalaxyDistance(frame.localPosition(exited.position)),"forced exit avoids reentry");
  auto manual=galaxyExitCamera(frame,lc,false);check((manual.position-w.position).length()<1e-5,"continuous exit position");
+ auto primary=g.star(42);
+ auto sys=galaxyStarSystem(primary),again=galaxyStarSystem(primary);
+ check(sys.size()>1&&sys.size()==again.size()&&sys.front().id==primary.id,"reproducible system");
+ check(sys.front().radiusKm>0&&sys.front().temperatureK>0,"physical host");
+ double prev=0;int planets=0;
+ for(std::size_t i=1;i<sys.size();++i){
+  const auto& p=sys[i];check(p.id==again[i].id&&p.orbitAu==again[i].orbitAu&&p.hostName==primary.id,"stable body identity");
+  check(p.orbitAu>0&&p.periodDays>0&&p.radiusKm>0,"positive orbit and size");
+  check(std::isfinite(exoplanetOffsetAt(p,j2000).length()),"finite local orbit");
+  if(!p.localBody){++planets;check(p.orbitAu>prev&&p.kind==Kind::exoplanet,"ordered primary planets");prev=p.orbitAu;}
+ }
+ check(planets>=1&&planets<=6,"bounded planet count");
  std::cout<<"Galaxy population tests passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

@@ -55,3 +55,16 @@ entry into synthetic populations. The generic M/N lab detaches from the atlas.
 The image plane is oriented to face the Solar System with projected north
 up; the true disk inclination and hidden depth remain unknown. The global
 sector stream is retained separately and visual transitions are still hard cuts.
+
+## Local planetary systems
+
+Approaching a virtual star with F or its GS ID acquires a second, host-centred
+parsec frame inside 250 AU. The atlas's existing procedural system builder
+and planet renderer provide 1–6 illustrative primary planets, possible
+companions, moons, belts and comets. Only the currently explored system is
+materialized. Page Up/Down or clicking selects a body; F flies to its orbital
+position, O frames the system, B leaves the system for the surrounding galaxy.
+Positions and orbital parameters are deterministic. These are synthetic systems,
+not discoveries. The existing raster orbital planet renderer is used; local
+surface landing, planet-fixed time transport, and full global sector ID
+unification are not implemented for GS systems yet.
