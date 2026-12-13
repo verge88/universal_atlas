@@ -1,5 +1,5 @@
 #pragma once
-#include "atlas/deep_space.hpp"
+#include "atlas/galaxy.hpp"
 #include "atlas/stellar_evolution.hpp"
 #include "atlas/star_gpu.hpp"
 #include "raylib.h"
@@ -8,7 +8,18 @@ class DeepGpu {
  Shader volume_{},evolution_{};
  Texture2D nebulaVolume_{};
  bool evolutionFailed_=false;
- StarGpu stars_;
+ StarGpu stars_,localStars_;
+ Texture2D photo_{};
+ Image photoImage_{};
+ GalaxyProfile profile_{};
+ GalaxyPopulation population_;
+ std::vector<Object> local_;
+ std::vector<std::size_t> localIds_;
+ Vec localOrigin_{};
+ bool localValid_=false;
+ std::uint32_t populationSeed_=0;
+ DeepKind populationKind_=DeepKind::nebula;
+ void prepare(DeepKind kind,std::uint32_t seed);
  std::vector<Object> points_;
  std::vector<std::size_t> ids_;
  DeepKind kind_=DeepKind::spiral;
@@ -19,7 +30,15 @@ class DeepGpu {
  DeepGpu()=default;
  DeepGpu(const DeepGpu&)=delete;
  DeepGpu& operator=(const DeepGpu&)=delete;
+ void configure(std::string_view id,const std::filesystem::path& data,const Object* catalog=nullptr);
+ DeepKind morphology()const{return profile_.kind;}
  bool drawEvolution(double mass,double age,double time,int quality,double zoom,bool magneticMap);
+ bool photographed()const{return photo_.id!=0;}
+ double radiusPc()const{return profile_.radiusPc;}
+ std::uint64_t population()const{return population_.size();}
+ std::optional<Object> address(std::uint64_t id)const;
+ std::optional<Object> nearest(const Camera& cam)const;
+ std::optional<Object> pick(const Camera& cam,double x,double y,int w,int h)const;
  void draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_t count,int steps,bool dust,bool stars);
 };
 }

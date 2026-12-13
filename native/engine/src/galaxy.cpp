@@ -1,0 +1,104 @@
+#include "atlas/galaxy.hpp"
+#include <algorithm>
+#include <queue>
+#include <stdexcept>
+namespace ua {
+namespace {
+constexpr int grid=32;
+constexpr double extent=1.3, halfCell=extent/grid;
+std::uint64_t hash(std::uint64_t x){
+ x+=0x9e3779b97f4a7c15ULL;x=(x^(x>>30))*0xbf58476d1ce4e5b9ULL;
+ x=(x^(x>>27))*0x94d049bb133111ebULL;return x^(x>>31);
+}
+double random(std::uint64_t x){return double(hash(x)>>11)/9007199254740992.;}
+double density(DeepKind kind,Vec p,std::uint32_t seed){
+ double r=std::hypot(p.x,p.z),s=p.length(),y=std::abs(p.y);
+ if(s>=extent)return 0;
+ if(kind==DeepKind::elliptical)return std::exp(-5*Vec{p.x,p.y*1.7,p.z*1.2}.length());
+ if(kind==DeepKind::irregular)return std::exp(-3*std::hypot(p.x,p.z*1.5)-10*y)*(.5+.5*std::cos(9*p.x+5*p.z)*std::cos(7*p.z));
+ double arms=2.+seed%4,winding=3.5+double((seed>>8)%401)*.01,phase=double((seed>>16)%628)*.01;
+ double arm=std::pow(.5+.5*std::cos(arms*(std::atan2(p.z,p.x)-winding*r)+phase),5);
+ return std::exp(-3.2*r-25*y)*(.25+2.4*arm)+6*std::exp(-10*s);
+}
+Vec childCenter(Vec c,double h,int i){return c+Vec{i&1?h:-h,i&2?h:-h,i&4?h:-h};}
+std::uint64_t childCount(std::uint64_t n,int i){return n/8+(std::uint64_t(i)<n%8?1:0);}
+double boxDistance(Vec a,Vec c,double h){Vec p=a-c;return Vec{std::max(0.,std::abs(p.x)-h),std::max(0.,std::abs(p.y)-h),std::max(0.,std::abs(p.z)-h)}.length();}
+}
+GalaxyProfile galaxyProfile(std::string_view id){
+ // Approximate illustrative populations, not measured individual star counts.
+ if(id=="Andromeda (M31)")return {DeepKind::spiral,34000,1000000000000ULL,5};
+ if(id=="Triangulum (M33)")return {DeepKind::spiral,15000,40000000000ULL,2};
+ if(id=="Large Magellanic Cloud")return {DeepKind::irregular,7000,30000000000ULL,16};
+ if(id=="Small Magellanic Cloud")return {DeepKind::irregular,4300,3000000000ULL,8};
+ if(id=="Milky Way")return {DeepKind::spiral,15330,200000000000ULL,0};
+ if(id=="M87")return {DeepKind::elliptical,60000,1000000000000ULL,.4};
+ if(id=="Centaurus A")return {DeepKind::elliptical,50000,100000000000ULL,1.5};
+ if(id=="M81")return {DeepKind::spiral,25000,250000000000ULL,.8};
+ auto seed=deepSeed(id);
+ return {DeepKind(seed%3),10000.+double(seed%20001),10000000000ULL+std::uint64_t(seed%191)*1000000000ULL,0};
+}
+GalaxyProfile galaxyProfile(const Object& galaxy){
+ auto p=galaxyProfile(std::string_view(galaxy.id));
+ if(galaxy.morphology!=99&&std::isfinite(galaxy.morphology)){
+  p.kind=galaxy.morphology<0?DeepKind::elliptical:galaxy.morphology>=9?DeepKind::irregular:DeepKind::spiral;
+ }
+ if(galaxy.extentPc>0&&std::isfinite(galaxy.extentPc)){
+  p.radiusPc=std::clamp(galaxy.extentPc,300.,100000.);
+  // Keep the curated population estimates; otherwise infer a coarse size-based population.
+  if(p.photoFovDeg==0&&galaxy.id!="Milky Way")p.population=std::uint64_t(std::clamp(6e10*std::pow(p.radiusPc/12000.,2.2)*(p.kind==DeepKind::elliptical?1.5:1.),1e7,2e12));
+ }
+ return p;
+}
+void GalaxyPopulation::reset(GalaxyProfile profile,std::uint32_t seed,const std::function<double(Vec)>& photo){
+ if(!std::isfinite(profile.radiusPc)||profile.radiusPc<=0||!profile.population||profile.population>10000000000000ULL)throw std::range_error("Galaxy profile");
+ profile_=profile;seed_=seed;cells_.clear();
+ std::vector<double> weights;std::vector<Vec> centers;double sum=0;
+ for(int y=0;y<grid;++y)for(int z=0;z<grid;++z)for(int x=0;x<grid;++x){
+  Vec p{(2*x+1-grid)*halfCell,(2*y+1-grid)*halfCell,(2*z+1-grid)*halfCell};
+  double w=density(profile.kind,p,seed);
+  if(photo&&p.length()<extent){double light=photo(p);if(!std::isfinite(light))light=0;light=std::clamp(light,0.,1.);double depth=profile.kind==DeepKind::elliptical?.23:.09;
+   w=.02*w+light*std::exp(-std::abs(p.y)/depth);
+  }
+  centers.push_back(p*profile.radiusPc);weights.push_back(w);sum+=w;
+ }
+ double cumulative=0;std::uint64_t start=0;
+ for(std::size_t i=0;i<weights.size();++i){
+  cumulative+=weights[i];auto end=i+1==weights.size()?profile.population:std::min(profile.population,std::uint64_t(cumulative/sum*double(profile.population)));
+  end=std::max(start,end);if(end>start)cells_.push_back({centers[i],start,end-start});start=end;
+ }
+}
+Object GalaxyPopulation::makeStar(std::uint64_t id,Vec c,double h)const{
+ auto key=hash(id^(std::uint64_t(seed_)<<32));
+ Object o;o.kind=Kind::star;o.id="GS-"+std::to_string(seed_)+"-"+std::to_string(id);o.name=o.id;
+ o.source="Procedural / synthetic";o.note="Procedural galaxy population (not observed); stable local galaxy ID";
+ o.position=c+Vec{2*random(key)-1,2*random(key+1)-1,2*random(key+2)-1}*(h*.98);
+ double u=random(key+3);
+ o.colorIndex=u<.72?1.4+.5*random(key+4):u<.96?.4+.7*random(key+4):u<.995?-.15+.35*random(key+4):1.1;
+ o.luminositySolar=u<.72?.008+.09*random(key+5):u<.96?.25+3*random(key+5):u<.995?5+150*random(key+5):100+2000*random(key+5);
+ o.absoluteMagnitude=4.83-2.5*std::log10(o.luminositySolar);return o;
+}
+Object GalaxyPopulation::star(std::uint64_t id)const{
+ if(id>=size())throw std::out_of_range("Galaxy star ID");
+ auto it=std::upper_bound(cells_.begin(),cells_.end(),id,[](auto x,const Cell& c){return x<c.begin;});--it;
+ Vec center=it->center;double h=halfCell*profile_.radiusPc;auto begin=it->begin,n=it->count;
+ while(n>1){h*=.5;for(int i=0;i<8;++i){auto k=childCount(n,i);if(id<begin+k){center=childCenter(center,h,i);n=k;break;}begin+=k;}}
+ return makeStar(id,center,h);
+}
+std::vector<Object> GalaxyPopulation::nearby(Vec observer,std::size_t budget)const{
+ if(budget>8192)throw std::range_error("Galaxy local budget");
+ struct Node{Vec center;double half,dist;std::uint64_t begin,count;};
+ auto cmp=[](const Node& a,const Node& b){return a.dist==b.dist?a.begin>b.begin:a.dist>b.dist;};
+ std::priority_queue<Node,std::vector<Node>,decltype(cmp)> queue(cmp);
+ auto push=[&](Vec c,double h,std::uint64_t begin,std::uint64_t n){if(n)queue.push({c,h,n==1?(makeStar(begin,c,h).position-observer).length():boxDistance(observer,c,h),begin,n});};
+ std::vector<Object> out;out.reserve(budget);
+ if(!budget)return out;
+ for(auto& c:cells_)push(c.center,halfCell*profile_.radiusPc,c.begin,c.count);
+ while(!queue.empty()&&out.size()<budget){
+  auto node=queue.top();queue.pop();
+  if(node.count==1){out.push_back(makeStar(node.begin,node.center,node.half));continue;}
+  auto begin=node.begin;double h=node.half*.5;
+  for(int i=0;i<8;++i){auto n=childCount(node.count,i);push(childCenter(node.center,h,i),h,begin,n);begin+=n;}
+ }
+ return out;
+}
+}
