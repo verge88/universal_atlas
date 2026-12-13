@@ -220,3 +220,7 @@ The optional orbital OpenGL regression now also captures the same synthetic
 elliptical galaxy before/after the atlas hand-off and verifies overview
 picking against the deterministic GS population. Captures are emitted as
 native-smoke-galaxy-atlas.png and native-smoke-galaxy-local.png.
+
+The galaxy/Sun pixel test is now a separate `--galaxy-regression` command,
+so it can run independently from the expensive older orbital test suite.
+Version 0.11.7 identifies the regression-fix build in the title and HUD.
