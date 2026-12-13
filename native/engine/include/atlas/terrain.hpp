@@ -23,6 +23,7 @@ struct SurfaceCamera {
  Vec position{};
  double yaw{},pitch=-pi/2+.03,roll=0;
  bool descending=false,ocean=false;
+ std::optional<Vec> renderForward,renderUp;
  std::shared_ptr<const ElevationGrid> dem;
  double groundRadius()const;
  void reset(double radius,unsigned newSeed);

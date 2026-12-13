@@ -3,7 +3,7 @@
 #include <array>
 #include <functional>
 namespace ua {
-inline constexpr int heightResolution=32,heightSide=heightResolution+3,heightAtlasSlots=400,heightAtlasColumns=20;
+inline constexpr int heightResolution=32,heightSide=heightResolution+3,heightAtlasSlots=576,heightAtlasColumns=24;
 struct HeightTile {
  Tile tile;
  Vec cubeCenter,axisU,axisV,origin;

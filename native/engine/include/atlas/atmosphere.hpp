@@ -18,7 +18,7 @@ std::optional<std::array<double,2>> raySphere(Vec origin,Vec direction,double ra
 struct PlanetEffects {
  int profile=0;
  std::optional<ExoSurface> exoplanet;
- bool atmosphere=true,clouds=true;
+ bool atmosphere=true,clouds=true,compositeSky=false;
  double sunAngle=.7,clock=0,exposure=0,waveTime=-1;
  double jitterX=0,jitterY=0;
  bool bloom=true,materialDetail=true,hdr=true,compatibility=true,gpuTerrain=true,virtualTextures=true;

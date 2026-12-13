@@ -62,9 +62,9 @@ ScatterBatch scatterSurface(unsigned seed,double radius,Vec observer,int quality
     SurfaceInstance p;p.id=id;p.kind=kind;p.position=position;p.angle=2*pi*rand01(id+5);p.range=spec.range;
     double q=rand01(id+6),shade=.75+.45*rand01(id+7);
     switch(kind){
-    case ScatterKind::tree:p.height=4+13*q;p.width=p.height*(.26+.2*rand01(id+8));p.color=Vec{.12,.32,.11}*shade;break;
-    case ScatterKind::shrub:p.height=.4+1.4*q;p.width=p.height*1.1;p.color=Vec{.24,.39,.13}*shade;break;
-    case ScatterKind::grass:p.height=.12+.48*q;p.width=.15+.32*q;p.color=Vec{.31,.45,.17}*shade;break;
+    case ScatterKind::tree:p.height=4+13*q;p.width=p.height*(.26+.2*rand01(id+8));p.color=Vec{.16,.27,.12}*shade;break;
+    case ScatterKind::shrub:p.height=.4+1.4*q;p.width=p.height*1.1;p.color=Vec{.24,.32,.17}*shade;break;
+    case ScatterKind::grass:p.height=.12+.48*q;p.width=.15+.32*q;p.color=Vec{.34,.40,.22}*shade;break;
     case ScatterKind::rock:
      p.height=tier==2?.045+.31*q*q:.25+2.6*q*q;
      if(tier==0&&rand01(id+9)<.035)p.height=6.+16.*q;
@@ -96,10 +96,10 @@ ScatterBatch exoScatter(const ExoSurface& model,Vec observer,int quality){
 namespace {
 struct GeoBuilder {
  ScatterGeometry out;
- void triangle(Vec a,Vec b,Vec c,Vec color,double range,double fa=0,double fb=0,double fc=0){
+ void triangle(Vec a,Vec b,Vec c,Vec color,double range,double fa=0,double fb=0,double fc=0,Vec smoothCenter={},bool smooth=false){
   Vec n=(b-a).cross(c-a).unit();if(n.length()<.5)return;
-  for(Vec v:{a,b,c}){v=v-out.anchor;for(double x:{v.x,v.y,v.z})out.positions.push_back(float(x));
-   for(double x:{n.x,n.y,n.z})out.normals.push_back(float(x));
+  for(Vec v:{a,b,c}){Vec vn=smooth?(v-smoothCenter).unit():n;v=v-out.anchor;for(double x:{v.x,v.y,v.z})out.positions.push_back(float(x));
+   for(double x:{vn.x,vn.y,vn.z})out.normals.push_back(float(x));
    for(double x:{color.x,color.y,color.z})out.colors.push_back(static_cast<unsigned char>(std::lround(255*std::clamp(x,0.,1.))));out.colors.push_back(255);}
   for(double f:{fa,fb,fc}){out.texcoords.push_back(float(range));out.texcoords.push_back(float(f));}
  }
@@ -126,10 +126,10 @@ struct GeoBuilder {
   for(int k=0;k<rings-1;++k)for(int j=0;j<sides;++j){
    int a=k*sides+j,b=k*sides+(j+1)%sides,c=a+sides,d=b+sides;
    Vec col=color*(.78+.38*rand01(id+std::uint64_t(a)*51));
-   triangle(points[a],points[b],points[d],col,range,flex,flex,flex);triangle(points[a],points[d],points[c],col,range,flex,flex,flex);
+   triangle(points[a],points[b],points[d],col,range,flex,flex,flex,center,!rock);triangle(points[a],points[d],points[c],col,range,flex,flex,flex,center,!rock);
   }
   Vec top=center+up*(h*(rock?1.:1.)),bottom=center+up*(h*(rock?-.06:-1.));
-  for(int j=0;j<sides;++j){int k=(j+1)%sides,base=(rings-1)*sides;triangle(points[base+j],points[base+k],top,color,range,flex,flex,flex);triangle(points[k],points[j],bottom,color*.82,range,flex,flex,flex);}
+  for(int j=0;j<sides;++j){int k=(j+1)%sides,base=(rings-1)*sides;triangle(points[base+j],points[base+k],top,color,range,flex,flex,flex,center,!rock);triangle(points[k],points[j],bottom,color*.82,range,flex,flex,flex,center,!rock);}
  }
  void instance(const SurfaceInstance& i,int quality){
   Vec up=i.position.unit(),east=(std::abs(up.y)<.9?Vec{0,1,0}:Vec{1,0,0}).cross(up).unit(),north=up.cross(east);
@@ -147,12 +147,21 @@ struct GeoBuilder {
      Vec dir=u*std::cos(a)+v*std::sin(a),start=b+up*(h*level);
      double extent=w*(1.-.065*k);Vec end=start+dir*extent+up*h*.11;
      tube(start,end,w*.032,w*.011,{.29,.19,.10},r,5,.3);
-     blob(end,up,u,v,h*.14,extent*.72,i.color,r,i.id+std::uint64_t(k)*7919,7,3,.55,false);
+     blob(end,up,u,v,h*.14,extent*.72,i.color,r,i.id+std::uint64_t(k)*7919,9,4,.55,false);
+     if(quality==2&&dist<45.)for(int j=0;j<18;++j){
+      auto id=i.id+std::uint64_t(k*101+j*37);double a=2*pi*rand01(id),z=2*rand01(id+1)-1.;
+      Vec radial=(u*std::cos(a)+v*std::sin(a))*std::sqrt(std::max(0.,1-z*z))+up*z;
+      Vec center=end+radial*(extent*(.5+.35*rand01(id+2)));
+      Vec axis=(up.cross(radial)).unit();if(axis.length()<.5)axis=u;
+      double leaf=.13+.22*rand01(id+3);Vec tip=center+radial*leaf,stem=center-radial*leaf*.5,mid=center+up*leaf*.15;
+      Vec col=i.color*(.82+.38*rand01(id+4));
+      triangle(stem,mid+axis*leaf*.45,tip,col,r,.6,.8,1.);
+      triangle(stem,tip,mid-axis*leaf*.45,col*.91,r,.6,1.,.8);
+     }
     }
     blob(b+up*h*.84,up,u,v,h*.17,w*.57,i.color*1.1,r,i.id+91,8,3,.65,false);
    }else{
-    tube(b+up*h*.28,b+up*h*.91,w,0,i.color,r,7,.35);
-    tube(b+up*h*.52,b+up*h,w*.68,0,i.color*1.1,r,7,.55);
+    for(int k=0;k<4;++k){double q=k/4.;blob(b+up*h*(.38+.14*k),up,u,v,h*.19,w*(1.-.7*q),i.color*(.9+.15*q),r,i.id+std::uint64_t(k)*139,7,3,.3+.1*q,false);}
    }
   }else if(i.kind==ScatterKind::shrub){
    blob(b+up*h*.48,up,u,v,h*.53,w,i.color,r,i.id,close?8:5,close?3:2,.65,false);

@@ -61,9 +61,9 @@ ObjectInfo catalogObjectInfo(const Object& o,std::optional<double> observer){
  if(o.distancePc>0)number(i,T::overview,"Distance in light-years",o.distancePc*3.2615638,true,"ly",O::derived);
  if(!o.hostName.empty())add(i,T::overview,"System",o.hostName,origin);
  if(o.kind==Kind::exoplanet){
-  auto m=exoplanetSurface(o);i.landable=m.solid();
+  auto m=exoplanetSurface(o);i.landable=m.solid()&&o.orbitAu>0;
   add(i,T::overview,"Surface class",exoBiomeName(m.biome),O::model);
-  add(i,T::overview,"Landing",m.solid()?"Solid model surface":"No solid surface",O::model);
+  add(i,T::overview,"Landing",!m.solid()?"No solid surface":o.orbitAu<=0?"Orbital position unknown":"Solid model surface",O::model);
   number(i,T::physical,"Radius",m.radiusM/1000.,true,"km",m.radiusAssumed?O::model:origin);
   number(i,T::physical,"Earth radii",m.radiusM/6371000.,true,"R Earth",m.radiusAssumed?O::model:O::derived);
   number(i,T::physical,"Surface area",4*pi*std::pow(m.radiusM/1000.,2),true,"km2",O::derived);

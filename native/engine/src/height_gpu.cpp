@@ -40,7 +40,7 @@ bool HeightGpu::prepare(const SurfaceCamera& cam,std::size_t budget){
  if(!init())return false;
  try{
   ++frame_;
-  auto wanted=terrainTiles(cam.position/cam.radiusM,budget,.17,20,cam.seed,cam.ocean,cam.dem.get(),cam.radiusM);
+  auto wanted=terrainTiles(cam.position/cam.radiusM,budget,.10,20,cam.seed,cam.ocean,cam.dem.get(),cam.radiusM);
   auto hierarchy=tileHierarchy(wanted);
   std::unordered_set<std::uint64_t> needed;for(auto t:hierarchy)needed.insert(t.id);
   // All six roots must be available before drawing; subsequent jobs are asynchronous.
@@ -75,7 +75,7 @@ void HeightGpu::render(const SurfaceCamera& cam,double scale,Material material,P
   auto& p=cache_.at(t.id);auto& h=p.tile;Vec d=(h.origin-cam.position)*scale;
   Matrix transform=MatrixIdentity();transform.m0=transform.m5=transform.m10=float(scale);
   transform.m12=float(d.x);transform.m13=float(d.y);transform.m14=float(d.z);
-  shaders.patch(h.origin,cam.position,cam.radiusM);shaders.heightPatch(h,p.slot);shaders.colorPatch(colors_.lookup(t));
+  shaders.patch(h.origin,cam.position,cam.radiusM,t.size*cam.radiusM/heightResolution);shaders.heightPatch(h,p.slot);shaders.colorPatch(colors_.lookup(t));
   DrawMesh(grid_,material,transform);
  }
  material.maps[MATERIAL_MAP_METALNESS].texture=saved;material.maps[MATERIAL_MAP_NORMAL].texture=savedColor;

@@ -43,7 +43,7 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  }
  if(effects.compatibility&&!effects.pathTracing)budget=std::min<std::size_t>(budget,48);
  ++frame_;
- auto tiles=terrainTiles(cam.position/cam.radiusM,budget,.17,20,cam.seed,cam.ocean,cam.dem.get(),cam.radiusM);
+ auto tiles=terrainTiles(cam.position/cam.radiusM,budget,.10,20,cam.seed,cam.ocean,cam.dem.get(),cam.radiusM);
  // The six roots are generated once synchronously, providing a complete fallback.
  if(activeTiles_.empty()){
   activeTiles_=terrainTiles({0,0,30},6);++revision_;
@@ -57,7 +57,7 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  for(auto t:activeTiles_)cache_.at(t.id).used=frame_;
  for(auto t:tiles)if(cache_.contains(t.id))cache_.at(t.id).used=frame_;
  active_=activeTiles_.size();
- while(cache_.size()>400){auto oldest=cache_.end();for(auto it=cache_.begin();it!=cache_.end();++it)if(it->second.used!=frame_&&(oldest==cache_.end()||it->second.used<oldest->second.used))oldest=it;
+ while(cache_.size()>600){auto oldest=cache_.end();for(auto it=cache_.begin();it!=cache_.end();++it)if(it->second.used!=frame_&&(oldest==cache_.end()||it->second.used<oldest->second.used))oldest=it;
   if(oldest==cache_.end())break;UnloadMesh(oldest->second.mesh);cache_.erase(oldest);
  }
  // Camera at local origin, double subtraction before GPU float conversion. Scale render units with altitude.

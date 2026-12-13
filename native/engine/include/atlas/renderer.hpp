@@ -59,7 +59,7 @@ class Renderer {
  Renderer(const Renderer&)=delete;
  Renderer& operator=(const Renderer&)=delete;
  void catalog(const std::vector<Object>& objects,const SpatialIndex& spatial,const Camera& camera,Mode mode,bool gaia,int filter,int selected,int w,int h,std::size_t budget,bool hideSun=false,const std::vector<Object>* archive=nullptr,const std::vector<std::size_t>* archiveIds=nullptr,int archivePage=-1,const std::vector<std::size_t>* system=nullptr,const SpatialIndex* generated=nullptr,const SpatialIndex* streamed=nullptr,const std::vector<Object>* aggregates=nullptr);
- void exoplanetSystem(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& camera,double jd,int selected,int w,int h,bool atmosphere=true,bool clouds=true,int quality=2,const Camera* hostCamera=nullptr);
+ void exoplanetSystem(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& camera,double jd,int selected,int w,int h,bool atmosphere=true,bool clouds=true,int quality=2,const Camera* hostCamera=nullptr,int resolvedBody=-1);
  void invalidateGalaxy(){galaxyStars_.invalidate();}
  void invalidateCatalog(){stars_.invalidate();exoplanetHost_.clear();primaryCatalogId_.reset();clearHits();}
  void clearHits(){hits_.clear();pickObjects_=nullptr;pickIds_.clear();}
@@ -72,7 +72,7 @@ class Renderer {
  int stellarObservationResolution()const{return stars_.observationResolution();}
  int stellarMicroResolution()const{return stars_.microResolution();}
  void additional(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int selected,int filter,int w,int h,bool includeMinor=true);
- void solar(const Camera& camera,double jd,int selected,int w,int h,bool physical,bool world=false,std::size_t idOffset=0,bool traced=false,const std::vector<Object>* extraObjects=nullptr,const std::vector<std::size_t>* extraIds=nullptr,int filter=0,int selectedCatalog=-1);
+ void solar(const Camera& camera,double jd,int selected,int w,int h,bool physical,bool world=false,std::size_t idOffset=0,bool traced=false,const std::vector<Object>* extraObjects=nullptr,const std::vector<std::size_t>* extraIds=nullptr,int filter=0,int selectedCatalog=-1,int resolvedBody=-1);
  std::optional<std::size_t> pick(float x,float y)const;
  void terrain(const SurfaceCamera& camera,std::size_t budget,const PlanetEffects& effects){terrain_.draw(camera,budget,effects);}
  std::size_t terrainColorCache()const{return terrain_.colorCached();}

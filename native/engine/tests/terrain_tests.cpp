@@ -10,6 +10,10 @@ int main(){try{
  check(far.size()==6&&near.size()>far.size()&&near.size()<=96,"LOD budget/refinement");
  std::set<std::uint64_t> ids;double area=0;for(auto t:near){ids.insert(t.id);area+=t.size*t.size;}
  check(ids.size()==near.size()&&std::abs(area-24)<1e-10,"disjoint full frontier");
+ int sampled=0;ElevationGrid counted([&](Vec){++sampled;return 0.;});
+ auto detailed=terrainTiles({1.0000004,0,0},360,.10,20,42,false,&counted,6371000.);
+ check(detailed.size()<=360&&sampled<=480,"bounded terrain LOD elevation samples");
+ SurfaceCamera view;view.reset(6371000,42);view.renderForward=Vec{0,1,0};view.renderUp=Vec{0,0,1};check(view.forward().y==1&&view.viewUp().z==1,"exact render basis");view.reset(6371000,42);check(!view.renderForward&&!view.renderUp,"clear render basis");
  for(auto a:ids)for(auto b:ids)if(a!=b){auto p=b;while(p>7){p>>=3;check(p!=a,"ancestor in frontier");}}
  auto mesh=buildPatch(far[0],6371000,42,12);
  check(mesh.positions.size()==3*(13*13+48)&&mesh.indices.size()==6*(12*12+48),"mesh topology");

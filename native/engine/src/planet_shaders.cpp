@@ -212,6 +212,7 @@ vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 base,float rough,vec3 f0){
 )GLSL";
 constexpr const char* skyBody=R"GLSL(
 uniform vec3 viewForward,viewRight,viewUp;
+uniform float compositeSky;
 uniform vec2 viewport,subpixelJitter;
 out vec4 finalColor;
 void main(){
@@ -221,12 +222,14 @@ void main(){
  float limit=ground.x>0.?ground.x:1e6;
  vec3 tr;vec3 air=scatter(d,limit,tr);
  float disc=smoothstep(.99994,.99998,dot(d,sun));
- vec3 base=limit<1e5?vec3(0.):vec3(.001,.002,.006)+vec3(6.,5.2,3.8)*disc;
+ vec3 base=limit<1e5||compositeSky>.5?vec3(0.):vec3(.001,.002,.006)+vec3(6.,5.2,3.8)*disc;
  vec4 cl=clouds(d,limit);
  vec3 aurora=surfaceAurora(observer,d,sun,limit)*tr*(1.-cl.a);
  vec3 result=(base*tr*(1.-cl.a)+cl.rgb*tr+air)*solarFlux*lightGain+aurora;
  result=mix(result,vec3(.33,.39,.45)*solarFlux*lightGain*(.12+.88*max(0.,dot(normalize(observer),sun))),clamp(climateFog*.65,0.,1.));
- finalColor=vec4(finishColor(result),1.);
+ vec3 display=finishColor(result);
+ if(compositeSky>.5){float opacity=clamp(max(1.-dot(tr,vec3(.2126,.7152,.0722))*(1.-cl.a)*(1.-clamp(climateFog*.65,0.,1.)),max(display.r,max(display.g,display.b))),0.,1.);if(opacity<.0001)discard;finalColor=vec4(clamp(display/opacity,0.,1.),opacity);}
+ else finalColor=vec4(display,1.);
 }
 )GLSL";
 constexpr const char* groundVS=R"GLSL(#version 330 core
@@ -328,6 +331,24 @@ void main(){
 }
 )GLSL";
 constexpr const char* groundBody=R"GLSL(
+float groundHash(vec3 p,float period){p=mod(p,period);return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+float groundNoise(vec3 p,float frequency){
+ vec3 q=p*frequency,i=floor(q),f=fract(q);f=f*f*(3.-2.*f);float period=64.*frequency;
+ return mix(mix(mix(groundHash(i,period),groundHash(i+vec3(1,0,0),period),f.x),mix(groundHash(i+vec3(0,1,0),period),groundHash(i+vec3(1,1,0),period),f.x),f.y),mix(mix(groundHash(i+vec3(0,0,1),period),groundHash(i+vec3(1,0,1),period),f.x),mix(groundHash(i+vec3(0,1,1),period),groundHash(i+vec3(1,1,1),period),f.x),f.y),f.z);
+}
+void localGround(vec3 p,vec3 radial,inout vec3 n,inout vec3 base){
+ float footprint=max(length(dFdx(p)),length(dFdy(p)));
+ float keep=1.-smoothstep(.2,1.4,footprint),fine=1.-smoothstep(.025,.16,footprint);
+ float soil=groundNoise(p,.5),grit=groundNoise(p,8.);
+ float grains=1.-smoothstep(.45,.68,groundNoise(p,2.));
+ base*=mix(1.,.62+.72*soil,keep)*mix(1.,.73+.54*grit,fine);
+ base*=mix(1.,.78+.38*grains,keep);
+ vec3 grad=vec3(groundNoise(p+vec3(.06,0,0),8.)-grit,groundNoise(p+vec3(0,.06,0),8.)-grit,groundNoise(p+vec3(0,0,.06),8.)-grit);
+ n=normalize(n-(grad-n*dot(grad,n))*.42*fine);
+ float slope=1.-smoothstep(.55,.93,max(0.,dot(n,radial)));
+ base=mix(base,base*vec3(.78,.74,.69),slope*.6);
+}
+
 in vec3 worldPos,normal,relativePos,detailPos;
 in vec4 albedo;
 in vec2 pageUV;
@@ -462,6 +483,7 @@ void main(){
    vec3 gradient=vec3(uaPlanetNoise((detailPos+vec3(.08,0,0))*7.)-grain,uaPlanetNoise((detailPos+vec3(0,.08,0))*7.)-grain,uaPlanetNoise((detailPos+vec3(0,0,.08))*7.)-grain);
    n=normalize(n-(gradient-n*dot(gradient,n))*.25*micro);
   }
+  if(planetProfile>=15.&&materialDetail>.5)localGround(detailPos,radial,n,base);
   if(exoPage){rough=mix(rough,exoResponse.a,.75);vec3 g=exoResponse.rgb*2.-1.;n=normalize(n-(g-n*dot(g,n)));if(abs(planetProfile-18.)<.1)f0=vec3(.018);}
  }
  if(!water&&climateParams.x>.5){
@@ -538,11 +560,15 @@ vec4 scCloud(vec3 o,vec3 d,vec3 light,float limit){
   float lo=section==0?a:max(a,inner.y),hi=section==0?min(b,inner.x):b;
   if(inner.y<inner.x){if(section==1)break;lo=a;hi=b;}
   if(hi<=lo)continue;
-  int samples=clamp(cloudSamples,1,8);float ds=(hi-lo)/float(samples);
-  for(int i=0;i<8;i++){
+  int samples=clamp(cloudSamples,1,24);float ds=(hi-lo)/float(samples);
+  for(int i=0;i<24;i++){
    if(i>=samples||trans<.008)break;vec3 p=o+d*(lo+(float(i)+.5)*ds);
    float h=clamp((length(p)-1.-cloudParams.x)/(cloudParams.y-cloudParams.x),0.,1.);
-   float den=smoothstep(cloudParams.z,min(.99,cloudParams.z+.24),scWeather(p,cloudSeed,cloudClock))*smoothstep(0.,.20,h)*(1.-smoothstep(.65,1.,h));
+   float cover=scWeather(p,cloudSeed,cloudClock),top=.88;
+   if(cloudSamples>=16){float width=max(.00025,cloudParams.y-cloudParams.x);vec3 q=p/width+vec3(cloudSeed*.73,cloudSeed*.39,cloudClock*.4);
+    float billow=scNoise(q*.65),erosion=.65*scNoise(q*2.7)+.35*scNoise(q*6.1);
+    cover+=.19*(billow-.5)-.12*(erosion-.35);top=mix(.63,1.05,billow);}
+   float den=smoothstep(cloudParams.z,min(.99,cloudParams.z+.24),cover)*smoothstep(0.,.15,h)*(1.-smoothstep(top-.25,top,h));
    float alpha=1.-exp(-den*ds*1200.);vec3 c=mix(vec3(.06,.08,.13),vec3(.94,.92,.89),sqrt(max(0.,dot(normalize(p),light))));
    sum+=trans*alpha*c;trans*=1.-alpha;
   }
@@ -551,7 +577,7 @@ vec4 scCloud(vec3 o,vec3 d,vec3 light,float limit){
 }
 uniform vec3 observer,sun,viewForward,viewRight,viewUp,airTint;
 uniform vec2 viewport,subpixelJitter;
-uniform float airHeight,airScale,airDensity,solarFlux,lightGain;
+uniform float airHeight,airScale,airDensity,solarFlux,lightGain,compositeSky;
 uniform vec3 magneticAxis;
 uniform float auroraActivity,auroraTime;
 uniform int auroraSamples;
@@ -595,35 +621,53 @@ void main(){
  vec3 d=normalize(viewForward+1.1547005*(viewRight*uv.x+viewUp*uv.y));
  float b=dot(observer,d),impact2=dot(observer-d*b,observer-d*b),r=1.+airHeight;
  float h=r*r-impact2;
- if(h<0.||airDensity<=0.){finalColor=vec4(.001,.002,.006,1.);return;}
+ if(h<0.||airDensity<=0.){if(compositeSky>.5)discard;finalColor=vec4(.001,.002,.006,1.);return;}
  float a=max(0.,-b-sqrt(h)),e=-b+sqrt(h),g=1.-impact2;
  if(g>=0.&&-b-sqrt(g)>0.)e=min(e,-b-sqrt(g));
  float len=max(0.,e-a),density=0.,lit=0.;
  for(int i=0;i<8;i++){vec3 p=observer+d*(a+(float(i)+.5)*len/8.);float q=exp(-max(0.,length(p)-1.)/max(airScale,1e-6))*len/(8.*sqrt(max(airScale,1e-6)));density+=q;lit+=q*smoothstep(-.13,.15,dot(normalize(p),sun));}
  float opacity=1.-exp(-density*airDensity);
  float disc=smoothstep(.99994,.99998,dot(d,sun));
- vec3 c=vec3(.001,.002,.006)*(1.-opacity)+(airTint*opacity*(.04+.96*lit/max(density,1e-6))+vec3(1.,.88,.65)*disc)*pow(max(0.,solarFlux*lightGain),1./2.2);
+ vec3 c=compositeSky>.5?airTint*opacity*(.04+.96*lit/max(density,1e-6))*pow(max(0.,solarFlux*lightGain),1./2.2):vec3(.001,.002,.006)*(1.-opacity)+(airTint*opacity*(.04+.96*lit/max(density,1e-6))+vec3(1.,.88,.65)*disc)*pow(max(0.,solarFlux*lightGain),1./2.2);
  float groundLimit=(g>=0.&&-b-sqrt(g)>0.)?-b-sqrt(g):1e6;
  vec3 emission=surfaceAurora(observer,d,sun,groundLimit)*(1.-.7*opacity);
  c+=pow(clamp(emission,0.,1.),vec3(1./2.2));
  vec4 cl=scCloud(observer,d,sun,groundLimit);c=c*(1.-cl.a)+cl.rgb*pow(max(0.,solarFlux*lightGain),1./2.2);
- finalColor=vec4(clamp(c,0.,1.),1.);
+ if(compositeSky>.5){float a=clamp(max(1.-(1.-opacity)*(1.-cl.a),max(c.r,max(c.g,c.b))),0.,1.);if(a<.0001)discard;finalColor=vec4(clamp(c/a,0.,1.),a);}else finalColor=vec4(clamp(c,0.,1.),1.);
 }
 )GLSL";
 constexpr const char* safeVS=R"GLSL(#version 330 core
 in vec3 vertexPosition,vertexNormal;
 in vec4 vertexColor;
 uniform mat4 mvp;
-uniform vec3 patchOrigin;
+uniform vec3 patchOrigin,detailOrigin;
 uniform float invRadius;
-out vec3 normal,worldPos;
+out vec3 normal,worldPos,detailPos;
 out vec4 albedo;
 in vec2 vertexTexCoord;
 out vec2 pageUV;
-void main(){normal=vertexNormal;worldPos=patchOrigin+vertexPosition*invRadius;albedo=vertexColor;pageUV=vertexTexCoord;gl_Position=mvp*vec4(vertexPosition,1.);}
+void main(){normal=vertexNormal;worldPos=patchOrigin+vertexPosition*invRadius;detailPos=detailOrigin+vertexPosition;albedo=vertexColor;pageUV=vertexTexCoord;gl_Position=mvp*vec4(vertexPosition,1.);}
 )GLSL";
 constexpr const char* safeFS=R"GLSL(#version 330 core
-uniform float planetProfile;
+uniform float planetProfile,materialDetail;
+float groundHash(vec3 p,float period){p=mod(p,period);return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+float groundNoise(vec3 p,float frequency){
+ vec3 q=p*frequency,i=floor(q),f=fract(q);f=f*f*(3.-2.*f);float period=64.*frequency;
+ return mix(mix(mix(groundHash(i,period),groundHash(i+vec3(1,0,0),period),f.x),mix(groundHash(i+vec3(0,1,0),period),groundHash(i+vec3(1,1,0),period),f.x),f.y),mix(mix(groundHash(i+vec3(0,0,1),period),groundHash(i+vec3(1,0,1),period),f.x),mix(groundHash(i+vec3(0,1,1),period),groundHash(i+vec3(1,1,1),period),f.x),f.y),f.z);
+}
+void localGround(vec3 p,vec3 radial,inout vec3 n,inout vec3 base){
+ float footprint=max(length(dFdx(p)),length(dFdy(p)));
+ float keep=1.-smoothstep(.2,1.4,footprint),fine=1.-smoothstep(.025,.16,footprint);
+ float soil=groundNoise(p,.5),grit=groundNoise(p,8.);
+ float grains=1.-smoothstep(.45,.68,groundNoise(p,2.));
+ base*=mix(1.,.62+.72*soil,keep)*mix(1.,.73+.54*grit,fine);
+ base*=mix(1.,.78+.38*grains,keep);
+ vec3 grad=vec3(groundNoise(p+vec3(.06,0,0),8.)-grit,groundNoise(p+vec3(0,.06,0),8.)-grit,groundNoise(p+vec3(0,0,.06),8.)-grit);
+ n=normalize(n-(grad-n*dot(grad,n))*.42*fine);
+ float slope=1.-smoothstep(.55,.93,max(0.,dot(n,radial)));
+ base=mix(base,base*vec3(.78,.74,.69),slope*.6);
+}
+
 uniform vec3 cloudParams;
 uniform float cloudSeed,cloudClock,cloudOn;
 uniform int cloudSamples;
@@ -663,18 +707,22 @@ vec4 scCloud(vec3 o,vec3 d,vec3 light,float limit){
   float lo=section==0?a:max(a,inner.y),hi=section==0?min(b,inner.x):b;
   if(inner.y<inner.x){if(section==1)break;lo=a;hi=b;}
   if(hi<=lo)continue;
-  int samples=clamp(cloudSamples,1,8);float ds=(hi-lo)/float(samples);
-  for(int i=0;i<8;i++){
+  int samples=clamp(cloudSamples,1,24);float ds=(hi-lo)/float(samples);
+  for(int i=0;i<24;i++){
    if(i>=samples||trans<.008)break;vec3 p=o+d*(lo+(float(i)+.5)*ds);
    float h=clamp((length(p)-1.-cloudParams.x)/(cloudParams.y-cloudParams.x),0.,1.);
-   float den=smoothstep(cloudParams.z,min(.99,cloudParams.z+.24),scWeather(p,cloudSeed,cloudClock))*smoothstep(0.,.20,h)*(1.-smoothstep(.65,1.,h));
+   float cover=scWeather(p,cloudSeed,cloudClock),top=.88;
+   if(cloudSamples>=16){float width=max(.00025,cloudParams.y-cloudParams.x);vec3 q=p/width+vec3(cloudSeed*.73,cloudSeed*.39,cloudClock*.4);
+    float billow=scNoise(q*.65),erosion=.65*scNoise(q*2.7)+.35*scNoise(q*6.1);
+    cover+=.19*(billow-.5)-.12*(erosion-.35);top=mix(.63,1.05,billow);}
+   float den=smoothstep(cloudParams.z,min(.99,cloudParams.z+.24),cover)*smoothstep(0.,.15,h)*(1.-smoothstep(top-.25,top,h));
    float alpha=1.-exp(-den*ds*1200.);vec3 c=mix(vec3(.06,.08,.13),vec3(.94,.92,.89),sqrt(max(0.,dot(normalize(p),light))));
    sum+=trans*alpha*c;trans*=1.-alpha;
   }
  }
  return vec4(sum,1.-trans);
 }
-in vec3 normal,worldPos;
+in vec3 normal,worldPos,detailPos;
 in vec4 albedo;
 in vec2 pageUV;
 uniform sampler2D surfacePages;
@@ -698,6 +746,7 @@ void main(){
  for(int i=0;i<4;i++)light+=extraRgb[i]*max(0.,dot(n,extraDir[i]));
  vec3 base=albedo.a<.5?vec3(.07,.22,.38):albedo.rgb;
  if(mapOn>.5){vec3 p=normalize(worldPos);vec2 uv=vec2(fract(.5-atan(p.z,p.x)/6.283185307),.5-asin(clamp(p.y,-1.,1.))/3.141592654);base=surfacePageOn>.5?texture(surfacePages,surfacePageTransform.xy+pageUV*surfacePageTransform.zw).rgb:texture(texture0,uv).rgb;}
+ if(albedo.a>.5&&planetProfile>=15.&&materialDetail>.5){localGround(detailPos,normalize(worldPos),n,base);light=vec3(solarFlux*(.055+.945*max(0.,dot(n,sun))));for(int j=0;j<4;j++)light+=extraRgb[j]*max(0.,dot(n,extraDir[j]));}
  if(albedo.a<.5){float depth=exp(albedo.r*log(10001.))-1.;base=mix(vec3(.10,.43,.45),vec3(.035,.12,.25),1.-exp(-depth*.09));}
  if(albedo.a>.5&&climateParams.x>.5){vec3 cw=climateField(worldPos,(length(worldPos)-1.)*climateRadius);base=mix(base,base*.73,cw.y);base=mix(base,vec3(.84,.89,.92),cw.z);}
  float path=length(worldPos-observer);float fog=1.-exp(-min(path,.2)*airDensity*exp(-max(0.,length(observer)-1.)/max(airScale,1e-6))*8.);fog=1.-(1.-fog)*exp(-climateFog*min(path*climateRadius,12000.)*.0014);vec3 haze=airTint*(.08+.92*smoothstep(-.13,.15,dot(normalize(worldPos),sun)));vec3 lit=pow(max(vec3(0.),pow(base,vec3(2.2))*light*lightGain),vec3(1./2.2));vec3 col=mix(lit,haze*pow(max(0.,solarFlux*lightGain),1./2.2),fog);vec4 cl=scCloud(observer,normalize(worldPos-observer),sun,path);col=col*(1.-cl.a)+cl.rgb*pow(max(0.,solarFlux*lightGain),1./2.2);finalColor=vec4(clamp(col,0.,1.),1.);
@@ -816,7 +865,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
   double density=!e.atmosphere||e.profile==1||e.profile>=9?0.:e.profile==2?3.8:e.profile==4?.7:2.1;
   if(e.exoplanet){auto air=atmospherePreset(e.profile);double maxChannel=std::max({air.rayleigh.x,air.rayleigh.y,air.rayleigh.z,1.});tint=air.rayleigh/maxChannel;scale=air.scaleR;height=air.height;density=e.atmosphere?(air.mie+maxChannel)*.025:0.;if(air.mie==0&&air.rayleigh.length()==0)density=0.;}
   for(auto s:{safeSky_,ground()})if(s.id&&s.id!=rlGetShaderIdDefault()){
-   weatherUniforms(s);setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"airTint",tint);setFloat(s,"airScale",scale);setFloat(s,"airDensity",density);setFloat(s,"airHeight",height);setLightUniforms(s,e.lighting,e.exposure);
+   weatherUniforms(s);setFloat(s,"compositeSky",e.compositeSky?1:0);setFloat(s,"planetProfile",e.profile);setFloat(s,"materialDetail",e.materialDetail?1:0);setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"airTint",tint);setFloat(s,"airScale",scale);setFloat(s,"airDensity",density);setFloat(s,"airHeight",height);setLightUniforms(s,e.lighting,e.exposure);
   }
   if(ground().id!=rlGetShaderIdDefault())setFloat(ground(),"mapOn",surfaceMap_.id?1:0);
   if(safeSky_.id&&safeSky_.id!=rlGetShaderIdDefault())auroraUniforms(safeSky_);
@@ -827,7 +876,7 @@ void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
  setFloat(ground(),"materialLibraryOn",e.materialDetail&&materialColor_.id&&materialResponse_.id?1.:0.);
  auto p=atmospherePreset(e.profile);setFloat(ground(),"mapOn",surfaceMap_.id?1:0);
  for(auto s:{sky_,ground()}){
-  setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"betaR",e.atmosphere?p.rayleigh:Vec{});
+  setFloat(s,"compositeSky",e.compositeSky?1:0);setVec(s,"observer",c.position/c.radiusM);setVec(s,"sun",light);setVec(s,"betaR",e.atmosphere?p.rayleigh:Vec{});
   setFloat(s,"betaM",e.atmosphere?p.mie:0);setFloat(s,"scaleR",p.scaleR);setFloat(s,"scaleM",p.scaleM);setFloat(s,"outerRadius",1+p.height);
   weatherUniforms(s);setFloat(s,"waveOn",c.ocean?1.:0.);setFloat(s,"waveTime",e.waveTime>=0?e.waveTime:e.clock);setVec(s,"waveWind",e.localWeather.wind);
   setFloat(s,"exposure",e.exposure);setFloat(s,"linearOutput",e.hdr?1:0);setFloat(s,"materialDetail",e.materialDetail?1:0);setFloat(s,"planetProfile",e.profile);setLightUniforms(s,e.lighting);

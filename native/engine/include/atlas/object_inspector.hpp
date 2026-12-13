@@ -41,7 +41,7 @@ inline bool control(Rectangle r,const char* label,Vector2 mouse,int size,bool se
  return hover&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
 }
-inline InspectorResult drawObjectInspector(const ObjectInfo& info,InspectorState& state,InfoRect r,float zoom,double font,bool terrain,bool interactive){
+inline InspectorResult drawObjectInspector(const ObjectInfo& info,InspectorState& state,InfoRect r,float zoom,double font,bool terrain,bool interactive,bool nearSurface=false){
  using namespace inspector_ui;
  state.select(info);InspectorResult result;auto m=GetMousePosition();Vector2 mouse{m.x/zoom,m.y/zoom};if(!interactive)mouse={-1000,-1000};
  int small=std::clamp(int(13*font),10,16),normal=std::clamp(int(14*font),11,18),title=std::clamp(int(20*font),15,25);
@@ -80,7 +80,7 @@ inline InspectorResult drawObjectInspector(const ObjectInfo& info,InspectorState
  DrawLine(r.x+10,footer-4,r.x+r.w-10,footer-4,border);
  int bw=(r.w-24)/4;
  if(control({float(r.x+12),float(footer),float(bw-3),26},terrain?"Level (Z)":"Focus (Z)",mouse,small))result.action=InspectorAction::focus;
- if(control({float(r.x+12+bw),float(footer),float(bw-3),26},terrain?"Orbit (O)":"Approach",mouse,small))result.action=terrain?InspectorAction::orbit:InspectorAction::approach;
+ if(control({float(r.x+12+bw),float(footer),float(bw-3),26},terrain||nearSurface?"Orbit (O)":"Approach",mouse,small))result.action=terrain||nearSurface?InspectorAction::orbit:InspectorAction::approach;
  if(control({float(r.x+12+bw*2),float(footer),float(bw-3),26},"Land (P)",mouse,small,false,info.landable))result.action=InspectorAction::land;
  if(control({float(r.x+12+bw*3),float(footer),float(bw-3),26},"Copy ID",mouse,small))SetClipboardText(info.id.c_str());
  return result;

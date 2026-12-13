@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <stdexcept>
+#include <queue>
 namespace ua {
 namespace {
 constexpr std::array<Vec,6> normals={Vec{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
@@ -20,19 +21,23 @@ Vec normalAt(Vec d,unsigned seed,double radius,const ElevationGrid* dem){
 }
 Vec cubeDirection(int face,double u,double v){if(face<0||face>5)throw std::range_error("Cube face");return (normals[face]+axesU[face]*u+axesV[face]*v).unit();}
 std::vector<Tile> terrainTiles(Vec observer,std::size_t budget,double threshold,int maxDepth,unsigned seed,bool ocean,const ElevationGrid* dem,double radiusM){
- budget=std::clamp<std::size_t>(budget,6,240);maxDepth=std::clamp(maxDepth,0,20);
- std::vector<Tile> tiles;for(int f=0;f<6;++f)tiles.push_back({f,0,-1,-1,2,std::uint64_t(f+1)});
- while(tiles.size()+3<=budget){
-  std::size_t best=tiles.size();double score=threshold;
-  for(std::size_t i=0;i<tiles.size();++i){auto t=tiles[i];if(t.depth>=maxDepth)continue;
-   Vec center=cubeDirection(t.face,t.u+t.size*.5,t.v+t.size*.5);
-   center=center*(surfaceRadius(center,radiusM,seed,ocean,dem)/radiusM);double s=t.size/std::max(1e-8,(center-observer).length());
-   if(s>score){best=i;score=s;}
-  }
-  if(best==tiles.size())break;
-  Tile p=tiles[best];tiles.erase(tiles.begin()+best);double half=p.size*.5;
-  for(int j=0;j<4;++j)tiles.push_back({p.face,p.depth+1,p.u+(j&1)*half,p.v+(j>>1)*half,half,(p.id<<3)|std::uint64_t(j+1)});
+ budget=std::clamp<std::size_t>(budget,6,360);maxDepth=std::clamp(maxDepth,0,20);
+ struct Candidate {double score;std::size_t index;bool operator<(const Candidate& other)const{return score==other.score?index>other.index:score<other.score;}};
+ std::priority_queue<Candidate> queue;
+ std::vector<Tile> nodes;std::vector<bool> live;nodes.reserve(480);live.reserve(480);
+ auto add=[&](Tile tile){std::size_t i=nodes.size();nodes.push_back(tile);live.push_back(true);
+  if(tile.depth<maxDepth){Vec center=cubeDirection(tile.face,tile.u+tile.size*.5,tile.v+tile.size*.5);
+   center=center*(surfaceRadius(center,radiusM,seed,ocean,dem)/radiusM);double score=tile.size/std::max(1e-8,(center-observer).length());
+   if(score>threshold)queue.push({score,i});
+  }};
+ for(int f=0;f<6;++f)add({f,0,-1,-1,2,std::uint64_t(f+1)});
+ std::size_t count=6;
+ while(count+3<=budget&&!queue.empty()){
+  auto best=queue.top();queue.pop();live[best.index]=false;Tile parent=nodes[best.index];double half=parent.size*.5;
+  for(int j=0;j<4;++j)add({parent.face,parent.depth+1,parent.u+(j&1)*half,parent.v+(j>>1)*half,half,(parent.id<<3)|std::uint64_t(j+1)});
+  count+=3;
  }
+ std::vector<Tile> tiles;tiles.reserve(count);for(std::size_t i=0;i<nodes.size();++i)if(live[i])tiles.push_back(nodes[i]);
  return tiles;
 }
 SurfaceMesh buildPatch(const Tile& t,double radiusM,unsigned seed,int n,bool ocean,const ElevationGrid* dem){
@@ -134,10 +139,10 @@ std::vector<Tile> readyTerrainFrontier(const std::vector<Tile>& wanted,const std
 }
 Vec SurfaceCamera::radial()const{return position.length()>0?position.unit():Vec{1,0,0};}
 Vec SurfaceCamera::north()const{Vec n=Vec{0,1,0}-radial()*radial().y;if(n.length()<1e-7)n=Vec{0,0,1}-radial()*radial().z;return n.unit();}
-Vec SurfaceCamera::forward()const{Vec n=north(),e=n.cross(radial()).unit();return (n*std::cos(yaw)+e*std::sin(yaw))*std::cos(pitch)+radial()*std::sin(pitch);}
-Vec SurfaceCamera::viewUp()const{Vec n=north(),e=n.cross(radial()).unit();Vec h=n*std::cos(yaw)+e*std::sin(yaw);Vec u=radial()*std::cos(pitch)-h*std::sin(pitch);return u*std::cos(roll)+forward().cross(u).unit()*std::sin(roll);}
+Vec SurfaceCamera::forward()const{if(renderForward)return *renderForward;Vec n=north(),e=n.cross(radial()).unit();return (n*std::cos(yaw)+e*std::sin(yaw))*std::cos(pitch)+radial()*std::sin(pitch);}
+Vec SurfaceCamera::viewUp()const{if(renderUp)return *renderUp;Vec n=north(),e=n.cross(radial()).unit();Vec h=n*std::cos(yaw)+e*std::sin(yaw);Vec u=radial()*std::cos(pitch)-h*std::sin(pitch);return u*std::cos(roll)+forward().cross(u).unit()*std::sin(roll);}
 void SurfaceCamera::alignUp(Vec desired){roll=0;Vec f=forward(),p=desired-f*desired.dot(f);if(p.length()>1e-8)roll=std::atan2(p.dot(f.cross(viewUp()).unit()),p.dot(viewUp()));}
-void SurfaceCamera::reset(double r,unsigned s){if(!(r>0))throw std::range_error("Planet radius");radiusM=r;seed=s;position=Vec{.7,.4,.6}.unit()*(r*3);yaw=0;pitch=-pi/2+.03;roll=0;descending=false;}
+void SurfaceCamera::reset(double r,unsigned s){if(!(r>0))throw std::range_error("Planet radius");renderForward.reset();renderUp.reset();radiusM=r;seed=s;position=Vec{.7,.4,.6}.unit()*(r*3);yaw=0;pitch=-pi/2+.03;roll=0;descending=false;}
 double SurfaceCamera::groundRadius()const{return surfaceRadius(radial(),radiusM,seed,ocean,dem.get());}
 double SurfaceCamera::altitude()const{return position.length()-groundRadius();}
 void SurfaceCamera::clampGround(){Vec d=radial();double floor=surfaceRadius(d,radiusM,seed,ocean,dem.get())+2.;if(position.length()<floor)position=d*floor;}

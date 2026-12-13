@@ -120,7 +120,7 @@ void Renderer::catalog(const std::vector<Object>& objects,const SpatialIndex& sp
  }
 
 }
-void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& atlasCam,double jd,int selected,int w,int h,bool atmosphere,bool clouds,int quality,const Camera* hostCamera){
+void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& atlasCam,double jd,int selected,int w,int h,bool atmosphere,bool clouds,int quality,const Camera* hostCamera,int resolvedBody){
  if(ids.empty())return;
  const Object& first=objects[ids.front()];
  if(exoplanetHost_.empty()||exoplanetHost_.front().id!=first.hostName){
@@ -185,7 +185,7 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
  // Stream only the largest visible disc, avoiding cache churn between
  // neighbouring worlds. Other planets retain their small global maps.
  std::string textureFocus;double bestPixels=64.;
- for(const auto& entry:order){const auto& o=objects[entry.second];Vec p=exoplanetOffsetAt(o,jd);double radius=exoplanetSurface(o).radiusM/metresPerPc;
+ for(const auto& entry:order){if(int(entry.second)==resolvedBody)continue;const auto& o=objects[entry.second];Vec p=exoplanetOffsetAt(o,jd);double radius=exoplanetSurface(o).radiusM/metresPerPc;
   Vec delta=p-cam.position;Vec view{delta.dot(cam.right()),delta.dot(cam.up()),delta.dot(cam.forward())};
   double pixels=radius*focal/std::max(radius,delta.length());
   if(pixels>bestPixels&&bodyBounds(view,radius,w,h)){bestPixels=pixels;textureFocus=o.id;}
@@ -193,6 +193,7 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
  additionalGpu_.virtualFocus(textureFocus);
  for(const auto& entry:order){
   auto id=entry.second;Object o=objects[id];o.position=hostWorld;o.position=exoplanetOffsetAt(o,jd);
+  if(int(id)==resolvedBody){if(auto p=cam.project(o.position,w,h);p&&onscreen(*p,w,h))hits_.push_back({id,p->x,p->y,std::max(12.,exoplanetSurface(o).radiusM/metresPerPc*focal/p->depth)});continue;}
   double radius=exoplanetSurface(o).radiusM/metresPerPc;
   auto detail=std::find_if(localSystemModel_.planets.begin(),localSystemModel_.planets.end(),[&](const auto& p){return p.id==o.id;});
   auto light=systemLight(objects,ids,objects[id],jd);
@@ -218,7 +219,7 @@ void Renderer::exoplanetSystem(const std::vector<Object>& objects,const std::vec
   hits_.push_back({id,p->x,p->y,std::max(12.,double(marker))});
  }
 }
-void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool physical,bool world,std::size_t idOffset,bool traced,const std::vector<Object>* extraObjects,const std::vector<std::size_t>* extraIds,int filter,int selectedCatalog){
+void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool physical,bool world,std::size_t idOffset,bool traced,const std::vector<Object>* extraObjects,const std::vector<std::size_t>* extraIds,int filter,int selectedCatalog,int resolvedBody){
  if(!world)clearHits();
  solarGlareActive_=false;
  auto pos=[&](Vec p){return world?eclipticToWorld(p):p;};
@@ -271,6 +272,7 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
    additionalBody(extraObjects->at(*b.minorId),*b.minorId,cam,selectedCatalog,w,h,major,jd);
    continue;
   }
+  if(b.i==resolvedBody){if(b.projected&&onscreen(b.p,w,h))hits_.push_back({idOffset+std::size_t(b.i),b.p.x,b.p.y,std::max(12.,b.radius)});continue;}
   bool detailed=traced;
   // Solar contrast dims background stars, never the local Sun. The Sun is
   // an actual physical emitter even if the HYG/Gaia page is absent.
