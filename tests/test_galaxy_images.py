@@ -1,5 +1,5 @@
 import unittest
-from scripts.fetch_galaxy_images import seed, image_request, valid_jpeg, legacy_request
+from scripts.fetch_galaxy_images import seed, image_request, valid_jpeg, legacy_request, hips_request, cutout_scale
 
 class GalaxyImageTests(unittest.TestCase):
     def test_seed(self):
@@ -19,6 +19,16 @@ class GalaxyImageTests(unittest.TestCase):
         self.assertIn("layer=ls-dr9", u)
         self.assertIn("pixscale=", u)
         self.assertIn("Legacy Imaging Surveys", source)
+
+    def test_hips_scale(self):
+        o = dict(id="DESI DR1 123", ra=120, dec=20, distance=1e8, z=.03, extent_pc=15000)
+        u, source = hips_request(o)
+        self.assertIn("CDS%2FP%2FDESI-Legacy-Surveys%2FDR10%2Fcolor", u)
+        self.assertIn("DR10", source)
+        self.assertAlmostEqual(cutout_scale(o, u), 1., places=6)
+        o["distance"] = 1e9
+        u, _ = hips_request(o)
+        self.assertGreater(cutout_scale(o, u), 1.)
 
     def test_jpeg(self):
         self.assertFalse(valid_jpeg(b"<html>not an image</html>"))

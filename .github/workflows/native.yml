@@ -5,6 +5,7 @@ on:
     paths:
       - 'native/engine/**'
       - 'scripts/export_native.py'
+      - 'scripts/fetch_galaxy_images.py'
       - 'scripts/fetch_universe.py'
       - 'scripts/fetch_planet_textures.py'
       - 'scripts/verify_planet_bundle.py'
@@ -33,6 +34,7 @@ on:
     paths:
       - 'native/engine/**'
       - 'scripts/export_native.py'
+      - 'scripts/fetch_galaxy_images.py'
       - 'scripts/fetch_universe.py'
       - 'scripts/fetch_planet_textures.py'
       - 'scripts/verify_planet_bundle.py'
@@ -240,6 +242,13 @@ jobs:
         with:
           path: build/universe
           key: native-observed-v1-${{ github.run_id }}
+      - uses: actions/cache/restore@v4
+        id: galaxy-photo-cache
+        with:
+          path: build/native-data/galaxy-images
+          key: native-galaxy-photos-v2-${{ github.run_id }}
+          restore-keys: |
+            native-galaxy-photos-v2-
       - name: Export native data
         run: |
           set -euo pipefail
@@ -278,6 +287,11 @@ jobs:
           python scripts/export_native.py "${args[@]}"
           cp native/engine/assets/deep-objects.tsv build/native-data/deep-objects.tsv
           python scripts/verify_native_bundle.py build/native-data/catalog.tsv --out-dir build/native-data | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@v4
+        if: steps.galaxy-photo-cache.outputs.cache-hit != 'true'
+        with:
+          path: build/native-data/galaxy-images
+          key: native-galaxy-photos-v2-${{ github.run_id }}
       - uses: actions/cache/restore@v4
         id: planet-cache
         with:

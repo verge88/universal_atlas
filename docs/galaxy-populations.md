@@ -114,3 +114,15 @@ cutouts, the original face-on image already contains attenuation: an optional
 inferred thin dust component grows only at oblique viewing angles, and is
 not a measured 3D dust map. The local stellar renderer inherits the atlas's
 animation, photosphere and corona settings. T toggles the modeled dust.
+
+## Image availability and angular scale
+
+CI now tries the CDS HiPS2FITS endpoint for the verified
+`CDS/P/DESI-Legacy-Surveys/DR10/color` collection before the direct Legacy
+Survey and SDSS services. Validated downloads are cached between builds.
+With Pillow installed, blank/flat or undecodable JPEGs are rejected. Each
+cutout also stores a physical-to-angular scale alongside its provenance,
+so CPU density and GPU texture coordinates share the same approximate
+field of view. Actual deprojection and individual foreground-source
+segmentation remain unavailable. Existing cutouts without scale metadata
+use the legacy unit scale.

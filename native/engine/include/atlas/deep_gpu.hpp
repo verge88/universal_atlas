@@ -11,6 +11,7 @@ class DeepGpu {
  StarGpu stars_,localStars_;
  Texture2D photo_{};
  Image photoImage_{};
+ double photoScale_=1.;
  GalaxyProfile profile_{};
  GalaxyPopulation population_;
  GalaxyCatalogIndex observed_;

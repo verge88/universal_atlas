@@ -9,16 +9,22 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, parse_qs, urlsplit
+from io import BytesIO
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 DSS = "https://alasky.cds.unistra.fr/hips-image-services/hips2fits"
 SDSS = "https://skyserver.sdss.org/dr17/SkyServerWS/ImgCutout/getjpeg"
 LEGACY = "https://www.legacysurvey.org/viewer/jpeg-cutout"
+DESI_HIPS = "CDS/P/DESI-Legacy-Surveys/DR10/color"
 FOV = {"Andromeda (M31)": 5, "Triangulum (M33)": 2,
        "Large Magellanic Cloud": 16, "Small Magellanic Cloud": 8,
        "M87": .4, "Centaurus A": 1.5, "M81": .8}
+
+MODEL_RADIUS = {"Andromeda (M31)": 34000, "Triangulum (M33)": 15000,
+                "Large Magellanic Cloud": 7000, "Small Magellanic Cloud": 4300,
+                "M87": 60000, "Centaurus A": 50000, "M81": 25000}
 
 def seed(identifier):
     h = 2166136261
@@ -29,6 +35,53 @@ def seed(identifier):
 def filename(identifier):
     key = "".join(c if c.isascii() and c.isalnum() else "_" for c in identifier)
     return f"{seed(identifier)}-{key}.jpg"
+
+def radius_pc(o):
+    return max(300., min(100000., float(o.get("extent_pc") or
+              MODEL_RADIUS.get(o["id"], 10000 + seed(o["id"]) % 20001))))
+
+def angular_distance(o):
+    # Catalog comoving distance for SDSS/DESI; local nearby objects use their
+    # directly tabulated distances. This is a geometric scale, not a measured size.
+    return max(1., float(o["distance"])/(1+max(0., float(o.get("z", 0) or 0))))
+
+def hips_request(o):
+    fov = math.degrees(2*math.atan(radius_pc(o)/angular_distance(o)))
+    # Bound output to a useful small optical field and sample native survey pixels.
+    fov = max(.008, min(.28, fov))
+    params = dict(hips=DESI_HIPS, width=384, height=384, fov=fov,
+                  projection="TAN", coordsys="icrs",
+                  ra=float(o["ra"]), dec=float(o["dec"]), format="jpg")
+    return DSS+"?"+urlencode(params), "CDS / DESI Legacy Imaging Surveys DR10"
+
+def cutout_scale(o, url):
+    q = parse_qs(urlsplit(url).query)
+    if "fov" in q:
+        half_angle = math.radians(float(q["fov"][0])/2)
+    else:
+        pixels = float(q.get("width", ["512"])[0])
+        arcsec = float(q.get("pixscale", q.get("scale", ["1"]))[0])
+        half_angle = math.radians(pixels*arcsec/7200)
+    return max(.05, min(64., angular_distance(o)*math.tan(half_angle)/radius_pc(o)))
+
+def usable_cutout(data):
+    if not valid_jpeg(data):
+        return False
+    # CI installs Pillow before downloading; standalone stdlib-only installs
+    # retain the old header validation. Reject empty/flat survey cutouts.
+    try:
+        from PIL import Image, ImageStat
+    except ImportError:
+        return True
+    try:
+        with Image.open(BytesIO(data)) as im:
+            im.load()
+            if im.width < 64 or im.height < 64 or im.width > 2048 or im.height > 2048:
+                return False
+            stat = ImageStat.Stat(im.convert("L"))
+            return stat.extrema[0][1] >= 12 and stat.stddev[0] >= .25
+    except (OSError, ValueError):
+        return False
 
 def image_request(o):
     identifier = o["id"]
@@ -41,8 +94,8 @@ def image_request(o):
     if identifier.startswith("SDSS "):
         # Approximate angular field from a synthetic model radius and catalog distance.
         # Not a measured isophotal diameter; angular-diameter distance for flat LCDM.
-        radius = 10000 + seed(identifier) % 20001
-        distance = float(o["distance"])/(1+float(o.get("z", 0)))
+        radius = radius_pc(o)
+        distance = angular_distance(o)
         fov = math.degrees(2*math.atan(radius/max(1., distance)))
         scale = max(.08, min(2., fov*3600/512))
         params = dict(ra=ra, dec=dec, width=512, height=512, scale=scale, opt="")
@@ -54,8 +107,8 @@ def valid_jpeg(data):
 
 def legacy_request(o):
     ra, dec = float(o["ra"]), float(o["dec"])
-    radius = float(o.get("extent_pc") or (10000 + seed(o["id"]) % 20001))
-    distance = float(o["distance"])/(1+float(o.get("z", 0)))
+    radius = radius_pc(o)
+    distance = angular_distance(o)
     fov = math.degrees(2*math.atan(radius/max(1., distance)))
     scale = max(.262, min(2., fov*3600/512))
     params = dict(ra=ra, dec=dec, width=512, height=512,
@@ -64,25 +117,34 @@ def legacy_request(o):
 
 def fetch_one(o, directory, cached=None):
     path = directory / filename(o["id"])
-    if cached and path.exists() and valid_jpeg(path.read_bytes()):
-        return cached
+    scale_path = path.with_suffix(".scale")
+    if cached and path.exists() and usable_cutout(path.read_bytes()):
+        try:
+            scale = cutout_scale(o, cached["url"])
+            scale_path.write_text(f"{scale:.12g}\n", encoding="ascii")
+            return dict(cached, scale=scale)
+        except (KeyError, ValueError, TypeError):
+            pass
     request = image_request(o)
     requests = [request] if request else []
     if o["id"].startswith("SDSS ") or o["id"].startswith("DESI "):
         # The SDSS DR17 cutout database failed in the first CI run.
         # Try the independent Legacy Imaging Surveys before SDSS.
         requests.insert(0, legacy_request(o))
+        requests.insert(0, hips_request(o))
     for url, source in requests:
         try:
             req = Request(url, headers={"User-Agent": "UniversalAtlas/galaxy-images"})
             with urlopen(req, timeout=12) as response:
                 data = response.read(8*1024*1024+1)
-            if not valid_jpeg(data):
+            if not usable_cutout(data):
                 raise ValueError("invalid or oversized JPEG")
             tmp = path.with_suffix(".tmp")
             tmp.write_bytes(data)
             tmp.replace(path)
-            return dict(id=o["id"], filename=path.name, source=source, url=url)
+            scale = cutout_scale(o, url)
+            scale_path.write_text(f"{scale:.12g}\n", encoding="ascii")
+            return dict(id=o["id"], filename=path.name, source=source, url=url, scale=scale)
         except (OSError, ValueError) as e:
             print(f"Galaxy image unavailable: {o['id']} ({source}): {e}", flush=True)
     return None

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <limits>
 #include <numeric>
+#include <fstream>
 #include <stdexcept>
 #include <unordered_set>
 namespace ua {
@@ -11,7 +12,7 @@ namespace {
 constexpr const char* fragment=R"GLSL(#version 330 core
 uniform vec3 observer,viewForward,viewRight,viewUp;
 uniform vec2 viewport;
-uniform float seed,armCount,armWinding,armPhase;
+uniform float seed,armCount,armWinding,armPhase,photoScale;
 uniform int morphology,steps,dustOn,photoOn;
 uniform sampler2D galaxyPhoto,nebulaVolume;
 uniform int nebulaVolumeOn;
@@ -60,7 +61,7 @@ void medium(vec3 p,vec3 ray,out vec3 emission,out float extinction){
   dust=glow*(.5+1.6*n(q*1.7));tint=mix(vec3(.14,.46,1.),vec3(1.,.12,.32),smoothstep(.2,.8,n(q*.7)));
  }
  if(photoOn==1&&morphology<3){
-  vec2 uv=vec2(p.x,p.z)*.5+.5;
+  vec2 uv=vec2(p.x,p.z)*(.5/max(.05,photoScale))+.5;
   if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)))){emission=vec3(0.);extinction=0.;return;}
   vec3 observed=texture(galaxyPhoto,uv).rgb;
   vec3 light=pow(max(observed-vec3(.035),vec3(0.)),vec3(2.2));
@@ -177,13 +178,15 @@ void integer(Shader s,const char* name,int x){SetShaderValue(s,GetShaderLocation
 DeepGpu::~DeepGpu(){if(nebulaVolume_.id)UnloadTexture(nebulaVolume_);if(evolution_.id)UnloadShader(evolution_);if(volume_.id)UnloadShader(volume_);if(photo_.id)UnloadTexture(photo_);if(photoImage_.data)UnloadImage(photoImage_);}
 void DeepGpu::configure(std::string_view id,const std::filesystem::path& data,const Object* catalog){
  if(photo_.id)UnloadTexture(photo_);if(photoImage_.data)UnloadImage(photoImage_);
- photo_={};photoImage_={};profile_=id.empty()?GalaxyProfile{}:galaxyProfile(id);
+ photo_={};photoImage_={};photoScale_=1.;profile_=id.empty()?GalaxyProfile{}:galaxyProfile(id);
  if(catalog&&catalog->kind==Kind::galaxy)profile_=galaxyProfile(*catalog);
  if(!id.empty()&&!data.empty()){
   std::string key;
   for(unsigned char c:id)key+=(c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')?char(c):'_';
   auto path=data/"galaxy-images"/(std::to_string(deepSeed(id))+"-"+key+".jpg");
   if(std::filesystem::exists(path)){
+   auto scalePath=path;scalePath.replace_extension(".scale");std::ifstream scaleFile(scalePath);
+   double scale=1.;if(scaleFile>>scale&&std::isfinite(scale))photoScale_=std::clamp(scale,.05,64.);
    photoImage_=LoadImage(path.string().c_str());
    if(photoImage_.data&&photoImage_.width>0&&photoImage_.height>0){photo_=LoadTextureFromImage(photoImage_);if(photo_.id)SetTextureFilter(photo_,TEXTURE_FILTER_BILINEAR);}
   }
@@ -206,7 +209,7 @@ void DeepGpu::prepare(DeepKind kind,std::uint32_t seed){
  auto p=profile_;p.kind=kind;
  if(photographed()){
   population_.reset(p,seed,[&](Vec v){
-   double u=.5+.5*v.x,t=.5+.5*v.z;if(u<0||u>=1||t<0||t>=1)return 0.;
+   double u=.5+.5*v.x/photoScale_,t=.5+.5*v.z/photoScale_;if(u<0||u>=1||t<0||t>=1)return 0.;
    auto c=GetImageColor(photoImage_,int(u*photoImage_.width),int(t*photoImage_.height));
    double l=(.2126*c.r+.7152*c.g+.0722*c.b)/255.;return std::pow(std::max(0.,l-.035),2.2);
   });
@@ -254,6 +257,7 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
  SetShaderValue(volume_,GetShaderLocation(volume_,"armCount"),&arms,SHADER_UNIFORM_FLOAT);
  SetShaderValue(volume_,GetShaderLocation(volume_,"armWinding"),&winding,SHADER_UNIFORM_FLOAT);
  SetShaderValue(volume_,GetShaderLocation(volume_,"armPhase"),&phase,SHADER_UNIFORM_FLOAT);
+ float imageScale=float(photoScale_);SetShaderValue(volume_,GetShaderLocation(volume_,"photoScale"),&imageScale,SHADER_UNIFORM_FLOAT);
  integer(volume_,"photoOn",photographed()&&kind<DeepKind::cluster?1:0);
  integer(volume_,"morphology",int(kind));integer(volume_,"steps",steps);integer(volume_,"dustOn",dust?1:0);
  BeginShaderMode(volume_);integer(volume_,"nebulaVolumeOn",nebulaVolume_.id?1:0);if(nebulaVolume_.id)SetShaderValueTexture(volume_,GetShaderLocation(volume_,"nebulaVolume"),nebulaVolume_);if(photographed())SetShaderValueTexture(volume_,GetShaderLocation(volume_,"galaxyPhoto"),photo_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();
