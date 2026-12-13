@@ -39,6 +39,7 @@ class DeepGpu {
  std::optional<Object> catalogStar(std::string_view id)const;
  DeepKind morphology()const{return profile_.kind;}
  bool drawEvolution(double mass,double age,double time,int quality,double zoom,bool magneticMap);
+ void stellarSurface(double time,bool detail,bool corona,double activity,int quality){localStars_.surfaceEffects(time,detail,corona,activity);localStars_.plasmaQuality(quality);}
  bool photographed()const{return photo_.id!=0;}
  double radiusPc()const{return profile_.radiusPc;}
  std::uint64_t population()const{return population_.size();}

@@ -66,7 +66,7 @@ int main(){try{
  for(int i=0;i<101;++i){double weight=galaxyLocalWeight(1.+i*.01);check(weight<=lastWeight+1e-12&&weight>=0.&&weight<=1.,"monotone LOD fade");lastWeight=weight;}
  GalaxyCatalogIndex catalogIndex;
  Object realA;realA.id="Catalog A";realA.name="Known star A";realA.kind=Kind::star;realA.source="Gaia";realA.position=frame.worldPosition({.01,0,0});
- Object realB=realA;realB.id="Catalog B";realB.position=realA.position+frame.x*3.;
+ Object realB=realA;realB.id="Catalog B";realB.name="Known star B";realB.position=realA.position+frame.x*3.;
  Object synthetic=realA;synthetic.id="Synthetic";synthetic.source="Procedural / synthetic";
  Object distant=realA;distant.id="Foreground";distant.position={};
  std::vector<Object> catalog{realA,realB,synthetic,distant};catalogIndex.reset(frame,catalog,catalog.size());

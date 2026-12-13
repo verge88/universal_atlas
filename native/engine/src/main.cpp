@@ -1597,6 +1597,7 @@ int main(int argc,char** argv){
     else if(deep&&evolution){if(!deepRenderer.drawEvolution(evolutionMass,evolutionAge,evolutionTime,quality,evolutionZoom,evolutionMagnetic))ua::drawUiText("Evolution shader unavailable",20,h/2,20,ORANGE);}
     else if(deep){
      StarGpu::forceCompatibility(safeLaunch||safeStars||prefs.compatibilityStars);
+     deepRenderer.stellarSurface(stellarClock,prefs.starSurfaceDetail,prefs.starCorona,prefs.starActivity,quality);
      deepRenderer.draw(deepCamera,deepKind,modelSeed,modelCount,raySteps,deepDust,deepStars,deepSystem.empty()?std::string_view{}:std::string_view(deepSystem.front().id));
      if(!deepSystem.empty()){
       renderer.clearHits();

@@ -105,3 +105,12 @@ The Galactic plane uses the ICRS Galactic pole. The separate paged Gaia
 archive, external-galaxy stellar membership, and global PGS/GS identity
 unification are not yet integrated. Survey duplicates already present in
 the input catalog are not cross-matched by this overlay.
+
+## Dust and stellar detail
+
+The procedural spiral now uses a thinner, clumpy dust layer offset from the
+stellar arm ridge, integrated with Beer-Lambert absorption. For observed
+cutouts, the original face-on image already contains attenuation: an optional
+inferred thin dust component grows only at oblique viewing angles, and is
+not a measured 3D dust map. The local stellar renderer inherits the atlas's
+animation, photosphere and corona settings. T toggles the modeled dust.

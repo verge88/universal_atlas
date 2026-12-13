@@ -30,7 +30,7 @@ float nebulaDensity(vec3 p){
  return mix(texture(nebulaVolume,a).r,texture(nebulaVolume,b).r,fract(q.z));
 }
 float fbm(vec3 p){return .58*n(p)+.27*n(p*2.03)+.15*n(p*4.11);}
-void medium(vec3 p,out vec3 emission,out float extinction){
+void medium(vec3 p,vec3 ray,out vec3 emission,out float extinction){
  float r=length(p.xz),y=abs(p.y),s=length(p);
  vec3 q=p*5.+vec3(seed);
  float fog=fbm(q),edge=1.-smoothstep(1.,1.35,s);
@@ -41,7 +41,10 @@ void medium(vec3 p,out vec3 emission,out float extinction){
   float disc=exp(-r*3.2-y*25.)*(1.-smoothstep(.85,1.08,r));
   float bulge=exp(-s*10.);
   glow=disc*(.25+arm*2.4)+bulge*6.;
-  dust=disc*arm*max(0.,fog-.25)*2.8;
+  // A thin, clumpy dust layer offset from the luminous spiral ridge.
+  float dustLane=pow(.5+.5*cos(armCount*(atan(p.z,p.x)-armWinding*r)+armPhase-.48),9.);
+  float clouds=smoothstep(.22,.74,fbm(q*2.7+vec3(3.,7.,1.)));
+  dust=exp(-r*2.8-y*65.)*dustLane*(.28+clouds*2.1)*3.;
   tint=mix(vec3(.44,.62,1.),vec3(1.,.72,.38),exp(-r*5.));
  }else if(morphology==1){
   float ell=length(p/vec3(.74,.38,.55));
@@ -62,8 +65,16 @@ void medium(vec3 p,out vec3 emission,out float extinction){
   vec3 observed=texture(galaxyPhoto,uv).rgb;
   vec3 light=pow(max(observed-vec3(.035),vec3(0.)),vec3(2.2));
   float depth=morphology==1?.23:.09;
-  emission=light*exp(-y/depth)/(2.*depth)*2.5;
-  extinction=0.;return;
+  float vertical=exp(-y/depth);
+  // A bounded inferred dust component only for oblique views: the original
+  // face-on column already contains the observed attenuation.
+  float inclination=1.-abs(ray.y);
+  float luminance=dot(light,vec3(.2126,.7152,.0722));
+  float lane=pow(max(0.,1.-luminance*3.),2.)*smoothstep(.2,.8,fog);
+  float thin=exp(-y/max(.015,depth*.24));
+  float inferredDust=(morphology==1?.10:.70)*lane*thin*inclination;
+  emission=light*vertical/(2.*depth)*2.5*edge;
+  extinction=dustOn==1?inferredDust*edge:0.;return;
  }
  emission=tint*glow*edge;extinction=(dustOn==1?dust:0.)*edge;
 }
@@ -76,10 +87,10 @@ void main(){
  if(h>=0.){
   float a=max(0.,-b-sqrt(h)),e=-b+sqrt(h);
   if(e>a){
-   float ds=(e-a)/float(steps);
+   float ds=(e-a)/float(max(1,steps));
    for(int i=0;i<80;i++){
     if(i>=steps||trans<.005)break;
-    vec3 emit;float sigma;medium(observer+d*(a+(float(i)+.5)*ds),emit,sigma);
+    vec3 emit;float sigma;medium(observer+d*(a+(float(i)+.5)*ds),d,emit,sigma);
     float absorb=exp(-sigma*ds);
     col+=trans*emit*(sigma>1e-5?(1.-absorb)/sigma:ds);trans*=absorb;
    }
