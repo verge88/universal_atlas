@@ -272,7 +272,9 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
    additionalBody(extraObjects->at(*b.minorId),*b.minorId,cam,selectedCatalog,w,h,major,jd);
    continue;
   }
-  if(b.i==resolvedBody){if(b.projected&&onscreen(b.p,w,h))hits_.push_back({idOffset+std::size_t(b.i),b.p.x,b.p.y,std::max(12.,b.radius)});continue;}
+  // Zero is the Sun's body ID, but nearestSolar() returns zero when no
+  // solid planet is resolved. Never omit the Sun as a terrain body.
+  if(b.i>0&&b.i==resolvedBody){if(b.projected&&onscreen(b.p,w,h))hits_.push_back({idOffset+std::size_t(b.i),b.p.x,b.p.y,std::max(12.,b.radius)});continue;}
   bool detailed=traced;
   // Solar contrast dims background stars, never the local Sun. The Sun is
   // an actual physical emitter even if the HYG/Gaia page is absent.
@@ -280,7 +282,7 @@ void Renderer::solar(const Camera& cam,double jd,int selected,int w,int h,bool p
    bool visible=b.projected&&onscreen(b.p,w,h);
    bool resolved=resolvedStellarVisible(cam,b.position,b.worldRadius,w,h);
    bool inside=spaceWeather_&&starHalos_&&(cam.position-b.position).length()<2.4*b.worldRadius;
-   if((!traced&&(resolved||inside||b.actual>=2||(starHalos_&&visible)))||(traced&&starHalos_&&visible)){
+   if((!traced&&(resolved||inside||b.actual>=2||visible))||(traced&&starHalos_&&visible)){
     static const std::vector<Object> solarEmitter=[](){
      Object o;o.id="Sun";o.name="Sun";o.kind=Kind::star;o.position={};o.absoluteMagnitude=4.83;o.luminositySolar=1.;o.colorIndex=.65;o.radiusKm=solarRadiusKm;
      return std::vector<Object>{o};

@@ -413,6 +413,21 @@ int main(int argc,char** argv){
     double plain=solarFrame(false,"native-smoke-solar-glare-off.png");
     TraceLog(LOG_INFO,"Solar contrast glare: active=%d on=%.2f off=%.2f",int(active),glow,plain);
     ok=ok&&active&&!renderer.solarGlareActive()&&glow>plain+8.;
+    // Regression: the interactive caller previously passed 0 (no resolved
+    // terrain) as resolvedBody, which skipped the Sun's body ID entirely.
+    // Reproduce the reported outer Solar-system distance with bloom disabled.
+    camera.position={21.55/pcAu,0,0};camera.lookAt({});
+    renderer.stellarPhotography(0.,false,false,-4.,true,false);
+    BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);renderer.clearHits();
+    renderer.solar(camera,j2000,-1,720,480,true,true,100,false,nullptr,nullptr,0,-1,0);
+    EndTextureMode();EndDrawing();
+    auto sunPick=renderer.pick(360,240);
+    Image outerSun=LoadImageFromTexture(target.texture);
+    double peak=0.;
+    if(outerSun.data){for(int y=236;y<=244;++y)for(int x=356;x<=364;++x){auto p=GetImageColor(outerSun,x,y);peak=std::max(peak,double(p.r)+p.g+p.b);}
+     ImageFlipVertical(&outerSun);ExportImage(outerSun,"native-smoke-outer-solar-sun.png");UnloadImage(outerSun);}
+    TraceLog(LOG_INFO,"Outer Solar Sun: center peak=%.0f pick=%d",peak,sunPick?int(*sunPick):-1);
+    ok=ok&&peak>60.&&sunPick&&*sunPick==100;
     UnloadRenderTexture(target);
    }
    ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Orbital occlusion pixel/picking regression");
@@ -1733,7 +1748,7 @@ int main(int argc,char** argv){
       try{traced=pathRenderer.draw(cam,jd,prefs.pathBounces,prefs.pathScale,prefs.reflectedLight,prefs.autoExposure,prefs.exposure,selected>=offset?selected-offset:-1,emitters,prefs.virtualTextures&&!safeLaunch,prefs.textureCacheMiB,prefs.atmosphere,quality,prefs.clouds,prefs.nightInspection,prefs.starCorona,stellarClock,prefs.starActivity);}catch(const std::exception& e){TraceLog(LOG_WARNING,"Path tracing exception: %s",e.what());}
       if(!traced){prefs.pathTracing=false;notice="Path tracing unavailable; raster fallback";}
      }
-     if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset),traced,&objects,&extraIds,filter,selected<offset?selected:-1,resolvedSolar);
+     if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset),traced,&objects,&extraIds,filter,selected<offset?selected:-1,resolvedSolar>0?resolvedSolar:-1);
      if(resolvedSolar){
       prepareSolarView(resolvedSolar);PlanetEffects view;view.profile=resolvedSolar;view.atmosphere=prefs.atmosphere;view.clouds=prefs.clouds;view.actualSun=worldToBody(bodyCenter(resolvedSolar)*-1.,resolvedSolar,jd).unit();view.clock=exoWeatherClock(jd);view.cloudSamples=quality==0?8:quality==1?20:40;
       view.lighting=solarLighting(resolvedSolar,jd,prefs.reflectedLight,prefs.autoExposure,emitters);for(auto& light:view.lighting.extra)light.direction=spinVector(light.direction,bodySpin(resolvedSolar,jd));

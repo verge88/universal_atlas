@@ -187,3 +187,11 @@ entire sphere in one frame; guided flights retain their existing target.
 The query operates on the bounded visible-local cache, so it cannot detect
 all unstreamed stars during an arbitrarily large interstellar jump. The
 observer's speed is reduced on entry to preserve local controllability.
+
+## Solar-system regression fix
+
+The solid-terrain selection uses zero for 'no terrain', which previously
+collided with the Sun's orbital body ID. The orbital renderer now accepts
+only positive body IDs for terrain omission and always renders a visible
+unresolved solar photosphere independently of the bloom toggle. The optional
+OpenGL regression includes a 21.55 AU view with the old zero sentinel.
