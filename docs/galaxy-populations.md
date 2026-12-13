@@ -140,3 +140,14 @@ its page leaves the working set. Its pinned position is the selected epoch
 snapshot. The archive is still a finite downloaded sample, not the entire
 Gaia database; cross-release astrophysical source matching and globally
 persistent masks for unloaded pages remain future work.
+
+## Galaxy-qualified navigation addresses
+
+Use the global search field (/) with e.g. `Andromeda (M31)::12345678901`
+to enter the specified galaxy and approach its virtual star directly. In the
+galaxy view Y copies the selected procedural star's qualified address.
+Procedural overview samples are also pickable. This resolves ambiguity
+between local GS IDs without changing legacy IDs or system seeds. The
+address is deterministic for the same catalog/profile/image dataset;
+changes to photo weighting, model versions or masks may change its position
+or availability. PGS sector IDs are still separate.

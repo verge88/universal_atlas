@@ -78,5 +78,9 @@ int main(){try{
  check(catalogIndex.find(catalog,"known star a")->index==0&&!catalogIndex.find(catalog,"Synthetic"),"catalog name preserves original identity");
  Object mw;mw.id="Milky Way";mw.position=cartesian(266.416817,-29.007825,8000.);
  auto home=galaxyFrame(mw,15330.);check(home.y.dot(cartesian(192.85948,27.12825,1.))>.999999,"Milky Way plane");
+ auto address=parseGalaxyAddress("Andromeda (M31)::999999999999");
+ check(address&&address->galaxy=="Andromeda (M31)"&&address->index==999999999999ULL,"qualified 64-bit address");
+ check(formatGalaxyAddress(address->galaxy,address->index)=="Andromeda (M31)::999999999999","address roundtrip");
+ check(!parseGalaxyAddress("::42")&&!parseGalaxyAddress("M31::-1")&&!parseGalaxyAddress("M31::42x")&&!parseGalaxyAddress("M31::18446744073709551616"),"invalid qualified addresses");
  std::cout<<"Galaxy population tests passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

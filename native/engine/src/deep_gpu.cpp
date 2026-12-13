@@ -251,11 +251,17 @@ std::optional<Object> DeepGpu::nearest(const Camera& cam)const{
  return best;
 }
 std::optional<Object> DeepGpu::pick(const Camera& cam,double x,double y,int w,int h)const{
- if(!localValid_)return {};
  Camera c=cam;c.position=c.position*profile_.radiusPc;
- const Object* best=nullptr;double d=18.;
- for(const auto& o:local_)if(auto p=c.project(o.position,w,h)){double r=std::hypot(p->x-x,p->y-y);if(r<d){best=&o;d=r;}}
- if(best)return *best;return {};
+ std::optional<Object> best;double d=18.;
+ if(localValid_)for(const auto& o:local_)if(auto p=c.project(o.position,w,h)){double r=std::hypot(p->x-x,p->y-y);if(r<d){best=o;d=r;}}
+ // Overview points are the same virtual IDs in normalized units. Convert
+ // the selected sample back to physical parsecs before flight.
+ if(population_.size()&&!photographed()&&galaxyLocalWeight(cam.position.length())<1.)
+  for(const auto& o:points_)if(auto p=cam.project(o.position,w,h)){
+   double r=std::hypot(p->x-x,p->y-y);
+   if(r<d&&!occupied(o.position*profile_.radiusPc)){best=o;best->position=o.position*profile_.radiusPc;d=r;}
+  }
+ return best;
 }
 bool DeepGpu::drawEvolution(double mass,double age,double time,int quality,double zoom,bool magneticMap){
  if(evolutionFailed_)return false;

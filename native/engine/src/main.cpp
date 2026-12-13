@@ -742,7 +742,7 @@ int main(int argc,char** argv){
    ScienceInstaller science(std::filesystem::path(GetApplicationDirectory()).lexically_normal(),!smoke&&!inputTest&&!safeLaunch);
    bool sciencePanel=science.prompt();
    double stellarClock=0;
-   Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false,evolutionMagnetic=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight,deepFlight;std::optional<Object> deepTarget;std::optional<GalaxyFrame> deepFrame;std::vector<Object> deepSystem;std::vector<std::size_t> deepSystemIds;ua::Camera deepSystemCam;Flight deepSystemFlight;int deepBody=0;double deepSystemLimit=0;int deepPlanetId=-1,deepRadial=0,deepPendingLand=-1;std::optional<ExoSurface> deepPlanetModel;ua::Camera deepPlanetCam;SurfaceCamera deepPlanetView;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
+   Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false,evolutionMagnetic=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight,deepFlight;std::optional<Object> deepTarget;std::optional<GalaxyFrame> deepFrame;std::string deepGalaxyId;std::vector<Object> deepSystem;std::vector<std::size_t> deepSystemIds;ua::Camera deepSystemCam;Flight deepSystemFlight;int deepBody=0;double deepSystemLimit=0;int deepPlanetId=-1,deepRadial=0,deepPendingLand=-1;std::optional<ExoSurface> deepPlanetModel;ua::Camera deepPlanetCam;SurfaceCamera deepPlanetView;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
    int selected=-1,filter=0,frames=0,lastTemporalFrame=-2;ClickDrag sceneDrag;InspectorState inspector;std::string inspectorHost;int inspectorPrimary=-1;bool orbitZoom=false;int navExo=-1,pendingExo=-1,radialTarget=-1,radialFlight=0;ua::Camera localExo;Vec pendingOffset{};bool pendingInspect=false,localFlightActive=false;std::string activeHost;std::size_t budget=32768;std::string search,notice;
    // Solar-system picking IDs are disjoint from the bounded, replaceable
    // catalog tail. Never infer them from the current resident object count.
@@ -932,8 +932,8 @@ int main(int argc,char** argv){
     if(deep&&!evolution)return;
     evolution=false;
     if(terrain)leaveTerrain();
-    black=false;deep=true;flight.cancel();renderer.clearHits();notice.clear();deepKind=DeepKind::spiral;modelSeed=42;deepDust=prefs.dust;deepStars=prefs.modelStars;modelLabel="Generic synthetic model";deepRenderer.configure("",{});deepTarget.reset();deepFlight.cancel();deepFrame.reset();clearDeepSystem();
-    if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];if(extendedObject(o.kind)){modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;if(o.kind==Kind::nebula)deepKind=DeepKind::nebula;else if(o.kind==Kind::cluster||o.kind==Kind::galaxyCluster)deepKind=DeepKind::cluster;else if(o.kind==Kind::galaxy){deepRenderer.configure(o.id,catalogPath.parent_path(),&o);deepKind=deepRenderer.morphology();deepFrame=galaxyFrame(o,deepRenderer.radiusPc());
+    black=false;deep=true;flight.cancel();renderer.clearHits();notice.clear();deepKind=DeepKind::spiral;modelSeed=42;deepDust=prefs.dust;deepStars=prefs.modelStars;modelLabel="Generic synthetic model";deepRenderer.configure("",{});deepTarget.reset();deepFlight.cancel();deepFrame.reset();deepGalaxyId.clear();clearDeepSystem();
+    if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];if(extendedObject(o.kind)){modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;if(o.kind==Kind::nebula)deepKind=DeepKind::nebula;else if(o.kind==Kind::cluster||o.kind==Kind::galaxyCluster)deepKind=DeepKind::cluster;else if(o.kind==Kind::galaxy){deepRenderer.configure(o.id,catalogPath.parent_path(),&o);deepKind=deepRenderer.morphology();deepFrame=galaxyFrame(o,deepRenderer.radiusPc());deepGalaxyId=o.id;
      // HYG/Gaia are heliocentric Milky Way surveys; do not infer membership
      // of a foreground/background star in an external galaxy from projection.
      if(o.id=="Milky Way")deepRenderer.attachCatalog(*deepFrame,objects,observedCount);
@@ -948,7 +948,7 @@ int main(int argc,char** argv){
    };
    auto leaveDeep=[&](bool forceOutside){
     if(deep&&!evolution&&deepFrame)cam=galaxyExitCamera(*deepFrame,deepCamera,forceOutside);
-    deepFrame.reset();deepTarget.reset();deepFlight.cancel();clearDeepSystem();deep=false;evolution=false;renderer.clearHits();
+    deepFrame.reset();deepGalaxyId.clear();deepTarget.reset();deepFlight.cancel();clearDeepSystem();deep=false;evolution=false;renderer.clearHits();
    };
    auto flyDeepStar=[&](const Object& o){
     if(!isProcedural(o)&&deepFrame){
@@ -966,6 +966,20 @@ int main(int argc,char** argv){
     double d=radius>0?std::max(1e-14,4*radius/scale):1./(pcAu*scale);
     Vec direction=(deepCamera.position-target).unit();if(direction.length()==0)direction={0,0,1};
     deepFlight.start(deepCamera,target+direction*d,target,d*.2,3);
+   };
+   auto openGalaxyAddress=[&](const GalaxyAddress& address){
+    if(!prefs.proceduralUniverse){notice="Enable procedural universe for GS addresses";return;}
+    auto q=lowercase(address.galaxy);
+    auto it=std::find_if(objects.begin(),objects.end(),[&](const Object& o){return o.kind==Kind::galaxy&&lowercase(o.id)==q;});
+    if(it==objects.end())it=std::find_if(objects.begin(),objects.end(),[&](const Object& o){return o.kind==Kind::galaxy&&lowercase(o.name)==q;});
+    if(it==objects.end()){notice="Galaxy not found";return;}
+    int index=int(it-objects.begin());
+    if(!deep||evolution||deepGalaxyId!=it->id){
+     if(deep)leaveDeep(false);selected=index;filter=0;enterDeep();
+    }
+    deepRenderer.preparePopulation(deepKind,modelSeed);
+    if(auto star=deepRenderer.address(address.index)){flyDeepStar(*star);notice.clear();}
+    else notice="Invalid or catalog-occupied galaxy star ID";
    };
    auto acquireDeepSystem=[&]{
     if(!deepTarget||!isProcedural(*deepTarget)||!deepSystem.empty()||deepFlight.active||deepKind>=DeepKind::cluster)return;
@@ -1188,10 +1202,11 @@ int main(int argc,char** argv){
     if(IsKeyPressed(KEY_B)&&!searching){if(black){black=false;renderer.clearHits();}else if(deep){if(!evolution&&!deepSystem.empty()){if(!ascendDeepPlanet())exitDeepSystem(true);}else leaveDeep(true);}else if(terrain)leaveTerrain();else ascend();}
     if(IsKeyPressed(KEY_SLASH)){searching=true;search.clear();notice.clear();while(GetCharPressed()>0){}}
     if(searching){
-     int c;while((c=GetCharPressed())>0)if(c>=32&&c<=126&&search.size()<100)search+=char(c);
+     int c;while((c=GetCharPressed())>0)if(c>=32&&c<=126&&search.size()<240)search+=char(c);
      if(IsKeyPressed(KEY_BACKSPACE)&&!search.empty())search.pop_back();
      if(IsKeyPressed(KEY_ENTER)){searching=false;
-      if(deep&&!evolution&&deepKind<DeepKind::cluster){
+      if(auto address=parseGalaxyAddress(search))openGalaxyAddress(*address);
+      else if(deep&&!evolution&&deepKind<DeepKind::cluster){
        if(auto known=deepRenderer.catalogStar(search)){flyDeepStar(*known);notice.clear();}
        else try{auto s=search;auto pos=s.rfind('-');if(s.rfind("GS-",0)==0&&pos!=std::string::npos)s=s.substr(pos+1);std::size_t used=0;auto id=std::stoull(s,&used);
         auto o=used==s.size()&&s[0]!='-'?deepRenderer.address(id):std::nullopt;
@@ -1317,7 +1332,7 @@ int main(int argc,char** argv){
      }else if(deep){
       if(IsKeyPressed(KEY_M)||IsKeyPressed(KEY_N)){
        if(IsKeyPressed(KEY_M))deepKind=DeepKind((int(deepKind)+1)%5);else ++modelSeed;
-       deepRenderer.configure("",{});deepTarget.reset();deepFlight.cancel();deepFrame.reset();modelLabel="Generic synthetic model";
+       deepRenderer.configure("",{});deepTarget.reset();deepFlight.cancel();deepFrame.reset();deepGalaxyId.clear();modelLabel="Generic synthetic model";
       }
       if(deepKind<DeepKind::cluster){
        if(deepStars&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){auto p=GetMousePosition();if(!hud||p.x/uiZoom>370||p.y/uiZoom>320){auto hit=deepRenderer.pick(deepCamera,p.x,p.y,GetScreenWidth(),GetScreenHeight());if(hit)deepTarget=*hit;}}
@@ -1750,7 +1765,14 @@ int main(int argc,char** argv){
       uiText("M morphology | N seed | T dust",24,225,13,LIGHTGRAY);
       uiText("C stars | X count | L quality | O reset",24,246,13,LIGHTGRAY);
       uiText(deepFrame?"B exit galaxy | WASD QE fly | RMB look":"B return | WASD QE fly | RMB look",24,267,13,SKYBLUE);
-      if(deepKind<DeepKind::cluster){uiText("Click star / F approach / / enter star ID",24,288,13,SKYBLUE);if(deepTarget)uiText((deepTarget->id+(isProcedural(*deepTarget)?" / model":" / observed")).c_str(),24,309,13,LIGHTGRAY);else if(deepRenderer.observedCount())uiText(TextFormat("%zu catalog | %zu Gaia page stars",deepRenderer.observedCount(),deepRenderer.archiveCount()),24,309,13,LIGHTGRAY);if(!notice.empty())uiText(notice.c_str(),24,330,13,ORANGE);}
+      if(deepKind<DeepKind::cluster){uiText("Click / F approach / / search / Y copy ID",24,288,13,SKYBLUE);if(deepTarget){
+       std::string label=deepTarget->id;
+       if(isProcedural(*deepTarget)&&!deepGalaxyId.empty()){
+        auto split=label.rfind('-');if(split!=std::string::npos)label=deepGalaxyId+"::"+label.substr(split+1);
+        if(IsKeyPressed(KEY_Y))SetClipboardText(label.c_str());
+       }
+       uiText(inspector_ui::fit(label+(isProcedural(*deepTarget)?" / model":" / observed"),330,13).c_str(),24,309,13,LIGHTGRAY);
+      }else if(deepRenderer.observedCount())uiText(TextFormat("%zu catalog | %zu Gaia page stars",deepRenderer.observedCount(),deepRenderer.archiveCount()),24,309,13,LIGHTGRAY);if(!notice.empty())uiText(notice.c_str(),24,330,13,ORANGE);}
      }else if(terrain){
       uiText(TextFormat("Altitude: %.2f m | seed %u",surface.altitude(),surface.seed),24,183,14,SKYBLUE);
       if(effects.exoplanet){

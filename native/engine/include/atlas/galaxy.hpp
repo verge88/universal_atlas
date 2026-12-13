@@ -51,6 +51,9 @@ class GalaxyCatalogIndex {
  std::vector<GalaxyCatalogPoint> nearby(Vec observer,std::size_t budget,double radiusPc)const;
  std::optional<GalaxyCatalogPoint> find(const std::vector<Object>& catalog,std::string_view id)const;
 };
+struct GalaxyAddress {std::string galaxy;std::uint64_t index;};
+std::optional<GalaxyAddress> parseGalaxyAddress(std::string_view text);
+std::string formatGalaxyAddress(std::string_view galaxy,std::uint64_t index);
 class GalaxyPopulation {
  struct Cell {Vec center;std::uint64_t begin,count;};
  std::vector<Cell> cells_;

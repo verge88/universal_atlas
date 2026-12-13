@@ -3,6 +3,7 @@
 #include "atlas/system_model.hpp"
 #include "atlas/exoplanet.hpp"
 #include <algorithm>
+#include <charconv>
 #include <queue>
 #include <stdexcept>
 namespace ua {
@@ -197,6 +198,17 @@ std::optional<GalaxyCatalogPoint> GalaxyCatalogIndex::find(const std::vector<Obj
  for(const auto& p:points_)if(p.index<catalog.size()&&lowercase(catalog[p.index].id)==q)return p;
  for(const auto& p:points_)if(p.index<catalog.size()&&lowercase(catalog[p.index].name)==q)return p;
  return {};
+}
+std::optional<GalaxyAddress> parseGalaxyAddress(std::string_view text){
+ auto delimiter=text.rfind("::");
+ if(delimiter==std::string_view::npos||delimiter==0||delimiter+2==text.size())return {};
+ auto digits=text.substr(delimiter+2);std::uint64_t n=0;
+ auto parsed=std::from_chars(digits.data(),digits.data()+digits.size(),n);
+ if(parsed.ec!=std::errc{}||parsed.ptr!=digits.data()+digits.size())return {};
+ return GalaxyAddress{std::string(text.substr(0,delimiter)),n};
+}
+std::string formatGalaxyAddress(std::string_view galaxy,std::uint64_t index){
+ return std::string(galaxy)+"::"+std::to_string(index);
 }
 void GalaxyPopulation::reset(GalaxyProfile profile,std::uint32_t seed,const std::function<double(Vec)>& photo){
  if(!std::isfinite(profile.radiusPc)||profile.radiusPc<=0||!profile.population||profile.population>10000000000000ULL)throw std::range_error("Galaxy profile");

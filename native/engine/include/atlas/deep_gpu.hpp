@@ -41,6 +41,7 @@ class DeepGpu {
  DeepGpu(const DeepGpu&)=delete;
  DeepGpu& operator=(const DeepGpu&)=delete;
  void configure(std::string_view id,const std::filesystem::path& data,const Object* catalog=nullptr);
+ void preparePopulation(DeepKind kind,std::uint32_t seed){if(kind<DeepKind::cluster)prepare(kind,seed);}
  void attachCatalog(const GalaxyFrame& frame,const std::vector<Object>& catalog,std::size_t count);
  void updateArchive(const GalaxyFrame& frame,const std::vector<Object>& stars,int generation);
  void pinObserved(std::optional<Object> star);
