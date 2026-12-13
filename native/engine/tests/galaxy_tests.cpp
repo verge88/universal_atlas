@@ -1,0 +1,18 @@
+#include "atlas/galaxy.hpp"
+#include <stdexcept>
+#include <iostream>
+using namespace ua;
+void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
+int main(){try{
+ GalaxyPopulation g;auto p=galaxyProfile("Andromeda (M31)");g.reset(p,42);
+ check(g.size()==1000000000000ULL,"64-bit population");
+ auto last=g.star(g.size()-1),first=g.star(0);
+ check(last.id!=first.id&&last.luminositySolar>0,"addressable stars");
+ auto local=g.nearby({},512);check(local.size()==512,"bounded local query");
+ for(auto& s:local){auto id=std::stoull(s.id.substr(s.id.rfind('-')+1));check((g.star(id).position-s.position).length()==0,"stable streamed identity");}
+ auto near=g.nearby(local.front().position,1);check(near.front().id==local.front().id,"revisit star");
+ auto before=g.star(12345678901ULL);g.reset(p,42);check((before.position-g.star(12345678901ULL).position).length()==0,"reproducible");
+ g.reset(p,42,[](Vec v){return v.x>0?1.:0.;});check(g.size()==p.population,"photo preserves population");
+ bool rejected=false;try{g.star(g.size());}catch(const std::out_of_range&){rejected=true;}check(rejected,"invalid id");
+ std::cout<<"Galaxy population tests passed\n";return 0;
+ }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
