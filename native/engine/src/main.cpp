@@ -479,7 +479,13 @@ int main(int argc,char** argv){
       picked=actual&&(actual->position-hit->position).length()<1e-8;
      }
     }
-    TraceLog(LOG_INFO,"Galaxy seam and picking: match=%d pick=%d",int(seam),int(picked));
+    // Hidden star layers must never leave invisible selectable points.
+    BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);
+    explorer.draw(localEye,explorer.morphology(),deepSeed(fixture.id),sampleCount,steps,true,false,{},true);
+    EndTextureMode();EndDrawing();
+    bool hidden=!explorer.pick(localEye,360,240,720,480);
+    TraceLog(LOG_INFO,"Galaxy seam and picking: match=%d pick=%d hidden=%d",int(seam),int(picked),int(hidden));
+    ok=ok&&hidden;
     ok=ok&&seam&&picked;
     UnloadRenderTexture(target);
    }
@@ -1006,7 +1012,7 @@ int main(int argc,char** argv){
      Vec d=deepSystemCam.position.unit();if(d.length()==0)d={0,0,1};
      deepSystemCam.position=d*(deepSystemLimit*1.6);deepSystemCam.speed=deepSystemLimit*.2;deepSystemCam.lookAt({});
     }
-    syncDeepSystem();clearDeepSystem();deepTarget.reset();notice.clear();
+    syncDeepSystem();clearDeepSystem();deepTarget.reset();deepRenderer.pinTarget(std::nullopt);notice.clear();
    };
    auto enterDeep=[&](bool continuous=false){
     if(deep&&!evolution)return;
@@ -1041,7 +1047,7 @@ int main(int argc,char** argv){
      }
     }
     if(!deepSystem.empty()){syncDeepSystem();clearDeepSystem();}
-    deepRenderer.pinObserved(isProcedural(o)?std::nullopt:std::optional<Object>(o));
+    deepRenderer.pinTarget(o);
     deepTarget=o;double scale=deepRenderer.radiusPc();
     Vec target=o.position/scale;double radius=estimatedRadiusPc(o);
     double d=radius>0?std::max(1e-14,4*radius/scale):1./(pcAu*scale);
@@ -1442,7 +1448,7 @@ int main(int argc,char** argv){
           (notice.empty()||x>370||y<375||y>417));
         if(inScene){
          if(auto hit=deepRenderer.pick(deepCamera,p.x,p.y,w,h)){
-          deepFlight.cancel();deepTarget=*hit;deepRenderer.pinObserved(isProcedural(*hit)?std::nullopt:hit);notice.clear();
+          deepFlight.cancel();deepTarget=*hit;deepRenderer.pinTarget(hit);notice.clear();
          }else notice="No star under cursor; click a visible point or press F for nearest";
         }
        }
@@ -1451,7 +1457,7 @@ int main(int argc,char** argv){
       if(IsKeyPressed(KEY_T))prefs.dust=deepDust=!deepDust;
       if(IsKeyPressed(KEY_C))prefs.modelStars=deepStars=!deepStars;
       if(IsKeyPressed(KEY_X))modelCount=modelCount==8192?32768:modelCount==32768?65536:8192;
-      if(IsKeyPressed(KEY_O)){deepFlight.cancel();deepTarget.reset();deepRenderer.pinObserved(std::nullopt);deepCamera.position=deepRenderer.photographed()?Vec{0,2.4,.01}:Vec{.4,1.3,2.4};deepCamera.lookAt({});deepCamera.speed=.6;}
+      if(IsKeyPressed(KEY_O)){deepFlight.cancel();deepTarget.reset();deepRenderer.pinTarget(std::nullopt);deepCamera.position=deepRenderer.photographed()?Vec{0,2.4,.01}:Vec{.4,1.3,2.4};deepCamera.lookAt({});deepCamera.speed=.6;}
       if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))deepCamera.turn(delta.x,delta.y);
       deepCamera.speed=std::clamp(deepCamera.speed*std::exp(wheel*.25),1e-16,4.);
       if(wheel||IsMouseButtonDown(MOUSE_BUTTON_RIGHT)||IsKeyDown(KEY_W)||IsKeyDown(KEY_S)||IsKeyDown(KEY_A)||IsKeyDown(KEY_D)||IsKeyDown(KEY_Q)||IsKeyDown(KEY_E))deepFlight.cancel();
@@ -1461,7 +1467,7 @@ int main(int argc,char** argv){
       deepFlight.advance(deepCamera,dt);
       if(!guided&&prefs.proceduralUniverse&&deepKind<DeepKind::cluster){
        if(auto arrival=deepRenderer.systemEntry(previousDeepPosition,deepCamera.position)){
-        deepTarget=arrival->first;deepRenderer.pinObserved(std::nullopt);
+        deepTarget=arrival->first;deepRenderer.pinTarget(deepTarget);
         // Keep the entry just inside the sphere in local physical units,
         // preserving the approach direction and preventing a fast crossing.
         Vec hit=previousDeepPosition+(deepCamera.position-previousDeepPosition)*arrival->second;

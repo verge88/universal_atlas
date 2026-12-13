@@ -224,3 +224,9 @@ native-smoke-galaxy-atlas.png and native-smoke-galaxy-local.png.
 The galaxy/Sun pixel test is now a separate `--galaxy-regression` command,
 so it can run independently from the expensive older orbital test suite.
 Version 0.11.7 identifies the regression-fix build in the title and HUD.
+
+Picking now uses the exact submitted overview/local draw lists and recovers
+canonical GS positions. Selected procedural targets are pinned in the
+working set until deselected, preventing LOD cache turnover from losing
+the target during approach. An explicitly pinned target survives a later
+archive mask update; it is still identified as synthetic.

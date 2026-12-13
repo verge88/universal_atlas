@@ -19,8 +19,8 @@ class DeepGpu {
  std::vector<Object> archive_;
  std::unordered_set<std::string> residentIds_;
  int archiveGeneration_=-2;
- std::optional<Object> pinnedObserved_;
- bool occupied(Vec p)const{return observed_.occupied(p)||archiveIndex_.occupied(p)||(pinnedObserved_&&(p-pinnedObserved_->position).length()<=2.);}
+ std::optional<Object> pinnedTarget_;
+ bool occupied(Vec p)const{return observed_.occupied(p)||archiveIndex_.occupied(p)||(pinnedTarget_&&!isProcedural(*pinnedTarget_)&&(p-pinnedTarget_->position).length()<=2.);}
  const std::vector<Object>* catalog_=nullptr;
  Object observedObject(const GalaxyCatalogPoint& point)const;
  std::vector<Object> local_;
@@ -31,7 +31,8 @@ class DeepGpu {
  DeepKind populationKind_=DeepKind::nebula;
  void prepare(DeepKind kind,std::uint32_t seed);
  std::vector<Object> points_;
- std::vector<std::size_t> ids_;
+ std::vector<std::size_t> ids_,drawnOverview_,drawnLocal_;
+ std::vector<std::uint64_t> overviewStarIds_;
  DeepKind kind_=DeepKind::spiral;
  std::uint32_t seed_=42;
  std::size_t count_=0;
@@ -44,7 +45,7 @@ class DeepGpu {
  void preparePopulation(DeepKind kind,std::uint32_t seed){if(kind<DeepKind::cluster)prepare(kind,seed);}
  void attachCatalog(const GalaxyFrame& frame,const std::vector<Object>& catalog,std::size_t count);
  void updateArchive(const GalaxyFrame& frame,const std::vector<Object>& stars,int generation);
- void pinObserved(std::optional<Object> star);
+ void pinTarget(std::optional<Object> star);
  bool hasCatalog()const{return catalog_!=nullptr;}
  std::size_t observedCount()const{return observed_.size();}
  std::size_t archiveCount()const{return archiveIndex_.size();}

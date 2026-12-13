@@ -378,6 +378,37 @@ jobs:
           name: native-compiled-${{ github.run_id }}
           path: dist/
           if-no-files-found: error
+  visual:
+    name: Galaxy and Sun software OpenGL regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install software OpenGL and X11 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libglu1-mesa-dev libxcursor-dev libxinerama-dev libwayland-dev libxkbcommon-dev xvfb xauth libgl1-mesa-dri
+      - name: Build graphical regression executable
+        run: |
+          cmake -S native/engine -B build/visual -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build/visual --parallel 2
+      - name: Render Galaxy hand-off and Sun and verify picking
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p build/visual-fixture build/visual-results
+          printf 'UA-CATALOG-1\tid\tname\tkind\tra_deg\tdec_deg\tdistance_pc\tsource\tnote\nFixture\tFixture\tstar\t90\t0\t10\tTest\t\n' > build/visual-fixture/catalog.tsv
+          cd build/visual-results
+          xvfb-run -a -s '-screen 0 1280x720x24' ../visual/UniversalAtlas --catalog ../visual-fixture/catalog.tsv --observed-only --galaxy-regression 2>&1 | tee galaxy-regression.log
+          grep -F 'Galaxy and Sun regression validated' galaxy-regression.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-galaxy-visual-regression-${{ github.run_id }}
+          path: build/visual-results/
+          if-no-files-found: ignore
   package:
     name: Windows x64 validated package
     needs: [data, native]
@@ -428,6 +459,7 @@ jobs:
             @{arg='--vegetation-test';log='native-vegetation.log';match='Procedural vegetation pixels validated'},
             @{arg='--temporal-test';log='native-temporal.log';match='Temporal HDR pixels and reset validated'},
             @{arg='--orbital-occlusion-test';log='native-orbital-occlusion.log';match='Orbital occlusion pixels and picking validated'},
+            @{arg='--galaxy-regression';log='native-galaxy-regression.log';match='Galaxy and Sun regression validated'},
             @{arg='--surface-pages-test';log='native-surface-pages.log';match='Virtual surface color cache pixels validated'},
             @{arg='--terrain-gpu-test';log='native-terrain-gpu.log';match='Terrain GPU displacement pixels and LOD validated'},
             @{arg='--star-animation-test';log='native-star-animation.log';match='Stellar animation pixels validated'},
