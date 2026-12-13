@@ -742,12 +742,13 @@ int main(int argc,char** argv){
    ScienceInstaller science(std::filesystem::path(GetApplicationDirectory()).lexically_normal(),!smoke&&!inputTest&&!safeLaunch);
    bool sciencePanel=science.prompt();
    double stellarClock=0;
-   Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false,evolutionMagnetic=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight,deepFlight;std::optional<Object> deepTarget;std::optional<GalaxyFrame> deepFrame;std::string deepGalaxyId;std::vector<Object> deepSystem;std::vector<std::size_t> deepSystemIds;ua::Camera deepSystemCam;Flight deepSystemFlight;int deepBody=0;double deepSystemLimit=0;int deepPlanetId=-1,deepRadial=0,deepPendingLand=-1;std::optional<ExoSurface> deepPlanetModel;ua::Camera deepPlanetCam;SurfaceCamera deepPlanetView;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
+   Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false,evolutionMagnetic=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight,deepFlight;std::optional<Object> deepTarget;std::optional<GalaxyFrame> deepFrame;std::string deepGalaxyId;std::optional<GalaxyAddress> pendingGalaxyAddress;std::vector<Object> deepSystem;std::vector<std::size_t> deepSystemIds;ua::Camera deepSystemCam;Flight deepSystemFlight;int deepBody=0;double deepSystemLimit=0;int deepPlanetId=-1,deepRadial=0,deepPendingLand=-1;std::optional<ExoSurface> deepPlanetModel;ua::Camera deepPlanetCam;SurfaceCamera deepPlanetView;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
    int selected=-1,filter=0,frames=0,lastTemporalFrame=-2;ClickDrag sceneDrag;InspectorState inspector;std::string inspectorHost;int inspectorPrimary=-1;bool orbitZoom=false;int navExo=-1,pendingExo=-1,radialTarget=-1,radialFlight=0;ua::Camera localExo;Vec pendingOffset{};bool pendingInspect=false,localFlightActive=false;std::string activeHost;std::size_t budget=32768;std::string search,notice;
    // Solar-system picking IDs are disjoint from the bounded, replaceable
    // catalog tail. Never infer them from the current resident object count.
    constexpr int offset=10000000;
    const std::size_t staticCount=objects.size();
+   GalaxyGateway galaxyGateway;galaxyGateway.reset(objects,staticCount);
    if(staticCount+sectorResidentLimit*sectorStarLimit*64>=std::size_t(offset))throw std::runtime_error("Catalog ID range exhausted");
    std::optional<SectorStream> sectors;if(!observedOnly&&!safeLaunch)sectors.emplace(objects);
    std::optional<SpatialIndex> streamedIndex;
@@ -764,7 +765,7 @@ int main(int argc,char** argv){
    double jd=std::clamp(2440587.5+std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()/86400,minJD,maxJD),rate=0;
    PlanetEffects effects;SurfaceCamera surface;surface.reset(6371000,42);std::size_t patchBudget=96;ua::Camera savedCamera;int savedSelected=-1;std::string surfaceName="Synthetic world";int linkedBody=0;bool autoLinked=false;int planetViewId=-1;SurfaceCamera planetView;std::shared_ptr<const ElevationGrid> planetViewDem;ExoTransitionTarget transitionTarget;std::shared_ptr<const ElevationGrid> marsDem,lunarDem;bool triedMarsDem=false,triedLunarDem=false;
    int quality=(smoke||inputTest)?1:2;bool autoQuality=false;QualityController adaptive;Preferences prefs;prefs.proceduralUniverse=!observedOnly;SettingsMenu settingsMenu;bool menuOpen=false;
-   auto go=[&](Vec p,double d,bool instant){radialFlight=0;radialTarget=-1;orbitZoom=false;localFlightActive=false;navExo=pendingExo=-1;activeHost.clear();cam.roll=0;terrain=false;linkedBody=0;autoLinked=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
+   auto go=[&](Vec p,double d,bool instant){pendingGalaxyAddress.reset();radialFlight=0;radialTarget=-1;orbitZoom=false;localFlightActive=false;navExo=pendingExo=-1;activeHost.clear();cam.roll=0;terrain=false;linkedBody=0;autoLinked=false;deep=false;black=false;renderer.clearHits();Vec dest=p+Vec{.45,.6,1}*d;if(instant){flight.cancel();cam.position=dest;cam.lookAt(p);cam.speed=d*.25;}else flight.start(cam,dest,p,d*.25);};
    auto preset=[&](int p,bool instant=false){selected=-1;filter=0;go({},presetDistance(p),instant);};
    auto target=[&](bool inspect=false){radialFlight=0;radialTarget=-1;if(selected<0)return;if(selected>=offset){int i=selected-offset;Vec p=eclipticToWorld(solarBodyPosition(i,jd));go(p,i==0?(inspect?bodyFocusDistance(solarRadiusKm):stellarFocusDistance(solarRadiusKm/(auKm*pcAu))):bodyFocusDistance(solarBodyRadius(i)),false);}else{const auto& o=objects.at(std::size_t(selected));if(o.id=="Sun"){selected=offset;go({},inspect?bodyFocusDistance(solarRadiusKm):stellarFocusDistance(solarRadiusKm/(auKm*pcAu)),false);return;}if((o.kind==Kind::exoplanet||o.localBody)&&o.orbitAu>0){
      auto system=exoplanetSystems.find(o.hostName);Object model=o;
@@ -930,6 +931,7 @@ int main(int argc,char** argv){
    };
    auto enterDeep=[&](bool continuous=false){
     if(deep&&!evolution)return;
+    pendingGalaxyAddress.reset();
     evolution=false;
     if(terrain)leaveTerrain();
     black=false;deep=true;flight.cancel();renderer.clearHits();notice.clear();deepKind=DeepKind::spiral;modelSeed=42;deepDust=prefs.dust;deepStars=prefs.modelStars;modelLabel="Generic synthetic model";deepRenderer.configure("",{});deepTarget.reset();deepFlight.cancel();deepFrame.reset();deepGalaxyId.clear();clearDeepSystem();
@@ -974,8 +976,17 @@ int main(int argc,char** argv){
     if(it==objects.end())it=std::find_if(objects.begin(),objects.end(),[&](const Object& o){return o.kind==Kind::galaxy&&lowercase(o.name)==q;});
     if(it==objects.end()){notice="Galaxy not found";return;}
     int index=int(it-objects.begin());
+    if(address.index>=galaxyProfile(*it).population){notice="Galaxy star index out of range";return;}
     if(!deep||evolution||deepGalaxyId!=it->id){
-     if(deep)leaveDeep(false);selected=index;filter=0;enterDeep();
+     if(deep)leaveDeep(false);
+     selected=index;filter=0;
+     if(!enterGalaxyDistance(galaxyFrame(*it,galaxyProfile(*it).radiusPc),cam.position)){
+      // Stage one uses the existing atlas flight, not an instantaneous jump.
+      // Stage two begins after the galaxy-local frame is acquired.
+      target(true);pendingGalaxyAddress=GalaxyAddress{it->id,address.index};
+      notice="Flying to galaxy; then to addressed star";return;
+     }
+     enterDeep(true);
     }
     deepRenderer.preparePopulation(deepKind,modelSeed);
     if(auto star=deepRenderer.address(address.index)){flyDeepStar(*star);notice.clear();}
@@ -1127,7 +1138,7 @@ int main(int argc,char** argv){
    };
    auto restore=[&]{
     auto s=loadSettings(configPath);if(!s)return false;
-    radialFlight=0;radialTarget=-1;navExo=pendingExo=-1;activeHost.clear();terrain=deep=black=false;linkedBody=0;autoLinked=false;flight.cancel();selected=-1;filter=0;cam=s->camera;jd=s->jd;rate=0;applySettings(*s);
+    pendingGalaxyAddress.reset();radialFlight=0;radialTarget=-1;navExo=pendingExo=-1;activeHost.clear();terrain=deep=black=false;linkedBody=0;autoLinked=false;flight.cancel();selected=-1;filter=0;cam=s->camera;jd=s->jd;rate=0;applySettings(*s);
     updateSectors(true);
     if(s->exoplanet){
      const auto& b=*s->exoplanet;
@@ -1371,7 +1382,7 @@ int main(int argc,char** argv){
      }
      else{
       const int f=int(IsKeyDown(KEY_W))-int(IsKeyDown(KEY_S)),r=int(IsKeyDown(KEY_D))-int(IsKeyDown(KEY_A)),u=int(IsKeyDown(KEY_E))-int(IsKeyDown(KEY_Q));
-      if(f||r||u||wheel||IsMouseButtonDown(MOUSE_BUTTON_RIGHT)){flight.cancel();pendingExo=-1;radialFlight=0;radialTarget=-1;}
+      if(f||r||u||wheel||IsMouseButtonDown(MOUSE_BUTTON_RIGHT)){flight.cancel();pendingExo=-1;pendingGalaxyAddress.reset();radialFlight=0;radialTarget=-1;}
       if(f||r||u||IsMouseButtonDown(MOUSE_BUTTON_RIGHT))orbitZoom=false;
       
       if(navExo>=0){
@@ -1405,7 +1416,7 @@ int main(int argc,char** argv){
       bool drag=IsMouseButtonDown(MOUSE_BUTTON_LEFT)&&sceneDrag.move(delta.x,delta.y);
       if(drag|| (orbitZoom&&wheel)){
        if(auto pivot=selectedPivot()){
-        flight.cancel();pendingExo=-1;localFlightActive=false;
+        flight.cancel();pendingExo=-1;pendingGalaxyAddress.reset();localFlightActive=false;
         auto& c=navExo>=0?localExo:cam;
         // Never rotate around a distant unresolvable point in atlas coordinates.
         if(pivot->second>0&&(c.position-pivot->first).length()<pivot->second*10000){
@@ -1419,7 +1430,7 @@ int main(int argc,char** argv){
       auto& angleCam=navExo>=0?localExo:cam;
       angleCam.turn((int(IsKeyDown(KEY_RIGHT))-int(IsKeyDown(KEY_LEFT)))*dt*180,(int(IsKeyDown(KEY_DOWN))-int(IsKeyDown(KEY_UP)))*dt*180);
       angleCam.roll=std::remainder(angleCam.roll+(int(IsKeyDown(KEY_K))-int(IsKeyDown(KEY_J)))*dt*.7,2*pi);syncExo();
-      if(IsMouseButtonReleased(MOUSE_BUTTON_LEFT)&&sceneDrag.release()&&inScene){auto hit=renderer.pick(mouse.x,mouse.y);if(hit){selected=int(*hit);orbitZoom=false;}}
+      if(IsMouseButtonReleased(MOUSE_BUTTON_LEFT)&&sceneDrag.release()&&inScene){auto hit=renderer.pick(mouse.x,mouse.y);if(hit){selected=int(*hit);pendingGalaxyAddress.reset();orbitZoom=false;}}
 
      }
     }
@@ -1467,11 +1478,28 @@ int main(int argc,char** argv){
      }
      syncExo();
     }
-    // A selected galaxy acquires its galaxy-centred frame on approach. No
-    // automatic synthetic transition in observed-only mode or smoke tests.
-    if(!smoke&&!inputTest&&!searching&&!terrain&&!deep&&!black&&!flight.active&&navExo<0&&prefs.proceduralUniverse&&selected>=0&&std::size_t(selected)<objects.size()){
-     const auto& galaxy=objects[std::size_t(selected)];
-     if(galaxy.kind==Kind::galaxy&&enterGalaxyDistance(galaxyFrame(galaxy,galaxyProfile(galaxy).radiusPc),cam.position))enterDeep(true);
+    // Qualified navigation is staged through the global atlas. Copy the
+    // address before entering: acquiring the new frame clears pending state.
+    if(!terrain&&!deep&&!black&&!flight.active&&pendingGalaxyAddress){
+     auto address=*pendingGalaxyAddress;pendingGalaxyAddress.reset();
+     if(selected>=0&&std::size_t(selected)<staticCount&&objects[std::size_t(selected)].id==address.galaxy&&prefs.proceduralUniverse){
+      const auto& galaxy=objects[std::size_t(selected)];
+      if(enterGalaxyDistance(galaxyFrame(galaxy,galaxyProfile(galaxy).radiusPc),cam.position))openGalaxyAddress(address);
+      else notice="Galaxy approach cancelled";
+     }
+    }
+    // Free flight can enter an external galaxy without selecting it first.
+    // The local Solar System and explicit star/planet navigation retain their
+    // existing modes; Milky Way entry remains an explicit selection.
+    if(!smoke&&!inputTest&&!searching&&!terrain&&!deep&&!black&&!flight.active&&navExo<0&&activeHost.empty()&&prefs.proceduralUniverse){
+     bool galaxySelected=selected>=0&&std::size_t(selected)<staticCount&&objects[std::size_t(selected)].kind==Kind::galaxy;
+     if(galaxySelected){
+      const auto& galaxy=objects[std::size_t(selected)];
+      if(enterGalaxyDistance(galaxyFrame(galaxy,galaxyProfile(galaxy).radiusPc),cam.position))enterDeep(true);
+     }
+     if(!deep&&(selected<0||galaxySelected)){
+      if(auto index=galaxyGateway.nearest(cam.position)){selected=int(*index);filter=0;enterDeep(true);}
+     }
     }
     // Synchronise the coarse atlas position even while the local frame owns
     // flight. Presets and settings can then use the real galactic location.

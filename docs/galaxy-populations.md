@@ -151,3 +151,17 @@ between local GS IDs without changing legacy IDs or system seeds. The
 address is deterministic for the same catalog/profile/image dataset;
 changes to photo weighting, model versions or masks may change its position
 or availability. PGS sector IDs are still separate.
+
+## Intergalactic travel and automatic arrival
+
+External galaxies now have a sorted spatial gateway index. On unselected
+free flight, crossing into a galaxy's arrival sphere acquires its local
+frame without requiring a click. Explicit star/planet navigation and the
+Solar neighbourhood retain their original modes. The Milky Way explorer
+still requires explicit selection to avoid disrupting local navigation.
+A qualified address now starts an atlas flight to the target galaxy, then
+a local flight to the specified virtual star, instead of teleporting to
+the galaxy overview. Manual movement cancels the queued second stage.
+Arrival tests use the current camera point; a single exceptionally large
+manual step can still skip the arrival sphere. The scene boundary is not
+yet visually cross-faded.

@@ -51,6 +51,16 @@ class GalaxyCatalogIndex {
  std::vector<GalaxyCatalogPoint> nearby(Vec observer,std::size_t budget,double radiusPc)const;
  std::optional<GalaxyCatalogPoint> find(const std::vector<Object>& catalog,std::string_view id)const;
 };
+// Broad-phase index for free-flight arrival at external galaxies. Catalog
+// indices are stable because only the streamed stellar tail is replaced.
+class GalaxyGateway {
+ struct Entry {Vec center;double radius;std::size_t index;};
+ std::vector<Entry> entries_;
+ double maxReach_=0.;
+ public:
+ void reset(const std::vector<Object>& catalog,std::size_t count);
+ std::optional<std::size_t> nearest(Vec position)const;
+};
 struct GalaxyAddress {std::string galaxy;std::uint64_t index;};
 std::optional<GalaxyAddress> parseGalaxyAddress(std::string_view text);
 std::string formatGalaxyAddress(std::string_view galaxy,std::uint64_t index);

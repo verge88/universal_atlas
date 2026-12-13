@@ -82,5 +82,13 @@ int main(){try{
  check(address&&address->galaxy=="Andromeda (M31)"&&address->index==999999999999ULL,"qualified 64-bit address");
  check(formatGalaxyAddress(address->galaxy,address->index)=="Andromeda (M31)::999999999999","address roundtrip");
  check(!parseGalaxyAddress("::42")&&!parseGalaxyAddress("M31::-1")&&!parseGalaxyAddress("M31::42x")&&!parseGalaxyAddress("M31::18446744073709551616"),"invalid qualified addresses");
+ GalaxyGateway gateway;
+ Object closeA=far;closeA.extentPc=22000.;
+ Object closeB=closeA;closeB.id="Adjacent galaxy";closeB.position=far.position+Vec{80000,0,0};
+ std::vector<Object> entries{closeA,closeB,mw,realA};gateway.reset(entries,entries.size());
+ check(gateway.nearest(closeA.position)==std::optional<std::size_t>(0),"external galaxy automatic arrival");
+ check(gateway.nearest(closeB.position)==std::optional<std::size_t>(1),"nearest overlapping galaxy");
+ check(!gateway.nearest(mw.position)&&!gateway.nearest(closeA.position+Vec{0,1e6,0}),"home and vacuum excluded");
+ check(gateway.nearest(closeA.position+Vec{0,closeA.extentPc*2.7,0})==std::optional<std::size_t>(0),"arrival radius");
  std::cout<<"Galaxy population tests passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

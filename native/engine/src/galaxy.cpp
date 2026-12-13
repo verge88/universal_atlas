@@ -199,6 +199,26 @@ std::optional<GalaxyCatalogPoint> GalaxyCatalogIndex::find(const std::vector<Obj
  for(const auto& p:points_)if(p.index<catalog.size()&&lowercase(catalog[p.index].name)==q)return p;
  return {};
 }
+void GalaxyGateway::reset(const std::vector<Object>& catalog,std::size_t count){
+ entries_.clear();maxReach_=0.;
+ for(std::size_t i=0;i<std::min(count,catalog.size());++i){
+  const auto& o=catalog[i];
+  if(o.kind!=Kind::galaxy||o.id=="Milky Way"||!std::isfinite(o.position.length()))continue;
+  double radius=galaxyProfile(o).radiusPc;
+  entries_.push_back({o.position,radius,i});maxReach_=std::max(maxReach_,radius*galaxyEnterRadius);
+ }
+ std::sort(entries_.begin(),entries_.end(),[](const auto& a,const auto& b){return a.center.x==b.center.x?a.index<b.index:a.center.x<b.center.x;});
+}
+std::optional<std::size_t> GalaxyGateway::nearest(Vec position)const{
+ if(!std::isfinite(position.length()))return {};
+ auto start=std::lower_bound(entries_.begin(),entries_.end(),position.x-maxReach_,[](const auto& a,double x){return a.center.x<x;});
+ std::optional<std::size_t> best;double score=galaxyEnterRadius;
+ for(auto it=start;it!=entries_.end()&&it->center.x<=position.x+maxReach_;++it){
+  double q=(it->center-position).length()/it->radius;
+  if(q<score||(q==score&&(!best||it->index<*best))){best=it->index;score=q;}
+ }
+ return best;
+}
 std::optional<GalaxyAddress> parseGalaxyAddress(std::string_view text){
  auto delimiter=text.rfind("::");
  if(delimiter==std::string_view::npos||delimiter==0||delimiter+2==text.size())return {};
