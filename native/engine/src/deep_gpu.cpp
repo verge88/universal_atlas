@@ -264,11 +264,11 @@ std::optional<std::pair<Object,double>> DeepGpu::systemEntry(Vec from,Vec to)con
 }
 std::optional<Object> DeepGpu::pick(const Camera& cam,double x,double y,int w,int h)const{
  Camera c=cam;c.position=c.position*profile_.radiusPc;
- std::optional<Object> best;double d=18.;
+ std::optional<Object> best;double d=std::clamp(h/40.,18.,30.);
  if(localValid_)for(const auto& o:local_)if(auto p=c.project(o.position,w,h)){double r=std::hypot(p->x-x,p->y-y);if(r<d){best=o;d=r;}}
  // Overview points are the same virtual IDs in normalized units. Convert
  // the selected sample back to physical parsecs before flight.
- if(population_.size()&&!photographed()&&galaxyLocalWeight(cam.position.length())<1.)
+ if(population_.size()&&galaxyLocalWeight(cam.position.length())<1.)
   for(const auto& o:points_)if(auto p=cam.project(o.position,w,h)){
    double r=std::hypot(p->x-x,p->y-y);
    if(r<d&&!occupied(o.position*profile_.radiusPc)){best=o;best->position=o.position*profile_.radiusPc;d=r;}
@@ -336,8 +336,8 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
  const double overviewWeight=galaxy?1.-localWeight:1.;
  // The unresolved volume already accounts for integrated starlight. Keep
  // the finite sample subtle rather than drawing a bright artificial swarm.
- const double overviewEV=(galaxy?-3.5:0.)+std::log2(std::max(1e-8,overviewWeight));
- if(overviewWeight>0.&&(!galaxy||!photographed())){
+ const double overviewEV=(galaxy?(photographed()?-5.5:-3.5):0.)+std::log2(std::max(1e-8,overviewWeight));
+ if(overviewWeight>0.){
  if(kind!=kind_||seed!=seed_||count!=count_){
   points_.clear();points_.reserve(count);ids_.resize(count);std::iota(ids_.begin(),ids_.end(),std::size_t(0));
   if(kind<DeepKind::cluster){

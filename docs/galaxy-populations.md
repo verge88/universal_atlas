@@ -206,3 +206,12 @@ so the sky is retained instead of being replaced by the old opaque blue-black
 background. Overview stars are dimmed because the volume already represents
 integrated light. The old cheap marker remains for very small and secondary
 galaxies. This is a shared rendering path rather than a timed screen fade.
+
+## Galaxy picking fixes
+
+The overview uses subdued pickable samples even over survey images; these
+are model stars, not identifications of individual photographed sources.
+A click selects a stable physical object and shows a cyan screen-space
+marker and address. The Z focus and Approach menu now act on the local
+selection rather than doing nothing in deep mode. UI clicks are excluded
+from scene picking. F with no selection still approaches the nearest star.
