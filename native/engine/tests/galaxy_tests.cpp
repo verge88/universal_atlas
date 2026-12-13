@@ -12,7 +12,10 @@ int main(){try{
  for(auto& s:local){auto id=std::stoull(s.id.substr(s.id.rfind('-')+1));check((g.star(id).position-s.position).length()==0,"stable streamed identity");}
  auto near=g.nearby(local.front().position,1);check(near.front().id==local.front().id,"revisit star");
  auto before=g.star(12345678901ULL);g.reset(p,42);check((before.position-g.star(12345678901ULL).position).length()==0,"reproducible");
+ g.reset(p,43);check((before.position-g.star(12345678901ULL).position).length()>1e-6,"seed varies geometry");
  g.reset(p,42,[](Vec v){return v.x>0?1.:0.;});check(g.size()==p.population,"photo preserves population");
+ auto light=g.nearby({p.radiusPc*.5,0,0},32);check(light.size()==32&&light.front().position.x>0,"image weighted region");
+ auto unknown=galaxyProfile("SDSS 123456");check(unknown.population>=10000000000ULL&&unknown.kind<DeepKind::cluster,"unknown morphology");
  bool rejected=false;try{g.star(g.size());}catch(const std::out_of_range&){rejected=true;}check(rejected,"invalid id");
  std::cout<<"Galaxy population tests passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

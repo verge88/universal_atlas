@@ -11,12 +11,13 @@ std::uint64_t hash(std::uint64_t x){
  x=(x^(x>>27))*0x94d049bb133111ebULL;return x^(x>>31);
 }
 double random(std::uint64_t x){return double(hash(x)>>11)/9007199254740992.;}
-double density(DeepKind kind,Vec p){
+double density(DeepKind kind,Vec p,std::uint32_t seed){
  double r=std::hypot(p.x,p.z),s=p.length(),y=std::abs(p.y);
  if(s>=extent)return 0;
  if(kind==DeepKind::elliptical)return std::exp(-5*Vec{p.x,p.y*1.7,p.z*1.2}.length());
  if(kind==DeepKind::irregular)return std::exp(-3*std::hypot(p.x,p.z*1.5)-10*y)*(.5+.5*std::cos(9*p.x+5*p.z)*std::cos(7*p.z));
- double arm=std::pow(.5+.5*std::cos(4*(std::atan2(p.z,p.x)-5.4*r)),5);
+ double arms=2.+seed%4,winding=3.5+double((seed>>8)%401)*.01,phase=double((seed>>16)%628)*.01;
+ double arm=std::pow(.5+.5*std::cos(arms*(std::atan2(p.z,p.x)-winding*r)+phase),5);
  return std::exp(-3.2*r-25*y)*(.25+2.4*arm)+6*std::exp(-10*s);
 }
 Vec childCenter(Vec c,double h,int i){return c+Vec{i&1?h:-h,i&2?h:-h,i&4?h:-h};}
@@ -41,7 +42,7 @@ void GalaxyPopulation::reset(GalaxyProfile profile,std::uint32_t seed,const std:
  std::vector<double> weights;std::vector<Vec> centers;double sum=0;
  for(int y=0;y<grid;++y)for(int z=0;z<grid;++z)for(int x=0;x<grid;++x){
   Vec p{(2*x+1-grid)*halfCell,(2*y+1-grid)*halfCell,(2*z+1-grid)*halfCell};
-  double w=density(profile.kind,p);
+  double w=density(profile.kind,p,seed);
   if(photo&&p.length()<extent){double light=photo(p);if(!std::isfinite(light))light=0;light=std::clamp(light,0.,1.);double depth=profile.kind==DeepKind::elliptical?.23:.09;
    w=.02*w+light*std::exp(-std::abs(p.y)/depth);
   }

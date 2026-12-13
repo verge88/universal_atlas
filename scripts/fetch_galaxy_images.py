@@ -25,6 +25,10 @@ def seed(identifier):
         h = ((h ^ b) * 16777619) & 0xffffffff
     return h
 
+def filename(identifier):
+    key = "".join(c if c.isascii() and c.isalnum() else "_" for c in identifier)
+    return f"{seed(identifier)}-{key}.jpg"
+
 def image_request(o):
     identifier = o["id"]
     ra, dec = float(o["ra"]), float(o["dec"])
@@ -52,7 +56,7 @@ def fetch_one(o, directory):
     if not request:
         return None
     url, source = request
-    path = directory / (str(seed(o["id"]))+".jpg")
+    path = directory / (filename(o["id"]))
     try:
         if not path.exists() or not valid_jpeg(path.read_bytes()):
             req = Request(url, headers={"User-Agent": "UniversalAtlas/galaxy-images"})
@@ -83,7 +87,7 @@ def build(directory, catalog=None, limit=24, offset=0):
     owners = {r["filename"]: r["id"] for r in old}
     selected = []
     for o in records:
-        name = str(seed(o["id"]))+".jpg"
+        name = filename(o["id"])
         if name in owners and owners[name] != o["id"]:
             print("Galaxy image hash collision; skipping", o["id"])
             continue

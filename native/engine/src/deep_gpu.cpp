@@ -9,7 +9,7 @@ namespace {
 constexpr const char* fragment=R"GLSL(#version 330 core
 uniform vec3 observer,viewForward,viewRight,viewUp;
 uniform vec2 viewport;
-uniform float seed;
+uniform float seed,armCount,armWinding,armPhase;
 uniform int morphology,steps,dustOn,photoOn;
 uniform sampler2D galaxyPhoto;
 out vec4 finalColor;
@@ -27,7 +27,7 @@ void medium(vec3 p,out vec3 emission,out float extinction){
  float glow=0.,dust=0.;
  vec3 tint=vec3(.62,.75,1.);
  if(morphology==0){
-  float arm=pow(.5+.5*cos(4.*(atan(p.z,p.x)-5.4*r)),5.);
+  float arm=pow(.5+.5*cos(armCount*(atan(p.z,p.x)-armWinding*r)+armPhase),5.);
   float disc=exp(-r*3.2-y*25.)*(1.-smoothstep(.85,1.08,r));
   float bulge=exp(-s*10.);
   glow=disc*(.25+arm*2.4)+bulge*6.;
@@ -85,7 +85,9 @@ void DeepGpu::configure(std::string_view id,const std::filesystem::path& data){
  if(photo_.id)UnloadTexture(photo_);if(photoImage_.data)UnloadImage(photoImage_);
  photo_={};photoImage_={};profile_=id.empty()?GalaxyProfile{}:galaxyProfile(id);
  if(!id.empty()&&!data.empty()){
-  auto path=data/"galaxy-images"/(std::to_string(deepSeed(id))+".jpg");
+  std::string key;
+  for(unsigned char c:id)key+=(c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')?char(c):'_';
+  auto path=data/"galaxy-images"/(std::to_string(deepSeed(id))+"-"+key+".jpg");
   if(std::filesystem::exists(path)){
    photoImage_=LoadImage(path.string().c_str());
    if(photoImage_.data&&photoImage_.width>0&&photoImage_.height>0){photo_=LoadTextureFromImage(photoImage_);if(photo_.id)SetTextureFilter(photo_,TEXTURE_FILTER_BILINEAR);}
@@ -122,6 +124,10 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
  float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())},s=float(seed%8192u)*.031f;
  SetShaderValue(volume_,GetShaderLocation(volume_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
  SetShaderValue(volume_,GetShaderLocation(volume_,"seed"),&s,SHADER_UNIFORM_FLOAT);
+ float arms=2.f+float(seed%4),winding=3.5f+float((seed>>8)%401)*.01f,phase=float((seed>>16)%628)*.01f;
+ SetShaderValue(volume_,GetShaderLocation(volume_,"armCount"),&arms,SHADER_UNIFORM_FLOAT);
+ SetShaderValue(volume_,GetShaderLocation(volume_,"armWinding"),&winding,SHADER_UNIFORM_FLOAT);
+ SetShaderValue(volume_,GetShaderLocation(volume_,"armPhase"),&phase,SHADER_UNIFORM_FLOAT);
  integer(volume_,"photoOn",photographed()&&kind<DeepKind::cluster?1:0);
  integer(volume_,"morphology",int(kind));integer(volume_,"steps",steps);integer(volume_,"dustOn",dust?1:0);
  BeginShaderMode(volume_);if(photographed())SetShaderValueTexture(volume_,GetShaderLocation(volume_,"galaxyPhoto"),photo_);DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),WHITE);EndShaderMode();
@@ -143,9 +149,15 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
  }
  if(!showStars)return;
  if(kind!=kind_||seed!=seed_||count!=count_){
-  auto positions=generateDeepPoints(kind,seed,count);
   points_.clear();points_.reserve(count);ids_.resize(count);std::iota(ids_.begin(),ids_.end(),std::size_t(0));
-  for(auto p:positions){Object o;o.position=p;o.kind=Kind::star;points_.push_back(std::move(o));}
+  if(kind<DeepKind::cluster){
+   // A stratified subset of the actual virtual IDs, not an unrelated point cloud.
+   auto n=population_.size();
+   for(std::size_t i=0;i<count;++i){
+    auto id=(std::uint64_t(i)*n+n/2)/count;
+    auto o=population_.star(id);o.position=o.position/profile_.radiusPc;points_.push_back(std::move(o));
+   }
+  }else for(auto p:generateDeepPoints(kind,seed,count)){Object o;o.position=p;o.kind=Kind::star;points_.push_back(std::move(o));}
   kind_=kind;seed_=seed;count_=count;stars_.invalidate();
  }
  stars_.draw(points_,ids_,cam,GetScreenWidth(),GetScreenHeight(),true);
