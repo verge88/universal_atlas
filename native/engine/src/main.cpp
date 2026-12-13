@@ -933,7 +933,11 @@ int main(int argc,char** argv){
     evolution=false;
     if(terrain)leaveTerrain();
     black=false;deep=true;flight.cancel();renderer.clearHits();notice.clear();deepKind=DeepKind::spiral;modelSeed=42;deepDust=prefs.dust;deepStars=prefs.modelStars;modelLabel="Generic synthetic model";deepRenderer.configure("",{});deepTarget.reset();deepFlight.cancel();deepFrame.reset();clearDeepSystem();
-    if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];if(extendedObject(o.kind)){modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;if(o.kind==Kind::nebula)deepKind=DeepKind::nebula;else if(o.kind==Kind::cluster||o.kind==Kind::galaxyCluster)deepKind=DeepKind::cluster;else if(o.kind==Kind::galaxy){deepRenderer.configure(o.id,catalogPath.parent_path(),&o);deepKind=deepRenderer.morphology();deepFrame=galaxyFrame(o,deepRenderer.radiusPc());modelLabel=(deepRenderer.photographed()?"Survey image / inferred 3D: ":"Procedural galaxy: ")+o.name;}}}
+    if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];if(extendedObject(o.kind)){modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;if(o.kind==Kind::nebula)deepKind=DeepKind::nebula;else if(o.kind==Kind::cluster||o.kind==Kind::galaxyCluster)deepKind=DeepKind::cluster;else if(o.kind==Kind::galaxy){deepRenderer.configure(o.id,catalogPath.parent_path(),&o);deepKind=deepRenderer.morphology();deepFrame=galaxyFrame(o,deepRenderer.radiusPc());
+     // HYG/Gaia are heliocentric Milky Way surveys; do not infer membership
+     // of a foreground/background star in an external galaxy from projection.
+     if(o.id=="Milky Way")deepRenderer.attachCatalog(*deepFrame,objects,observedCount);
+     modelLabel=(deepRenderer.photographed()?"Survey image / inferred 3D: ":"Procedural galaxy: ")+o.name;}}}
     if(deepFrame&&(continuous||deepFrame->localPosition(cam.position).length()<galaxyExitRadius)){
      deepCamera=deepFrame->enter(cam);
     }else{
@@ -947,6 +951,14 @@ int main(int argc,char** argv){
     deepFrame.reset();deepTarget.reset();deepFlight.cancel();clearDeepSystem();deep=false;evolution=false;renderer.clearHits();
    };
    auto flyDeepStar=[&](const Object& o){
+    if(!isProcedural(o)&&deepFrame){
+     // Preserve catalog identity and use the existing observed-star/system
+     // navigation, including real exoplanets, rather than inventing a GS system.
+     auto it=std::find_if(objects.begin(),objects.begin()+observedCount,[&](const Object& candidate){return candidate.kind==Kind::star&&candidate.id==o.id&&!isProcedural(candidate);});
+     if(it!=objects.begin()+observedCount){
+      int index=int(it-objects.begin());leaveDeep(false);selected=index;filter=0;gaia=isGaia(objects[std::size_t(index)]);target(true);return;
+     }
+    }
     if(!deepSystem.empty()){syncDeepSystem();clearDeepSystem();}
     deepTarget=o;double scale=deepRenderer.radiusPc();
     Vec target=o.position/scale;double d=std::max(1e-14,4*estimatedRadiusPc(o)/scale);
@@ -954,7 +966,7 @@ int main(int argc,char** argv){
     deepFlight.start(deepCamera,target+direction*d,target,d*.2,3);
    };
    auto acquireDeepSystem=[&]{
-    if(!deepTarget||!deepSystem.empty()||deepFlight.active||deepKind>=DeepKind::cluster)return;
+    if(!deepTarget||!isProcedural(*deepTarget)||!deepSystem.empty()||deepFlight.active||deepKind>=DeepKind::cluster)return;
     Vec relative=deepCamera.position*deepRenderer.radiusPc()-deepTarget->position;
     // The host-centred camera takes over before AU-scale precision is lost.
     if(relative.length()>250./pcAu)return;
@@ -1178,11 +1190,12 @@ int main(int argc,char** argv){
      if(IsKeyPressed(KEY_BACKSPACE)&&!search.empty())search.pop_back();
      if(IsKeyPressed(KEY_ENTER)){searching=false;
       if(deep&&!evolution&&deepKind<DeepKind::cluster){
-       try{auto s=search;auto pos=s.rfind('-');if(s.rfind("GS-",0)==0&&pos!=std::string::npos)s=s.substr(pos+1);std::size_t used=0;auto id=std::stoull(s,&used);
+       if(auto known=deepRenderer.catalogStar(search)){flyDeepStar(*known);notice.clear();}
+       else try{auto s=search;auto pos=s.rfind('-');if(s.rfind("GS-",0)==0&&pos!=std::string::npos)s=s.substr(pos+1);std::size_t used=0;auto id=std::stoull(s,&used);
         auto o=used==s.size()&&s[0]!='-'?deepRenderer.address(id):std::nullopt;
         if(o&&search.rfind("GS-",0)==0&&o->id!=search)o.reset();
-        if(o){flyDeepStar(*o);notice.clear();}else notice="Invalid galaxy star ID";
-       }catch(const std::exception&){notice="Enter a numeric galaxy star ID";}
+        if(o){flyDeepStar(*o);notice.clear();}else notice="Invalid or catalog-occupied galaxy star ID";
+       }catch(const std::exception&){notice="Enter a GS ID or exact catalog star name/ID";}
       }else{selected=-1;auto q=lowercase(search);
       if(!q.empty()){
        if(q=="sun")selected=offset;
@@ -1728,7 +1741,7 @@ int main(int argc,char** argv){
       uiText("M morphology | N seed | T dust",24,225,13,LIGHTGRAY);
       uiText("C stars | X count | L quality | O reset",24,246,13,LIGHTGRAY);
       uiText(deepFrame?"B exit galaxy | WASD QE fly | RMB look":"B return | WASD QE fly | RMB look",24,267,13,SKYBLUE);
-      if(deepKind<DeepKind::cluster){uiText("Click star / F approach / / enter star ID",24,288,13,SKYBLUE);if(deepTarget)uiText(deepTarget->id.c_str(),24,309,13,LIGHTGRAY);if(!notice.empty())uiText(notice.c_str(),24,330,13,ORANGE);}
+      if(deepKind<DeepKind::cluster){uiText("Click star / F approach / / enter star ID",24,288,13,SKYBLUE);if(deepTarget)uiText((deepTarget->id+(isProcedural(*deepTarget)?" / model":" / observed")).c_str(),24,309,13,LIGHTGRAY);else if(deepRenderer.observedCount())uiText(TextFormat("%zu resident catalog stars indexed",deepRenderer.observedCount()),24,309,13,LIGHTGRAY);if(!notice.empty())uiText(notice.c_str(),24,330,13,ORANGE);}
      }else if(terrain){
       uiText(TextFormat("Altitude: %.2f m | seed %u",surface.altitude(),surface.seed),24,183,14,SKYBLUE);
       if(effects.exoplanet){

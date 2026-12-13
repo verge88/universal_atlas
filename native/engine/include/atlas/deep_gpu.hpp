@@ -13,6 +13,9 @@ class DeepGpu {
  Image photoImage_{};
  GalaxyProfile profile_{};
  GalaxyPopulation population_;
+ GalaxyCatalogIndex observed_;
+ const std::vector<Object>* catalog_=nullptr;
+ Object observedObject(const GalaxyCatalogPoint& point)const;
  std::vector<Object> local_;
  std::vector<std::size_t> localIds_;
  Vec localOrigin_{};
@@ -31,6 +34,9 @@ class DeepGpu {
  DeepGpu(const DeepGpu&)=delete;
  DeepGpu& operator=(const DeepGpu&)=delete;
  void configure(std::string_view id,const std::filesystem::path& data,const Object* catalog=nullptr);
+ void attachCatalog(const GalaxyFrame& frame,const std::vector<Object>& catalog,std::size_t count);
+ std::size_t observedCount()const{return observed_.size();}
+ std::optional<Object> catalogStar(std::string_view id)const;
  DeepKind morphology()const{return profile_.kind;}
  bool drawEvolution(double mass,double age,double time,int quality,double zoom,bool magneticMap);
  bool photographed()const{return photo_.id!=0;}

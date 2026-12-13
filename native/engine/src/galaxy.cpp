@@ -70,6 +70,11 @@ GalaxyFrame galaxyFrame(const Object& galaxy,double radiusPc){
  Vec north=Vec{0,1,0}-outward*outward.y;
  if(north.length()<1e-8)north=Vec{0,0,1}-outward*outward.z;
  frame.y=outward;frame.z=north.unit()*-1.;frame.x=frame.y.cross(frame.z).unit();
+ if(galaxy.id=="Milky Way"){
+  frame.y=cartesian(192.85948,27.12825,1.).unit();
+  Vec toward=cartesian(266.4051,-28.936175,1.);
+  frame.x=(toward-frame.y*toward.dot(frame.y)).unit();frame.z=frame.x.cross(frame.y).unit();
+ }
  return frame;
 }
 Camera GalaxyFrame::enter(const Camera& world)const{
@@ -136,6 +141,62 @@ std::vector<Object> galaxyStarSystem(const Object& primary){
  for(auto& p:planets)out.push_back(std::move(p));
  for(auto& p:extra)out.push_back(std::move(p));
  return out;
+}
+namespace {
+double axisCoordinate(Vec p,int axis){return axis==0?p.x:axis==1?p.y:p.z;}
+}
+void GalaxyCatalogIndex::partition(std::size_t first,std::size_t last,int axis){
+ if(last-first<2)return;
+ auto mid=first+(last-first)/2;
+ std::nth_element(points_.begin()+first,points_.begin()+mid,points_.begin()+last,[axis](const auto& a,const auto& b){
+  double x=axisCoordinate(a.position,axis),y=axisCoordinate(b.position,axis);
+  return x==y?a.index<b.index:x<y;
+ });
+ partition(first,mid,(axis+1)%3);partition(mid+1,last,(axis+1)%3);
+}
+void GalaxyCatalogIndex::reset(const GalaxyFrame& frame,const std::vector<Object>& catalog,std::size_t count){
+ points_.clear();count=std::min(count,catalog.size());
+ for(std::size_t i=0;i<count;++i){
+  const auto& o=catalog[i];
+  if(o.kind!=Kind::star||isProcedural(o)||o.modelPopulation>0)continue;
+  Vec p=frame.localDirection(o.position-frame.center);
+  if(p.length()<=frame.radiusPc*1.3)points_.push_back({p,i});
+ }
+ partition(0,points_.size(),0);
+}
+bool GalaxyCatalogIndex::occupied(Vec p,double r2,std::size_t first,std::size_t last,int axis)const{
+ if(first==last)return false;
+ auto mid=first+(last-first)/2;Vec d=points_[mid].position-p;
+ if(d.dot(d)<=r2)return true;
+ double delta=axisCoordinate(d,axis);int next=(axis+1)%3;
+ if(delta>=0)return occupied(p,r2,first,mid,next)||(delta*delta<=r2&&occupied(p,r2,mid+1,last,next));
+ return occupied(p,r2,mid+1,last,next)||(delta*delta<=r2&&occupied(p,r2,first,mid,next));
+}
+bool GalaxyCatalogIndex::occupied(Vec p,double radius)const{return radius>=0&&occupied(p,radius*radius,0,points_.size(),0);}
+std::vector<GalaxyCatalogPoint> GalaxyCatalogIndex::nearby(Vec observer,std::size_t budget,double radius)const{
+ std::vector<GalaxyCatalogPoint> out;if(!budget||radius<0)return out;
+ budget=std::min<std::size_t>(budget,8192);
+ std::priority_queue<std::pair<double,std::size_t>> heap;
+ const double maxDistance=radius*radius;
+ auto search=[&](auto&& self,std::size_t first,std::size_t last,int axis)->void{
+  if(first==last)return;
+  auto mid=first+(last-first)/2;Vec d=points_[mid].position-observer;double d2=d.dot(d);
+  auto candidate=std::pair{d2,mid};
+  if(d2<=maxDistance&&(heap.size()<budget||candidate<heap.top())){if(heap.size()==budget)heap.pop();heap.push(candidate);}
+  double delta=axisCoordinate(d,axis);int next=(axis+1)%3;
+  if(delta>=0)self(self,first,mid,next);else self(self,mid+1,last,next);
+  double limit=heap.size()==budget?heap.top().first:maxDistance;
+  if(delta*delta<=limit){if(delta>=0)self(self,mid+1,last,next);else self(self,first,mid,next);}
+ };
+ search(search,0,points_.size(),0);out.resize(heap.size());
+ for(std::size_t n=out.size();n>0;--n){out[n-1]=points_[heap.top().second];heap.pop();}
+ return out;
+}
+std::optional<GalaxyCatalogPoint> GalaxyCatalogIndex::find(const std::vector<Object>& catalog,std::string_view id)const{
+ auto q=lowercase(std::string(id));if(q.empty())return {};
+ for(const auto& p:points_)if(p.index<catalog.size()&&lowercase(catalog[p.index].id)==q)return p;
+ for(const auto& p:points_)if(p.index<catalog.size()&&lowercase(catalog[p.index].name)==q)return p;
+ return {};
 }
 void GalaxyPopulation::reset(GalaxyProfile profile,std::uint32_t seed,const std::function<double(Vec)>& photo){
  if(!std::isfinite(profile.radiusPc)||profile.radiusPc<=0||!profile.population||profile.population>10000000000000ULL)throw std::range_error("Galaxy profile");

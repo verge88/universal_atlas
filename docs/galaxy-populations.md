@@ -90,3 +90,18 @@ already present in the local stream is excluded from that overview draw.
 Photographed galaxies keep their integrated image volume and fade in the
 local stars. This avoids the previous single-radius star-cloud switch; the
 atlas-to-galaxy scene boundary itself still does not cross-fade.
+
+## Resident observed-star overlay
+
+In the Milky Way explorer, resident HYG/Gaia catalog stars are indexed by
+position in an implicit k-d tree. The local view adds up to 2048 observed
+stars within 250 pc, preserving catalog IDs and properties. Procedural
+stars within 2 pc of catalog stars are masked, including direct GS lookup;
+that is a conservative model exclusion, not evidence that the volume is
+fully observed. Virtual population counts remain the pre-mask model totals.
+Selecting an observed star and pressing F (or searching its exact name/ID)
+returns to the existing catalog navigation and known exoplanet systems.
+The Galactic plane uses the ICRS Galactic pole. The separate paged Gaia
+archive, external-galaxy stellar membership, and global PGS/GS identity
+unification are not yet integrated. Survey duplicates already present in
+the input catalog are not cross-matched by this overlay.

@@ -64,5 +64,19 @@ int main(){try{
  check(std::abs(galaxyLocalWeight(1.4)-.5)<1e-12,"LOD midpoint");
  double lastWeight=1.;
  for(int i=0;i<101;++i){double weight=galaxyLocalWeight(1.+i*.01);check(weight<=lastWeight+1e-12&&weight>=0.&&weight<=1.,"monotone LOD fade");lastWeight=weight;}
+ GalaxyCatalogIndex catalogIndex;
+ Object realA;realA.id="Catalog A";realA.name="Known star A";realA.kind=Kind::star;realA.source="Gaia";realA.position=frame.worldPosition({.01,0,0});
+ Object realB=realA;realB.id="Catalog B";realB.position=realA.position+frame.x*3.;
+ Object synthetic=realA;synthetic.id="Synthetic";synthetic.source="Procedural / synthetic";
+ Object distant=realA;distant.id="Foreground";distant.position={};
+ std::vector<Object> catalog{realA,realB,synthetic,distant};catalogIndex.reset(frame,catalog,catalog.size());
+ Vec localA=frame.localDirection(realA.position-frame.center);
+ check(catalogIndex.size()==2,"observed index excludes procedural and foreground objects");
+ check(catalogIndex.occupied(localA)&&!catalogIndex.occupied(localA+Vec{0,10,0}),"catalog exclusion radius");
+ auto closest=catalogIndex.nearby(localA,8,10.);check(closest.size()==2&&closest[0].index==0&&closest[1].index==1,"catalog nearest order");
+ check(catalogIndex.nearby(localA,1,1.).size()==1,"catalog radius and budget");
+ check(catalogIndex.find(catalog,"known star a")->index==0&&!catalogIndex.find(catalog,"Synthetic"),"catalog name preserves original identity");
+ Object mw;mw.id="Milky Way";mw.position=cartesian(266.416817,-29.007825,8000.);
+ auto home=galaxyFrame(mw,15330.);check(home.y.dot(cartesian(192.85948,27.12825,1.))>.999999,"Milky Way plane");
  std::cout<<"Galaxy population tests passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

@@ -37,6 +37,20 @@ std::vector<Object> galaxyStarSystem(const Object& primary);
 Camera galaxyPlanetEnter(const Camera& host,const Object& planet,double jd);
 Camera galaxyPlanetLeave(const Camera& local,const Object& planet,double jd);
 
+// Compact implicit k-d tree of resident catalog stars in galaxy-local parsecs.
+// Catalog indices remain authoritative; observed objects are not regenerated.
+struct GalaxyCatalogPoint {Vec position;std::size_t index;};
+class GalaxyCatalogIndex {
+ std::vector<GalaxyCatalogPoint> points_;
+ void partition(std::size_t first,std::size_t last,int axis);
+ bool occupied(Vec observer,double radius2,std::size_t first,std::size_t last,int axis)const;
+ public:
+ void reset(const GalaxyFrame& frame,const std::vector<Object>& catalog,std::size_t count);
+ std::size_t size()const{return points_.size();}
+ bool occupied(Vec observer,double radiusPc=2.)const;
+ std::vector<GalaxyCatalogPoint> nearby(Vec observer,std::size_t budget,double radiusPc)const;
+ std::optional<GalaxyCatalogPoint> find(const std::vector<Object>& catalog,std::string_view id)const;
+};
 class GalaxyPopulation {
  struct Cell {Vec center;std::uint64_t begin,count;};
  std::vector<Cell> cells_;
