@@ -19,5 +19,17 @@ int main(){try{
  bool rejected=false;try{g.star(g.size());}catch(const std::out_of_range&){rejected=true;}check(rejected,"invalid id");
  Object measured;measured.id="DESI test";measured.kind=Kind::galaxy;measured.extentPc=22000;measured.morphology=-4;
  auto measuredProfile=galaxyProfile(measured);check(measuredProfile.radiusPc==22000&&measuredProfile.kind==DeepKind::elliptical,"observed catalog metadata");
+ Object far;far.id="DESI frame";far.kind=Kind::galaxy;far.position={3e9,-2e9,1e9};
+ auto frame=galaxyFrame(far,22000);
+ check(std::abs(frame.x.dot(frame.y))<1e-12&&std::abs(frame.y.dot(frame.z))<1e-12&&frame.x.cross(frame.y).dot(frame.z)>.999999,"orthonormal galaxy frame");
+ Camera w;w.position=frame.worldPosition({.3,2.1,-.4});w.speed=1200;w.lookAt(far.position);w.alignUp({0,1,0});
+ auto lc=frame.enter(w);auto back=frame.leave(lc);
+ check((w.position-back.position).length()<1e-5,"world position roundtrip");
+ check((w.forward()-back.forward()).length()<1e-7&&(w.up()-back.up()).length()<1e-7,"orientation roundtrip");
+ check(std::abs(w.speed-back.speed)<1e-8,"speed roundtrip");
+ check(enterGalaxyDistance(frame,w.position)&&!leaveGalaxyDistance(lc.position),"entry hysteresis");
+ auto exited=galaxyExitCamera(frame,lc,true);
+ check(!enterGalaxyDistance(frame,exited.position)&&leaveGalaxyDistance(frame.localPosition(exited.position)),"forced exit avoids reentry");
+ auto manual=galaxyExitCamera(frame,lc,false);check((manual.position-w.position).length()<1e-5,"continuous exit position");
  std::cout<<"Galaxy population tests passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

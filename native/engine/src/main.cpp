@@ -742,7 +742,7 @@ int main(int argc,char** argv){
    ScienceInstaller science(std::filesystem::path(GetApplicationDirectory()).lexically_normal(),!smoke&&!inputTest&&!safeLaunch);
    bool sciencePanel=science.prompt();
    double stellarClock=0;
-   Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false,evolutionMagnetic=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight,deepFlight;std::optional<Object> deepTarget;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
+   Renderer renderer;StarGpu opticsProbe;PlanetHdr opticsHdr;PathGpu pathRenderer;PlanetHdr planetHdr;DeepGpu deepRenderer;BlackHoleGpu blackRenderer;BlackHoleView blackView;bool black=false;ua::Camera cam,deepCamera;bool deep=false,deepDust=true,deepStars=true;bool evolution=false,evolutionPlaying=false,evolutionMagnetic=false;double evolutionMass=12.,evolutionAge=.0,evolutionTime=0.,evolutionZoom=1.;DeepKind deepKind=DeepKind::spiral;std::uint32_t modelSeed=42;std::size_t modelCount=32768;int raySteps=48;std::string modelLabel;Flight flight,deepFlight;std::optional<Object> deepTarget;std::optional<GalaxyFrame> deepFrame;bool terrain=false,searching=false,hud=true,physical=false,gaia=false;
    int selected=-1,filter=0,frames=0,lastTemporalFrame=-2;ClickDrag sceneDrag;InspectorState inspector;std::string inspectorHost;int inspectorPrimary=-1;bool orbitZoom=false;int navExo=-1,pendingExo=-1,radialTarget=-1,radialFlight=0;ua::Camera localExo;Vec pendingOffset{};bool pendingInspect=false,localFlightActive=false;std::string activeHost;std::size_t budget=32768;std::string search,notice;
    // Solar-system picking IDs are disjoint from the bounded, replaceable
    // catalog tail. Never infer them from the current resident object count.
@@ -783,7 +783,7 @@ int main(int argc,char** argv){
       int anchor=int(sys->second.front());double rad=estimatedRadiusPc(o),distance=inspect?4*rad:std::max(stellarFocusDistance(rad),systemRadiusPc(objects,sys->second)/4.);
       go(objects[std::size_t(anchor)].position,distance,false);pendingExo=anchor;pendingOffset=Vec{.45,.6,1}*distance;pendingInspect=false;return;
      }
-    }double radius=o.kind==Kind::star?estimatedRadiusPc(o):0.;double d=isMinor(o.kind)?std::max(1e-10,4*o.radiusKm/auKm/pcAu):extendedObject(o.kind)?3*illustrationRadiusPc(o):o.kind==Kind::exoplanet?.0001:2.;Vec destination=isMinor(o.kind)?minorPosition(minor.at(std::size_t(selected)-minorStart),jd):o.position;go(destination,radius>0?(inspect?4*radius:stellarFocusDistance(radius)):d,false);}};
+    }double radius=o.kind==Kind::star?estimatedRadiusPc(o):0.;double d=isMinor(o.kind)?std::max(1e-10,4*o.radiusKm/auKm/pcAu):o.kind==Kind::galaxy?1.8*galaxyProfile(o).radiusPc:extendedObject(o.kind)?3*illustrationRadiusPc(o):o.kind==Kind::exoplanet?.0001:2.;Vec destination=isMinor(o.kind)?minorPosition(minor.at(std::size_t(selected)-minorStart),jd):o.position;go(destination,radius>0?(inspect?4*radius:stellarFocusDistance(radius)):d,false);}};
    auto bodyCenter=[&](int id){return eclipticToWorld(solarBodyPosition(id,jd));};
    auto exoOrbit=[&](int index){Object p=objects.at(std::size_t(index));auto sys=exoplanetSystems.find(p.hostName);if(sys!=exoplanetSystems.end())p.position=objects[sys->second.front()].position;return p;};
    auto exoCenter=[&](int index,double epoch){return exoplanetPosition(exoOrbit(index),epoch);};
@@ -902,13 +902,23 @@ int main(int argc,char** argv){
     cam=autoLinked?globalSurfaceCamera(true):savedCamera;selected=autoLinked?offset+linkedBody:savedSelected;
     terrain=false;linkedBody=0;autoLinked=false;renderer.clearHits();notice.clear();
    }};
-   auto enterDeep=[&]{
+   auto enterDeep=[&](bool continuous=false){
     if(deep&&!evolution)return;
     evolution=false;
     if(terrain)leaveTerrain();
-    black=false;deep=true;flight.cancel();renderer.clearHits();notice.clear();deepKind=DeepKind::spiral;modelSeed=42;deepDust=prefs.dust;deepStars=prefs.modelStars;modelLabel="Generic synthetic model";deepRenderer.configure("",{});deepTarget.reset();deepFlight.cancel();
-    if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];if(extendedObject(o.kind)){modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;if(o.kind==Kind::nebula)deepKind=DeepKind::nebula;else if(o.kind==Kind::cluster||o.kind==Kind::galaxyCluster)deepKind=DeepKind::cluster;else if(o.kind==Kind::galaxy){deepRenderer.configure(o.id,catalogPath.parent_path(),&o);deepKind=deepRenderer.morphology();modelLabel=(deepRenderer.photographed()?"Survey image / inferred 3D: ":"Procedural galaxy: ")+o.name;}}}
-    deepCamera.position=deepRenderer.photographed()?Vec{0,2.4,.01}:Vec{.4,1.3,2.4};deepCamera.roll=0;deepCamera.lookAt({});deepCamera.speed=.6;
+    black=false;deep=true;flight.cancel();renderer.clearHits();notice.clear();deepKind=DeepKind::spiral;modelSeed=42;deepDust=prefs.dust;deepStars=prefs.modelStars;modelLabel="Generic synthetic model";deepRenderer.configure("",{});deepTarget.reset();deepFlight.cancel();deepFrame.reset();
+    if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];if(extendedObject(o.kind)){modelSeed=deepSeed(o.id);modelLabel="Illustration only: "+o.name;if(o.kind==Kind::nebula)deepKind=DeepKind::nebula;else if(o.kind==Kind::cluster||o.kind==Kind::galaxyCluster)deepKind=DeepKind::cluster;else if(o.kind==Kind::galaxy){deepRenderer.configure(o.id,catalogPath.parent_path(),&o);deepKind=deepRenderer.morphology();deepFrame=galaxyFrame(o,deepRenderer.radiusPc());modelLabel=(deepRenderer.photographed()?"Survey image / inferred 3D: ":"Procedural galaxy: ")+o.name;}}}
+    if(deepFrame&&(continuous||deepFrame->localPosition(cam.position).length()<galaxyExitRadius)){
+     deepCamera=deepFrame->enter(cam);
+    }else{
+     deepCamera.position=deepRenderer.photographed()?Vec{0,2.4,.01}:Vec{.4,1.3,2.4};deepCamera.roll=0;deepCamera.lookAt({});deepCamera.speed=.6;
+     if(deepRenderer.photographed())deepCamera.alignUp({0,0,-1});
+    }
+    navExo=pendingExo=-1;activeHost.clear();radialFlight=0;radialTarget=-1;orbitZoom=false;localFlightActive=false;
+   };
+   auto leaveDeep=[&](bool forceOutside){
+    if(deep&&!evolution&&deepFrame)cam=galaxyExitCamera(*deepFrame,deepCamera,forceOutside);
+    deepFrame.reset();deepTarget.reset();deepFlight.cancel();deep=false;evolution=false;renderer.clearHits();
    };
    auto flyDeepStar=[&](const Object& o){
     deepTarget=o;double scale=deepRenderer.radiusPc();
@@ -1077,7 +1087,7 @@ int main(int argc,char** argv){
     if(!smoke){int next=adaptive.update(dt,quality,autoQuality);if(next!=quality){quality=next;applyQuality();}}
     if(IsKeyPressed(KEY_ESCAPE)){if(searching)searching=false;else break;}
     if(IsKeyPressed(KEY_F11)){ToggleFullscreen();prefs.fullscreen=IsWindowFullscreen();}
-    if(IsKeyPressed(KEY_B)&&!searching){if(black){black=false;renderer.clearHits();}else if(deep){deep=false;renderer.clearHits();}else if(terrain)leaveTerrain();else ascend();}
+    if(IsKeyPressed(KEY_B)&&!searching){if(black){black=false;renderer.clearHits();}else if(deep){leaveDeep(true);}else if(terrain)leaveTerrain();else ascend();}
     if(IsKeyPressed(KEY_SLASH)){searching=true;search.clear();notice.clear();while(GetCharPressed()>0){}}
     if(searching){
      int c;while((c=GetCharPressed())>0)if(c>=32&&c<=126&&search.size()<100)search+=char(c);
@@ -1140,7 +1150,7 @@ int main(int argc,char** argv){
      }else if(deep){
       if(IsKeyPressed(KEY_M)||IsKeyPressed(KEY_N)){
        if(IsKeyPressed(KEY_M))deepKind=DeepKind((int(deepKind)+1)%5);else ++modelSeed;
-       deepRenderer.configure("",{});deepTarget.reset();deepFlight.cancel();modelLabel="Generic synthetic model";
+       deepRenderer.configure("",{});deepTarget.reset();deepFlight.cancel();deepFrame.reset();modelLabel="Generic synthetic model";
       }
       if(deepKind<DeepKind::cluster){
        if(deepStars&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){auto p=GetMousePosition();if(!hud||p.x/uiZoom>370||p.y/uiZoom>320){auto hit=deepRenderer.pick(deepCamera,p.x,p.y,GetScreenWidth(),GetScreenHeight());if(hit)deepTarget=*hit;}}
@@ -1155,7 +1165,8 @@ int main(int argc,char** argv){
       if(wheel||IsMouseButtonDown(MOUSE_BUTTON_RIGHT)||IsKeyDown(KEY_W)||IsKeyDown(KEY_S)||IsKeyDown(KEY_A)||IsKeyDown(KEY_D)||IsKeyDown(KEY_Q)||IsKeyDown(KEY_E))deepFlight.cancel();
       deepCamera.move(int(IsKeyDown(KEY_W))-int(IsKeyDown(KEY_S)),int(IsKeyDown(KEY_D))-int(IsKeyDown(KEY_A)),int(IsKeyDown(KEY_E))-int(IsKeyDown(KEY_Q)),dt*prefs.movement,IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));
       deepFlight.advance(deepCamera,dt);
-      if(deepCamera.position.length()>20)deepCamera.position=deepCamera.position.unit()*20.;
+      if(deepFrame&&leaveGalaxyDistance(deepCamera.position))leaveDeep(false);
+      else if(deepCamera.position.length()>20)deepCamera.position=deepCamera.position.unit()*20.;
      }else if(terrain){
       if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))surface.turn(delta.x,delta.y);
       surface.turn((int(IsKeyDown(KEY_RIGHT))-int(IsKeyDown(KEY_LEFT)))*dt*180,(int(IsKeyDown(KEY_DOWN))-int(IsKeyDown(KEY_UP)))*dt*180);
@@ -1268,6 +1279,15 @@ int main(int argc,char** argv){
      }
      syncExo();
     }
+    // A selected galaxy acquires its galaxy-centred frame on approach. No
+    // automatic synthetic transition in observed-only mode or smoke tests.
+    if(!smoke&&!inputTest&&!searching&&!terrain&&!deep&&!black&&!flight.active&&navExo<0&&prefs.proceduralUniverse&&selected>=0&&std::size_t(selected)<objects.size()){
+     const auto& galaxy=objects[std::size_t(selected)];
+     if(galaxy.kind==Kind::galaxy&&enterGalaxyDistance(galaxyFrame(galaxy,galaxyProfile(galaxy).radiusPc),cam.position))enterDeep(true);
+    }
+    // Synchronise the coarse atlas position even while the local frame owns
+    // flight. Presets and settings can then use the real galactic location.
+    if(deep&&!evolution&&deepFrame)cam=deepFrame->leave(deepCamera);
     // Allow flight through the corona, but stop manual motion before the opaque
     // surface of the Sun or the selected resolved star, including fast crossings.
     if(!smoke&&!terrain&&!deep&&!black&&!flight.active&&navExo<0){
@@ -1507,7 +1527,7 @@ int main(int argc,char** argv){
       uiText(deepKind<DeepKind::cluster?TextFormat("%.1f billion virtual stars | %d ray steps",double(deepRenderer.population())/1e9,raySteps):TextFormat("Seed %u | %zu particles | %d ray steps",modelSeed,modelCount,raySteps),24,204,13,LIGHTGRAY);
       uiText("M morphology | N seed | T dust",24,225,13,LIGHTGRAY);
       uiText("C stars | X count | L quality | O reset",24,246,13,LIGHTGRAY);
-      uiText("B return | WASD QE fly | RMB look",24,267,13,SKYBLUE);
+      uiText(deepFrame?"B exit galaxy | WASD QE fly | RMB look":"B return | WASD QE fly | RMB look",24,267,13,SKYBLUE);
       if(deepKind<DeepKind::cluster){uiText("Click star / F approach / / enter star ID",24,288,13,SKYBLUE);if(deepTarget)uiText(deepTarget->id.c_str(),24,309,13,LIGHTGRAY);if(!notice.empty())uiText(notice.c_str(),24,330,13,ORANGE);}
      }else if(terrain){
       uiText(TextFormat("Altitude: %.2f m | seed %u",surface.altitude(),surface.seed),24,183,14,SKYBLUE);
@@ -1605,7 +1625,7 @@ int main(int argc,char** argv){
        else if(i==8)autoQuality=!autoQuality;
        else if(i==9&&!smoke&&!inputTest&&!safeLaunch)notice=save()?"Settings saved":"Settings save failed";
        else if(i==10&&!smoke&&!inputTest&&!safeLaunch)notice=restore()?"Settings restored":"No valid saved settings";
-       else if(i==11){if(terrain)leaveTerrain();else ascend();deep=black=false;renderer.clearHits();}
+       else if(i==11){if(terrain)leaveTerrain();else if(deep)leaveDeep(true);else if(!black)ascend();black=false;renderer.clearHits();}
        else if(i==12&&!smoke&&!inputTest)sciencePanel=true;else if(i==13)focus();else if(i==14&&!terrain&&!deep&&!black)target(true);
       }
      }

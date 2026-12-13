@@ -49,6 +49,43 @@ GalaxyProfile galaxyProfile(const Object& galaxy){
  }
  return p;
 }
+namespace {
+Camera orientedCamera(Camera c,Vec position,double speed,Vec forward,Vec up){
+ c.position=position;c.speed=speed;
+ // Set angles directly: the frame transform may produce a nearly polar view.
+ // Avoid cancellation from adding a unit vector to a distant world position.
+ forward=forward.unit();
+ c.yaw=std::atan2(forward.x,forward.z);
+ c.pitch=std::clamp(std::atan2(forward.y,std::hypot(forward.x,forward.z)),-pi/2+1e-10,pi/2-1e-10);
+ c.alignUp(up);
+ return c;
+}
+}
+GalaxyFrame galaxyFrame(const Object& galaxy,double radiusPc){
+ GalaxyFrame frame;frame.center=galaxy.position;frame.radiusPc=std::max(1.,radiusPc);
+ Vec outward=(galaxy.position*-1.).unit();if(outward.length()==0)outward={0,1,0};
+ Vec north=Vec{0,1,0}-outward*outward.y;
+ if(north.length()<1e-8)north=Vec{0,0,1}-outward*outward.z;
+ frame.y=outward;frame.z=north.unit()*-1.;frame.x=frame.y.cross(frame.z).unit();
+ return frame;
+}
+Camera GalaxyFrame::enter(const Camera& world)const{
+ return orientedCamera(world,localPosition(world.position),world.speed/radiusPc,localDirection(world.forward()),localDirection(world.up()));
+}
+Camera GalaxyFrame::leave(const Camera& local)const{
+ return orientedCamera(local,worldPosition(local.position),local.speed*radiusPc,worldDirection(local.forward()),worldDirection(local.up()));
+}
+bool enterGalaxyDistance(const GalaxyFrame& frame,Vec world){return frame.localPosition(world).length()<=galaxyEnterRadius;}
+bool leaveGalaxyDistance(Vec local){return local.length()>=galaxyExitRadius;}
+Camera galaxyExitCamera(const GalaxyFrame& frame,const Camera& local,bool forceOutside){
+ Camera c=local;
+ if(forceOutside&&!leaveGalaxyDistance(c.position)){
+  Vec outward=c.position.unit();if(outward.length()==0)outward=c.forward()*-1.;
+  c.position=outward*(galaxyExitRadius+.1);c.speed=std::max(.1,c.speed);
+  c.lookAt({});c.alignUp({0,0,-1});
+ }
+ return frame.leave(c);
+}
 void GalaxyPopulation::reset(GalaxyProfile profile,std::uint32_t seed,const std::function<double(Vec)>& photo){
  if(!std::isfinite(profile.radiusPc)||profile.radiusPc<=0||!profile.population||profile.population>10000000000000ULL)throw std::range_error("Galaxy profile");
  profile_=profile;seed_=seed;cells_.clear();

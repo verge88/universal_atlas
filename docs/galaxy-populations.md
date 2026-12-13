@@ -42,3 +42,16 @@ The integration retains the existing global SectorStream/GalacticLod, stellar
 evolution lab, nebula volume assets, and observed catalogs. The local GS IDs
 are independent of existing global sector IDs; the browser viewer and seamless
 universe-scale navigation are not modified.
+
+## Galaxy-centred navigation
+
+With procedural universe enabled, select a galaxy and fly to it with F or
+manually approach it. Within 2.8 model radii the camera converts to a
+normalized galaxy-centred frame, preserving direction, roll, position and
+physical speed. Departing beyond 4.2 radii restores atlas coordinates.
+B returns to a safe distance outside the local volume; 6 also opens a
+selected galaxy directly. The observed-only setting disables automatic
+entry into synthetic populations. The generic M/N lab detaches from the atlas.
+The image plane is oriented to face the Solar System with projected north
+up; the true disk inclination and hidden depth remain unknown. The global
+sector stream is retained separately and visual transitions are still hard cuts.
