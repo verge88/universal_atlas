@@ -21,7 +21,7 @@ double density(DeepKind kind,Vec p,const DeepStructure& model){
  auto a=model.axes;
  if(kind==DeepKind::elliptical)return std::exp(-4*Vec{p.x/(.74*a.x),p.y/(.38*a.y),p.z/(.55*a.z)}.length());
  if(kind==DeepKind::irregular)return std::exp(-2.8*std::hypot(p.x/a.x,p.z/a.z)-8*y/a.y)*(.55+.45*std::cos(9*p.x+5*p.z+model.phase)*std::cos(7*p.z));
- double arm=std::pow(.5+.5*std::cos(model.arms*(std::atan2(p.z,p.x)-model.winding*r)+model.phase),model.light.y);
+ double arm=std::pow(.5+.5*std::cos(model.arms*(std::atan2(p.z,p.x)-spiralTurn(model,r))+model.phase),model.light.y);
  return std::exp(-3.2*r/a.x-25*y/a.y)*(.25+2.4*arm)+6*model.light.x*std::exp(-10*s);
 }
 Vec childCenter(Vec c,double h,int i){return c+Vec{i&1?h:-h,i&2?h:-h,i&4?h:-h};}

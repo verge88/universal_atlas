@@ -18,14 +18,16 @@ int main(){
  body.name="unknown";body.id="fixture";if(minorVisual(body).observedAxes||minorVisual(body).irregular<=0.)return 6;
  for(auto kind:{Kind::asteroid,Kind::comet,Kind::dwarf}){
   std::set<std::array<double,3>> traits;
-  body.kind=kind;
+  body.kind=kind;std::set<int> forms;
   for(int i=0;i<512;++i){
    body.id="fixture-"+std::to_string(i);
    auto a=minorVisual(body),b=minorVisual(body);
    if(a.axes.x!=b.axes.x||a.periodHours!=b.periodHours||a.tint.z!=b.tint.z)return 10;
    if(std::abs(a.axes.x*a.axes.y*a.axes.z-1.)>1e-10||minorBound(a)<a.axes.x)return 11;
+   forms.insert(a.form);
    traits.insert({a.axes.y,a.tint.x,a.irregular});
   }
+  if(forms.size()<(kind==Kind::dwarf?3:6))return 13;
   if(traits.size()!=512)return 12;
  }
  const std::array<std::pair<unsigned,double>,5> expected{{

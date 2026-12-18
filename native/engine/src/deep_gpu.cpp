@@ -40,12 +40,13 @@ void medium(vec3 p,vec3 ray,out vec3 emission,out float extinction){
  float glow=0.,dust=0.;
  vec3 tint=vec3(.62,.75,1.);
  if(morphology==0){
-  float arm=pow(.5+.5*cos(armCount*(atan(p.z,p.x)-armWinding*r)+armPhase),structureLight.y);
+  float turn=armWinding*r*(1.+(structureAxes.z-.815)*2.8*(1.-r));
+  float arm=pow(.5+.5*cos(armCount*(atan(p.z,p.x)-turn)+armPhase),structureLight.y);
   float disc=exp(-r*3.2/structureAxes.x-y*25./structureAxes.y)*(1.-smoothstep(.85,1.08,r));
   float bulge=exp(-s*10.);
   glow=disc*(.25+arm*2.4)+bulge*6.*structureLight.x;
   // A thin, clumpy dust layer offset from the luminous spiral ridge.
-  float dustLane=pow(.5+.5*cos(armCount*(atan(p.z,p.x)-armWinding*r)+armPhase-.48),9.);
+  float dustLane=pow(.5+.5*cos(armCount*(atan(p.z,p.x)-turn)+armPhase-.48),9.);
   float clouds=smoothstep(.22,.74,fbm(q*2.7+vec3(3.,7.,1.)));
   dust=exp(-r*2.8/structureAxes.x-y*65./structureAxes.y)*dustLane*(.28+clouds*2.1)*3.*structureLight.z;
   tint=mix(vec3(.44,.62,1.),vec3(1.,.72,.38),exp(-r*5.));

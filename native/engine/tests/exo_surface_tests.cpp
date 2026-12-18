@@ -11,6 +11,24 @@
 using namespace ua;
 static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
 int main(){try{
+ // Compare relief and grayscale signatures across worlds with the same
+ // biome and radius. A palette-only variation cannot pass the height test.
+ std::set<int> roughness,contrast;
+ for(unsigned seed=1;seed<=24;++seed){
+  ExoSurface rock;rock.seed=seed;rock.biome=ExoBiome::airless;
+  double h2=0.,l=0.,l2=0.,cross=0.,sum=0.;
+  for(int j=0;j<512;++j){
+   Vec d=cartesian(std::fmod(j*137.508,360.),std::asin((j+.5)/256.-1.)*180/pi,1.);
+   double h=rock.height(d)/rock.radiusM;auto rgb=rock.color(d);
+   double y=rgb.dot({.2126,.7152,.0722});
+   check(std::isfinite(h)&&std::abs(h)<=.006&&y>=0&&y<=1,"bounded geology");
+   h2+=h*h;l+=y;l2+=y*y;cross+=h*y;sum+=h;
+  }
+  roughness.insert(int(std::sqrt(h2/512.)*1e5));
+  contrast.insert(int(std::sqrt(l2/512.-l*l/(512.*512.))*1000));
+  check(cross>sum*l/512.,"orbital brightness follows relief");
+ }
+ check(roughness.size()>10&&contrast.size()>10,"same-biome relief and grayscale variation");
  Object p;p.id="Test b";p.kind=Kind::exoplanet;p.radiusKm=6371;p.hostRadiusKm=695700;p.temperatureK=5772;p.orbitAu=1;
  auto m=exoplanetSurface(p);check(m.solid()&&!m.radiusAssumed&&!m.temperatureAssumed&&m.temperatureK>240&&m.temperatureK<280,"physical inputs");
  auto same=exoplanetSurface(p);check(same.seed==m.seed,"stable seed");

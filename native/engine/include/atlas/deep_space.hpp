@@ -18,6 +18,11 @@ inline DeepStructure deepStructure(std::uint32_t seed){
          {.42+1.35*u(7),2.5+6.*u(8),.32+1.38*u(9)},
          {128*u(10),128*u(11),128*u(12)}};
 }
+// Match the varying spiral pitch in the atlas, dust and stellar samples.
+inline double spiralTurn(const DeepStructure& model,double r){
+ double bend=(model.axes.z-.815)*2.8;
+ return model.winding*r*(1.+bend*(1.-r));
+}
 const char* deepName(DeepKind kind);
 std::uint32_t deepSeed(std::string_view id);
 std::vector<Vec> generateDeepPoints(DeepKind kind,std::uint32_t seed,std::size_t count);

@@ -19,7 +19,7 @@ std::vector<Vec> generateDeepPoints(DeepKind k,std::uint32_t seed,std::size_t co
   Vec p{};
   if(k==DeepKind::spiral){
    if(rng.next()<.18*model.light.x)p={rng.normal()*.13,rng.normal()*.09,rng.normal()*.13};
-   else{double r=.04+.96*std::sqrt(rng.next()),a=(double(i%model.arms)*2*pi-model.phase)/model.arms+model.winding*r+rng.normal()*(.13+.10*r);p={r*std::cos(a),rng.normal()*(.018+.018*r)*axes.y,r*std::sin(a)};}
+   else{double r=.04+.96*std::sqrt(rng.next()),a=(double(i%model.arms)*2*pi-model.phase)/model.arms+spiralTurn(model,r)+rng.normal()*(.13+.10*r);p={r*std::cos(a),rng.normal()*(.018+.018*r)*axes.y,r*std::sin(a)};}
   }else if(k==DeepKind::elliptical){p={rng.normal()*.31*axes.x,rng.normal()*.18*axes.y,rng.normal()*.25*axes.z};}
   else if(k==DeepKind::irregular){double a=rng.next()*2*pi,r=std::sqrt(rng.next())*.85;p={r*std::cos(a)*axes.x+rng.normal()*.09,rng.normal()*.09*axes.y,r*std::sin(a)*axes.z+rng.normal()*.06};}
   else if(k==DeepKind::cluster){

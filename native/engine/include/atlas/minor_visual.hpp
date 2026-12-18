@@ -9,7 +9,7 @@ struct MinorVisual {
  Vec tint{.22,.21,.20}; // illustrative linear albedo
  double irregular=.10,periodHours=0.;
  const char* map=nullptr;
- int form=0; // 0 radial terrain, 1 equatorial ridge, 2 contact-binary proxy
+ int form=0; // 0 radial terrain, 1 equatorial ridge, 2 contact-binary proxy, 3 faceted, 4 impact basin, 5 fault belt
  bool observedAxes=false;
 };
 inline unsigned minorDesignation(const Object& o){
@@ -79,7 +79,8 @@ inline MinorVisual minorVisual(const Object& o){
           comet?Vec{.038,.033,.031}*(.75+1.1*ice):
           Vec{.21+.12*red,.21,.23-.10*red}*(.36+1.12*ice);
  double relief=dwarf?.002+.013*u(4):rounded?.014+.032*u(4):.07+.13*u(4);
- int form=rounded?0:u(5)<(comet?.38:.12)?2:u(5)>.86?1:0;
+ int form=rounded?(u(7)<.33?0:u(7)<.66?4:5):
+          u(5)<(comet?.38:.12)?2:u(5)>.86?1:int(u(7)*4.)==0?0:3+int(u(8)*3.);
  return {normalizedAxes(1.,b,c),tint,relief,3.+32.*u(6),nullptr,form,false};
 }
 inline double minorBound(const MinorVisual& m){

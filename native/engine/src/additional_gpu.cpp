@@ -77,11 +77,24 @@ vec4 virtualSample(vec3 p,vec4 base,float resolution,bool material){
  return mix(virtualLevel(cube,lo,base,material),virtualLevel(cube,hi,base,material),fract(lod));
 }
 
+// Negative displacement only: stay within the conservative ray bounds.
+float excavation(vec3 n){
+ if(form==3)return .52*max(0.,max(abs(n.x),max(abs(n.y),abs(n.z)))-.74);
+ vec3 pole=normalize(noiseOffset-vec3(64.)+vec3(.001));
+ float a=dot(n,pole);
+ if(form==4){
+  float t=(1.-a)/(.07+.19*structureAxes.z);
+  return .11*(1.-smoothstep(.3,1.,t))+.025*(1.-smoothstep(0.,.16,abs(t-1.28)));
+ }
+ if(form==5)return .042*(1.-smoothstep(.0,.105,abs(a+.12*sin(7.*n.z))));
+ return 0.;
+}
 float shapeRadius(vec3 n){
  if(observedOn==1){vec2 radialBytes=textureLod(observedMap,minorUV(n),0.).rg;return dot(radialBytes,vec2(65280.,255.))/65535.;}
  float r=1.+irregular*(2.*uaFbm(n*(2.+2.5*structureAxes.z)+noiseOffset)-1.);
  if(form==1)r*=1.+.12*exp(-abs(n.y)*7.);
  if(form==2)r*=1.-.25*exp(-n.x*n.x*18.);
+ if(form>=3)r*=1.-excavation(n)*(irregular<.05?.18:1.);
  return r;
 }
 float field(vec3 p){float l=length(p);return l-shapeRadius(p/max(l,1e-6));}
@@ -226,6 +239,7 @@ void main(){
    float ice=smoothstep(.43,.69,uaFbm(dir*3.+noiseOffset.zxy)+.16*abs(dir.y));
    albedo=mix(albedo,vec3(.76,.81,.87),ice*.70);
   }
+  if(form>=3&&mapOn==0)albedo*=1.-.63*smoothstep(.002,.047,excavation(dir));
   if(mapOn==1){
    vec2 uv=minorUV(dir);
    vec3 tex=texture(surfaceMap,uv).rgb;
@@ -265,7 +279,7 @@ void main(){
     p=vec3(dot(p,a),dot(p,north),dot(p,b));
    }
    float rr=length(p.xz),angle=atan(p.z,p.x);
-   float arms=.5+.5*cos(spiral.x*(angle-spiral.y*rr)+spiral.z);
+   float arms=.5+.5*cos(spiral.x*(angle-spiral.y*rr*(1.+(structureAxes.z-.815)*2.8*(1.-rr)))+spiral.z);
    float disk=exp(-rr*3.5/structureAxes.x-p.y*p.y*95./(structureAxes.y*structureAxes.y))*(.22+1.4*pow(arms,3.));
    float bulge=1.5*exp(-r*r*120.);
    density=(disk+bulge)*edge*(.55+.8*f);

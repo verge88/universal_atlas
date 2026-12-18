@@ -32,6 +32,58 @@ double broad(const ExoSurface& m,Vec d){
  Vec q=d*(1.55+3.4*unit(m.seed+2100));Vec warp{noise(q,m.seed+9),noise(q,m.seed+19),noise(q,m.seed+29)};
  return fbm(q+warp*(.35+1.1*unit(m.seed+2101)),m.seed,5);
 }
+// Sample in 3D so fault lines and impact rims cross cube faces and poles.
+// Each world blends two geological processes at independent orientations.
+double formation(unsigned kind,Vec d,Vec axis,double field,double warp,double scale){
+ double x=d.dot(axis),q=x+.15*warp;
+ switch(kind){
+ case 0:{ // Concentric ejecta, depressed floor and central rebound
+  double r=std::sqrt(std::max(0.,2.-2.*x))*scale*(1.+.09*warp);
+  auto rim=[](double t){return std::max(0.,1.-t*t);};
+  return -.94*(1.-smooth((r-.55)/.43))+.83*rim((r-1.)/.12)+
+         .32*rim((r-1.42)/.10)+.55*rim(r/.23);
+ }
+ case 1:{ // Continental rift and uplifted shoulders
+  double a=std::abs(q)*scale;
+  return (.63*(1.-smooth(std::abs(a-.32)/.25))-1.15*(1.-smooth(a/.19)))*smooth(.77+field);
+ }
+ case 2:{ // Stepped plateaus with eroded scarps
+  double v=field*scale+.32*warp;
+  return (std::floor(v)+smooth((v-std::floor(v)-.39)/.22))/scale;
+ }
+ case 3:{ // Shield mountains cut by summit calderas
+  double r=std::abs(field+.35*warp)*scale;
+  return 1.12*(1.-smooth(r))-.79*(1.-smooth(r/.23))-.31;
+ }
+ case 4:{ // Compressed parallel fold belts
+  double a=.5+.5*std::cos(q*scale*8.+field*3.);
+  return (a*a-.35)*smooth(.65+.9*field);
+ }
+ default: // Broken crust separated by dark, narrow fissures
+  return .25*field-.92*(1.-smooth(std::abs(field+.24*warp)*scale*2.));
+ }
+}
+struct Geology {
+ unsigned first,second;
+ Vec a,b;
+ double scale,blendWeight,amplitude,grain;
+};
+const Geology& geology(unsigned seed){
+ // Reuse only immutable per-world parameters on each terrain worker.
+ thread_local unsigned last=0;
+ thread_local Geology g{};
+ if(g.scale==0.||last!=seed){
+  auto axis=[&](unsigned i){
+   double y=2.*unit(seed+i)-1.,r=std::sqrt(1.-y*y),angle=2*pi*unit(seed+i+1);
+   return Vec{r*std::cos(angle),y,r*std::sin(angle)};
+  };
+  unsigned k=hash(seed+4010)%6;
+  g={k,(k+1+hash(seed+4011)%5)%6,axis(4012),axis(4014),1.45+3.1*unit(seed+4016),
+     .15+.32*unit(seed+4017),.0011+.0018*unit(seed+4018),.24+1.4*unit(seed+4019)};
+  last=seed;
+ }
+ return g;
+}
 double relief(const ExoSurface& m,Vec d){
  double c=broad(m,d),ridge=1-std::abs(fbm(d*(8.+16.*unit(m.seed+2102)),m.seed+77,4));
  double mountains=std::pow(ridge,4)*smooth((c+.12)*3);
@@ -63,7 +115,14 @@ double relief(const ExoSurface& m,Vec d){
   base=.45*base+crater;break;
  }
  default:break;
- }return base;
+ }
+ const auto& g=geology(m.seed);
+ double primary=formation(g.first,d,g.a,c,warp.x,g.scale);
+ double secondary=formation(g.second,d,g.b,warp.z,warp.y,5.7-g.scale*.65);
+ double structure=std::lerp(primary,secondary,g.blendWeight);
+ // Preserve a sea-level reference for drainage and ocean coverage.
+ double weight=m.ocean()?.70:.43;
+ return base*weight+g.amplitude*structure+(m.ocean()?.00032*(unit(m.seed+4020)-.5):0.);
 }
 }
 const char* exoBiomeName(ExoBiome b){
@@ -166,7 +225,7 @@ double modelHeight(const ExoSurface& m,Vec d,const HydroSample& s,bool fine){
  if(!m.solid())return 0.;
  double h=relief(m,d)+s.bedDelta-s.river*s.riverDepth*(m.biome==ExoBiome::desert?1.8:1.);
  if(fine){
-  h+=.000075*fbm(d*800.,m.seed+999,8)+.000006*fbm(d*30000.,m.seed+731,7);
+  h+=geology(m.seed).grain*(.000075*fbm(d*800.,m.seed+999,8)+.000006*fbm(d*30000.,m.seed+731,7));
   // Metre-scale detail is normalized by radius, not enlarged on giant planets.
   double f=std::clamp(m.radiusM/32.,100.,1e7);
   h+=(2.8*fbm(d*f,m.seed+9121,4)+.48*noise(d*std::min(f*8.,2e7),m.seed+9122))/m.radiusM;
@@ -208,6 +267,9 @@ Vec ExoSurface::color(Vec d)const{
  d=d.unit();double c=broad(*this,d),n=.5+.5*fbm(d*28.,seed+561,4);
  auto grid=hydrology();HydroSample hyd=grid?grid->sample(d):HydroSample{};
  double h=modelHeight(*this,d,hyd,false);auto region=classify(*this,d,h,hyd);
+ // Use the very same bed as the terrain mesh. The broad relief remains
+ // legible even when the image is viewed in grayscale from orbit.
+ double elevation=smooth(.5+410.*h);
  switch(biome){
  case ExoBiome::gas:{
   double latitude=d.y*(18.+53.*unit(seed+2200));
@@ -228,25 +290,25 @@ Vec ExoSurface::color(Vec d)const{
   const Vec dark[]={{.13,.14,.16},{.22,.13,.095},{.23,.22,.21},{.17,.23,.21}};
   const Vec light[]={{.52,.55,.61},{.68,.44,.28},{.72,.70,.65},{.56,.64,.53}};
   unsigned style=hash(seed+183)%4;double province=smooth((c+.32)*1.8);
-  return blend(dark[style],light[style],.65*province+.35*n);
+  return blend(dark[style],light[style],.23*province+.15*n+.62*elevation);
  }
  case ExoBiome::desert:{
   const Vec dark[]={{.28,.15,.085},{.20,.20,.23},{.29,.21,.15},{.24,.12,.10}};
   const Vec light[]={{.79,.57,.32},{.72,.71,.64},{.75,.71,.55},{.65,.34,.23}};
   unsigned style=hash(seed+183)%4;double province=smooth((c+.28)*2.);
   double strata=.5+.5*std::sin(h*(13000.+26000.*unit(seed+2207))+4.*fbm(d*12.,seed+733,4));
-  return blend(blend(dark[style],light[style],.58*province+.27*n+.15*strata),dark[style]*.72,hyd.river*.55);
+  return blend(blend(dark[style],light[style],.22*province+.12*n+.14*strata+.52*elevation),dark[style]*.72,hyd.river*.55);
  }
- case ExoBiome::volcanic:return region==ExoRegion::lava?blend({.24,.035,.01},{.8,.24,.055},n):blend({.10,.075,.07},{.34,.19,.12},smooth((c+.5)*1.6)*n);
+ case ExoBiome::volcanic:return region==ExoRegion::lava?blend({.24,.035,.01},{.8,.24,.055},n):blend({.10,.075,.07},{.34,.19,.12},.64*elevation+.36*n);
  case ExoBiome::ice:{
   Vec dark=unit(seed+11)<.5?Vec{.25,.36,.46}:Vec{.30,.29,.27};
   double fissure=1.-smooth(std::abs(fbm(d*(22.+47.*unit(seed+2206)),seed+129,5))/.10);
-  return blend(blend(dark,{.87,.91,.94},smooth(.63*n+.55*std::abs(d.y)+.4*c)),dark,.46*fissure);
+  return blend(blend(dark,{.87,.91,.94},smooth(.29*n+.22*std::abs(d.y)+.58*elevation+.19*c)),dark,.46*fissure);
  }
  case ExoBiome::temperate:case ExoBiome::ocean:{
   if(h<0){
    double mineral=unit(seed+2208);
-   return blend({.025,.07+.11*mineral,.24},{.06+.10*mineral,.24+.24*mineral,.44},smooth(1+h*4500));
+   return blend({.025,.07+.11*mineral,.24},{.06+.10*mineral,.24+.24*mineral,.44},smooth(1+h*1350));
   }
   auto r=region;
   if(r==ExoRegion::lake)return blend({.035,.13,.26},{.09,.32,.40},smooth(1-std::max(0.,hyd.lakeLevel-h)/.00045));
@@ -255,7 +317,7 @@ Vec ExoSurface::color(Vec d)const{
            r==ExoRegion::river?Vec{.12,.29,.34}:
            r==ExoRegion::tundra?blend({.32,.32,.27},{.56,.54,.42},n):
            r==ExoRegion::snow?Vec{.84,.89,.92}:blend({.42,.30,.15},{.69,.55,.31},n);
-  return blend(land,{.84,.89,.92},smooth((std::abs(d.y)-.63)*3.2+h*210));
+  return blend(land*(.70+.39*elevation),{.84,.89,.92},smooth((std::abs(d.y)-.63)*3.2+h*210));
  }
  }return {1,0,1};
 }
