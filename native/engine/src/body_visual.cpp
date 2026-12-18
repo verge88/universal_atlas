@@ -9,8 +9,8 @@ double bodySpin(int id,double jd){
  return id>=0&&id<9?std::remainder((jd-2451545.)/periods[id],1.):0.;
 }
 Vec spinVector(Vec p,double turns){double a=turns*2*pi,c=std::cos(a),s=std::sin(a);return {p.x*c+p.z*s,p.y,-p.x*s+p.z*c};}
-Vec worldToBody(Vec p,int id,double jd){return spinVector(worldToEcliptic(p)*pcAu,id>=0?bodySpin(id,jd):0.);}
-Vec bodyToWorld(Vec p,int id,double jd){return eclipticToWorld(spinVector(p,-bodySpin(id,jd))/pcAu);}
+Vec worldToBody(Vec p,int id,double jd){return spinVector(worldToEcliptic(p)/pcAu,id>=0?bodySpin(id,jd):0.);}
+Vec bodyToWorld(Vec p,int id,double jd){return eclipticToWorld(spinVector(p,-bodySpin(id,jd))*pcAu);}
 std::optional<double> approachFraction(Vec from,Vec to,double radius){
  if(!(radius>0))return {};
  Vec p=from/radius,d=(to-from)/radius;

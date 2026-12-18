@@ -91,6 +91,8 @@ inline constexpr double metresPerPc=auKm*pcAu*1000;
 inline constexpr double terrainEnterRatio=1.30,terrainExitRatio=1.75;
 double bodySpin(int id,double jd);
 Vec spinVector(Vec p,double turns);
+// Rotate between equatorial and body-fixed axes without changing the units.
+// Local positions stay in parsecs until explicitly converted to metres.
 Vec worldToBody(Vec p,int id,double jd);
 Vec bodyToWorld(Vec p,int id,double jd);
 std::optional<double> approachFraction(Vec from,Vec to,double radius);
