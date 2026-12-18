@@ -13,8 +13,8 @@ struct InspectorState {
 enum class InspectorAction {none,focus,approach,land,orbit,select};
 struct InspectorResult {InspectorAction action=InspectorAction::none;int target=-1;};
 namespace inspector_ui {
-inline constexpr Color panel{11,20,34,244},border{50,73,95,255},muted{155,174,191,255},accent{96,204,238,255},text{232,240,246,255};
-inline Color originColor(InfoOrigin o){return o==InfoOrigin::model?Color{244,176,93,255}:o==InfoOrigin::catalog?accent:o==InfoOrigin::derived?Color{162,212,175,255}:muted;}
+inline constexpr Color panel{24,24,24,244},border{70,70,70,255},muted{170,170,170,255},accent{225,225,225,255},text{242,242,242,255};
+inline Color originColor(InfoOrigin o){return o==InfoOrigin::model?Color{184,184,184,255}:o==InfoOrigin::catalog?accent:o==InfoOrigin::derived?Color{199,199,199,255}:muted;}
 inline std::string fit(std::string s,int width,int size){
  if(measureUiText(s.c_str(),size)<=width)return s;
  while(!s.empty()&&measureUiText((s+"...").c_str(),size)>width){auto n=s.size()-1;while(n>0&&(static_cast<unsigned char>(s[n])&0xc0)==0x80)--n;s.resize(n);}
@@ -35,9 +35,9 @@ inline std::vector<std::string> wrap(std::string s,int width,int size){
 }
 inline bool control(Rectangle r,const char* label,Vector2 mouse,int size,bool selected=false,bool enabled=true){
  bool hover=enabled&&CheckCollisionPointRec(mouse,r);
- DrawRectangleRec(r,selected?Color{35,80,107,255}:hover?Color{32,57,79,255}:Color{20,37,54,255});
- DrawRectangleLinesEx(r,1,selected?accent:border);
- auto value=fit(label,int(r.width)-8,size);drawUiText(value.c_str(),int(r.x+4),int(r.y+(r.height-size)/2),size,enabled?text:muted);
+ DrawRectangleRounded(r,.20f,6,selected?Color{72,72,72,255}:hover?Color{53,53,53,255}:Color{35,35,35,255});
+ if(selected)DrawRectangle(int(r.x+4),int(r.y+r.height-2),int(r.width-8),2,accent);
+ auto value=fit(label,int(r.width)-8,size);drawUiText(value.c_str(),int(r.x+(r.width-measureUiText(value.c_str(),size))/2),int(r.y+(r.height-size)/2),size,enabled?text:muted);
  return hover&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
 }
@@ -70,7 +70,7 @@ inline InspectorResult drawObjectInspector(const ObjectInfo& info,InspectorState
   const auto& line=lines[state.scroll+j];int y=start+j*lineH;
   Rectangle row{float(r.x+9),float(y-2),float(r.w-24),float(lineH)};
   bool hover=!terrain&&line.target>=0&&CheckCollisionPointRec(mouse,row);
-  if(hover||(j%2==0))DrawRectangleRec(row,hover?Color{37,69,92,255}:Color{20,34,49,180});
+  if(hover||(j%2==0))DrawRectangleRec(row,hover?Color{64,64,64,255}:Color{32,32,32,180});
   drawUiText(fit(line.label,labelW-5,small).c_str(),r.x+12,y+1,small,muted);
   drawUiText(line.value.c_str(),r.x+12+labelW,y,normal,line.target>=0?accent:text);
   if(line.first)drawUiText(infoOriginName(line.origin),r.x+r.w-badgeW-9,y+1,small,originColor(line.origin));
