@@ -2,6 +2,7 @@
 #include "atlas/light_uniforms.hpp"
 #include "atlas/materials.hpp"
 #include "atlas/scientific_maps.hpp"
+#include "atlas/body_visual.hpp"
 #include "rlgl.h"
 #include <string>
 #include <stdexcept>
@@ -16,7 +17,7 @@ uniform vec3 cloudParams;
 uniform float cloudSeed,waveTime;
 uniform int cloudSamples;
 uniform sampler2D texture0;
-uniform float mapOn;
+uniform float mapOn,inspectionFill;
 uniform vec3 magneticAxis;
 uniform float auroraActivity,auroraTime;
 uniform int auroraSamples;
@@ -509,6 +510,8 @@ void main(){
  vec3 color=brdf(n,v,sun,base,rough,f0)*illumination*solarFlux*directHorizon;
  for(int i=0;i<4;i++)if(dot(extraRgb[i],extraRgb[i])>0.)color+=brdf(n,v,extraDir[i],base,rough,f0)*extraRgb[i]*4.5;
  color+=base*skyIrradiance*solarFlux*ao;
+ // Preserve observational color on the night side across the orbital handoff.
+ color+=mix(base,sqrt(max(base,vec3(0.))),.24)*vec3(.78,.89,1.)*inspectionFill*(1.-smoothstep(-.16,0.,mu));
  if(water){
   vec3 F=fresnelSchlick(nv,f0);color+=F*skyIrradiance*solarFlux;
  }
@@ -730,7 +733,7 @@ uniform float surfacePageOn;
 uniform vec4 surfacePageTransform;
 uniform vec3 sun;
 uniform sampler2D texture0;
-uniform float mapOn;
+uniform float mapOn,inspectionFill;
 uniform vec3 observer,airTint;
 uniform float airScale,airDensity,solarFlux,lightGain;
 uniform vec3 extraDir[4],extraRgb[4];
@@ -749,7 +752,9 @@ void main(){
  if(albedo.a>.5&&planetProfile>=15.&&materialDetail>.5){localGround(detailPos,normalize(worldPos),n,base);light=vec3(solarFlux*(.055+.945*max(0.,dot(n,sun))));for(int j=0;j<4;j++)light+=extraRgb[j]*max(0.,dot(n,extraDir[j]));}
  if(albedo.a<.5){float depth=exp(albedo.r*log(10001.))-1.;base=mix(vec3(.10,.43,.45),vec3(.035,.12,.25),1.-exp(-depth*.09));}
  if(albedo.a>.5&&climateParams.x>.5){vec3 cw=climateField(worldPos,(length(worldPos)-1.)*climateRadius);base=mix(base,base*.73,cw.y);base=mix(base,vec3(.84,.89,.92),cw.z);}
- float path=length(worldPos-observer);float fog=1.-exp(-min(path,.2)*airDensity*exp(-max(0.,length(observer)-1.)/max(airScale,1e-6))*8.);fog=1.-(1.-fog)*exp(-climateFog*min(path*climateRadius,12000.)*.0014);vec3 haze=airTint*(.08+.92*smoothstep(-.13,.15,dot(normalize(worldPos),sun)));vec3 lit=pow(max(vec3(0.),pow(base,vec3(2.2))*light*lightGain),vec3(1./2.2));vec3 col=mix(lit,haze*pow(max(0.,solarFlux*lightGain),1./2.2),fog);vec4 cl=scCloud(observer,normalize(worldPos-observer),sun,path);col=col*(1.-cl.a)+cl.rgb*pow(max(0.,solarFlux*lightGain),1./2.2);finalColor=vec4(clamp(col,0.,1.),1.);
+ vec3 linearBase=pow(max(base,vec3(0.)),vec3(2.2));
+ vec3 inspection=mix(linearBase,sqrt(linearBase),.24)*vec3(.78,.89,1.)*inspectionFill*(1.-smoothstep(-.16,0.,dot(normalize(worldPos),sun)));
+ float path=length(worldPos-observer);float fog=1.-exp(-min(path,.2)*airDensity*exp(-max(0.,length(observer)-1.)/max(airScale,1e-6))*8.);fog=1.-(1.-fog)*exp(-climateFog*min(path*climateRadius,12000.)*.0014);vec3 haze=airTint*(.08+.92*smoothstep(-.13,.15,dot(normalize(worldPos),sun)));vec3 lit=pow(max(vec3(0.),(linearBase*light+inspection)*lightGain),vec3(1./2.2));vec3 col=mix(lit,haze*pow(max(0.,solarFlux*lightGain),1./2.2),fog);vec4 cl=scCloud(observer,normalize(worldPos-observer),sun,path);col=col*(1.-cl.a)+cl.rgb*pow(max(0.,solarFlux*lightGain),1./2.2);finalColor=vec4(clamp(col,0.,1.),1.);
 }
 )GLSL";
 void setVec(Shader s,const char* name,Vec p){const float a[]={float(p.x),float(p.y),float(p.z)};int l=GetShaderLocation(s,name);if(l>=0)SetShaderValue(s,l,a,SHADER_UNIFORM_VEC3);}
@@ -829,18 +834,20 @@ void PlanetShaders::loadSurface(int profile,const std::optional<ExoSurface>& mod
   return;
  }
  if(profile<=0||profile>14||!names[profile][0])return;
- auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/(std::string(names[profile])+".jpg");
  std::error_code ec;
- auto ultra=science/"textures"/"ultra"/path.filename();
- if(std::filesystem::exists(ultra,ec))surfaceMap_=LoadTexture(ultra.string().c_str());
- if(!surfaceMap_.id&&std::filesystem::exists(path,ec))surfaceMap_=LoadTexture(path.string().c_str());
- if(surfaceMap_.id){GenTextureMipmaps(&surfaceMap_);SetTextureFilter(surfaceMap_,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(surfaceMap_,TEXTURE_WRAP_CLAMP);TraceLog(LOG_INFO,"Terrain map loaded: %s (%dx%d)",names[profile],surfaceMap_.width,surfaceMap_.height);}
+ for(const auto& path:planetMapCandidates(base,names[profile],true)){
+  if(!std::filesystem::is_regular_file(path,ec))continue;
+  surfaceMap_=LoadTexture(path.string().c_str());
+  if(surfaceMap_.id){auto root=path.parent_path();if(root.filename()=="ultra")root=root.parent_path();surfacePages_=root.parent_path()/"surface-pages"/names[profile];break;}
+ }
+ if(surfaceMap_.id){GenTextureMipmaps(&surfaceMap_);SetTextureFilter(surfaceMap_,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(surfaceMap_,TEXTURE_WRAP_REPEAT);rlTextureParameters(surfaceMap_.id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);TraceLog(LOG_INFO,"Terrain map loaded: %s (%dx%d)",names[profile],surfaceMap_.width,surfaceMap_.height);}
  if(!surfaceMap_.id)TraceLog(LOG_WARNING,"Terrain map unavailable: %s",names[profile]);
- else surfacePages_=science/"surface-pages"/names[profile];
+
 }
 void PlanetShaders::update(const SurfaceCamera& c,const PlanetEffects& e){
  init(e.compatibility,e.gpuTerrain&&!e.pathTracing);loadSurface(e.profile,e.exoplanet);if(ground().id!=rlGetShaderIdDefault())setFloat(ground(),"surfacePageOn",0.);
  Vec light=e.actualSun.length()>0?e.actualSun.unit():sunDirection(e.sunAngle);
+ if(ground().id!=rlGetShaderIdDefault())setFloat(ground(),"inspectionFill",e.nightInspection&&e.profile>0&&e.profile<=14?e.lighting.solar*planetInspectionLevel(e.profile):0.);
  const auto weather=e.exoplanet?e.exoplanet->weather():ExoWeather{.007,.010,.48,0};
  auto weatherUniforms=[&](Shader s){
   const auto& climate=e.climate;

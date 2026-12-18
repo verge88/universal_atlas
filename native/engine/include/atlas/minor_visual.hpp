@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string_view>
+#include <fstream>
 namespace ua {
 struct MinorVisual {
  Vec axes{1,1,1}; // x=long equatorial, y=polar, z=other equatorial
@@ -75,5 +76,16 @@ inline MinorVisual minorVisual(const Object& o){
 }
 inline double minorBound(const MinorVisual& m){
  return std::max({m.axes.x,m.axes.y,m.axes.z})*(1.+m.irregular)*(m.form==1?1.12:1.);
+}
+// The imported shape can extend beyond its volume-equivalent sphere.
+// Match the renderer's header checks, retaining the procedural bound if absent.
+inline double minorApproachBound(const Object& o,const std::filesystem::path& shapes){
+ double bound=minorBound(minorVisual(o));unsigned number=minorDesignation(o);
+ if(!hasObservedShape(number))return bound;
+ auto stem=std::to_string(number);std::ifstream header(shapes/(stem+".txt"));
+ std::string magic;double scale=0.;int width=0,height=0;std::error_code ec;
+ if(header>>magic>>scale>>width>>height&&magic=="UA-RADIAL-1"&&std::isfinite(scale)&&scale>=1.&&scale<=5.&&width==512&&height==256&&std::filesystem::is_regular_file(shapes/(stem+".png"),ec))
+  bound=std::max(bound,scale);
+ return bound;
 }
 }

@@ -37,7 +37,7 @@ class ColorGpu {
  int depth()const{return depth_;}
  std::uint64_t revision()const{return revision_;}
  int columns()const{return columns_;}
- std::optional<std::array<float,4>> lookup(Tile geometry)const;
+ std::optional<std::array<float,4>> lookup(Tile geometry,double exclusiveMinDepth=-1.)const;
  Texture2D texture()const{return atlas_;}
  std::size_t cached()const{return cache_.size();}
  std::size_t bytes()const{return std::size_t(columns_)*columns_*colorPageBytes*(model_?2:1);}

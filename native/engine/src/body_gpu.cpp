@@ -1,4 +1,5 @@
 #include "atlas/body_gpu.hpp"
+#include "atlas/solar.hpp"
 #include "atlas/universe.hpp"
 #include "atlas/light_uniforms.hpp"
 #include "atlas/stellar_surface.hpp"
@@ -13,6 +14,8 @@ namespace ua {
 namespace {
 constexpr const char* fs=R"GLSL(#version 330 core
 uniform sampler2D texture0,nightMap,cloudMap,orbitalAtlas,orbitalTable,reliefMap,atmosphereLut;
+uniform int mapOn;
+uniform vec3 fallbackColor;
 uniform int atmosphereLutOn;
 uniform int reliefOn;
 uniform float reliefMin,reliefMax,rockRoughness;
@@ -582,7 +585,7 @@ void main(){
   resolution=1./max(1e-7,max(length(dx),length(dy)));
   vec2 du=uvDelta(uvMap(mapPoint(normalize(p+localVector(dx)))),tex);
   vec2 dv=uvDelta(uvMap(mapPoint(normalize(p+localVector(dy)))),tex);
-  vec3 base=textureGrad(texture0,tex,du,dv).rgb;
+  vec3 base=mapOn==1?textureGrad(texture0,tex,du,dv).rgb:fallbackColor;
   base=orbitalMaterial(spinPoint(texPoint),base,resolution);
   float solarFootprint=abs(dot(localVector(dx),sun))+abs(dot(localVector(dy),sun));
   float day=pixelSolarIncidence(dot(p,sun),solarFootprint),shadow=eclipseAt(p);
@@ -709,19 +712,21 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  if(!t.id||planetUltraMap(projected,quality_)){
   if(!ultra_[id].id&&!ultraAttempted_[id]){
    ultraAttempted_[id]=true;
-   auto path=data/"textures"/"ultra"/(std::string(names[id])+".jpg");
-   if(std::filesystem::exists(path)){
+   for(const auto& path:planetMapCandidates(baseData,names[id],true)){
+    if(path==baseData/"textures"/(std::string(names[id])+".jpg")||!std::filesystem::is_regular_file(path))continue;
     int count=0,victim=-1;
     for(int k=0;k<int(ultra_.size());++k)if(ultra_[k].id){++count;if(victim<0||ultraUsed_[k]<ultraUsed_[victim])victim=k;}
     if(count>=2&&victim>=0){UnloadTexture(ultra_[victim]);ultra_[victim]={};ultraAttempted_[victim]=false;}
     ultra_[id]=LoadTexture(path.string().c_str());
-    if(ultra_[id].id){GenTextureMipmaps(&ultra_[id]);SetTextureFilter(ultra_[id],TEXTURE_FILTER_TRILINEAR);SetTextureWrap(ultra_[id],TEXTURE_WRAP_REPEAT);rlTextureParameters(ultra_[id].id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);SetTextureFilter(ultra_[id],TEXTURE_FILTER_ANISOTROPIC_8X);TraceLog(LOG_INFO,"Ultra planet map: %s (%dx%d)",names[id],ultra_[id].width,ultra_[id].height);}
+    if(ultra_[id].id){GenTextureMipmaps(&ultra_[id]);SetTextureFilter(ultra_[id],TEXTURE_FILTER_TRILINEAR);SetTextureWrap(ultra_[id],TEXTURE_WRAP_REPEAT);rlTextureParameters(ultra_[id].id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);SetTextureFilter(ultra_[id],TEXTURE_FILTER_ANISOTROPIC_8X);TraceLog(LOG_INFO,"Ultra planet map: %s (%dx%d)",names[id],ultra_[id].width,ultra_[id].height);break;}
    }
   }
   if(ultra_[id].id){t=ultra_[id];ultraUsed_[id]=++mapTick_;}
  }
- if(!t.id)return false;
- if(id==virtualBody_)activeMapWidth_=t.width;
+ const bool mapped=t.id!=0;
+ // An unavailable image must not make a whole planet vanish.
+ if(!mapped)t={rlGetTextureIdDefault(),1,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+ if(id==virtualBody_)activeMapWidth_=mapped?t.width:0;
  if(id==3&&!earthExtrasAttempted_){earthExtrasAttempted_=true;auto load=[](const char* name,bool grayscale){auto p=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/name;Texture2D t{};auto ultra=p.parent_path()/"ultra"/p.filename();auto upload=[&](const std::filesystem::path& path){Image image=LoadImage(path.string().c_str());if(!image.data)return Texture2D{};if(grayscale)ImageFormat(&image,PIXELFORMAT_UNCOMPRESSED_GRAYSCALE);auto texture=LoadTextureFromImage(image);UnloadImage(image);return texture;};if(std::filesystem::exists(ultra))t=upload(ultra);if(!t.id&&std::filesystem::exists(p))t=upload(p);if(t.id){GenTextureMipmaps(&t);SetTextureFilter(t,TEXTURE_FILTER_TRILINEAR);SetTextureWrap(t,TEXTURE_WRAP_REPEAT);rlTextureParameters(t.id,RL_TEXTURE_WRAP_T,RL_TEXTURE_WRAP_CLAMP);SetTextureFilter(t,TEXTURE_FILTER_ANISOTROPIC_8X);TraceLog(LOG_INFO,"Earth layer loaded: %s (%dx%d)",name,t.width,t.height);}return t;};night_=load("earth_nightmap.jpg",false);cloudMap_=load("earth_clouds.jpg",true);}
  if(!shader_.id){shader_=LoadShaderFromMemory(nullptr,fs);if(!shader_.id||shader_.id==rlGetShaderIdDefault()){shader_={};shaderFailed_=true;TraceLog(LOG_WARNING,"Globe shader unavailable; using body markers");return false;}}
  auto axis=[&](Vec p){return world?worldToEcliptic(p).unit():p.unit();};
@@ -755,6 +760,9 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  SetShaderValueV(shader_,GetShaderLocation(shader_,"eclipseBlockers[0]"),blockers,SHADER_UNIFORM_VEC4,4);
  setLightUniforms(shader_,lights,exposure_);
  auto integer=[&](const char* name,int value){SetShaderValue(shader_,GetShaderLocation(shader_,name),&value,SHADER_UNIFORM_INT);};
+ integer("mapOn",mapped?1:0);
+ unsigned rgb=id==0?0xffd05b:id<=8?planets[std::size_t(id-1)].rgb:0xb1b0ab;
+ vec(shader_,"fallbackColor",Vec{double((rgb>>16)&255)/255.,double((rgb>>8)&255)/255.,double(rgb&255)/255.});
  integer("bodyId",id);integer("planetQuality",quality_);integer("airSamples",planetAtmosphereSamples(quality_));integer("cloudSamples",planetCloudSamples(quality_));
  scalar(shader_,"weatherTime",plasmaTime_);
  scalar(shader_,"sunAngularRadius",std::asin(std::min(1.,695700./auKm/std::max(distanceAu,.0047))));
@@ -766,7 +774,7 @@ bool BodyGpu::draw(int id,Vec position,double radius,const Camera& cam,int w,int
  scalar(shader_,"nightOn",id==3&&night_.id?1:0);
  scalar(shader_,"cloudOn",id==3&&clouds_&&cloudMap_.id?1:0);
  Texture2D table{},atlas{};
- if(virtualColor_&&virtualBody_==id&&quality_>0&&id>0&&projected>100.){
+ if(mapped&&virtualColor_&&virtualBody_==id&&quality_>0&&id>0&&projected>100.){
   auto source=data/"surface-pages"/names[id];
   Vec observer=spinVector(axis(delta*-1)*(delta.length()/radius),bodySpin(id,jd));
   double focal=h/(2*std::tan(pi/6));

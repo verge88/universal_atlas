@@ -56,7 +56,7 @@ class Renderer {
  void clouds(bool on){globes_.clouds(on);}
  void labelScale(double scale){labelScale_=scale;}
  void lighting(bool reflected,bool adapt,double ev,const std::vector<StellarEmitter>& stars){globes_.lighting(reflected,adapt,ev,stars);additionalAdapt_=adapt;}
- void nightInspection(bool on){globes_.nightInspection(on);}
+ void nightInspection(bool on){globes_.nightInspection(on);additionalGpu_.nightInspection(on);}
  void virtualPlanetColor(bool on,int mib){globes_.virtualColor(on,mib);additionalGpu_.virtualColor(on,mib);}
  std::size_t exoOrbitalPages()const{return additionalGpu_.orbitalPages();}
  std::size_t orbitalColorPages()const{return globes_.orbitalPages();}
@@ -82,6 +82,13 @@ class Renderer {
  void additional(const std::vector<Object>& objects,const std::vector<std::size_t>& ids,const Camera& cam,int selected,int filter,int w,int h,bool includeMinor=true);
  void solar(const Camera& camera,double jd,int selected,int w,int h,bool physical,bool world=false,std::size_t idOffset=0,bool traced=false,const std::vector<Object>* extraObjects=nullptr,const std::vector<std::size_t>* extraIds=nullptr,int filter=0,int selectedCatalog=-1,int resolvedBody=-1);
  std::optional<std::size_t> pick(float x,float y)const;
+ // Emergency render-only fallback if the terrain renderer cannot draw.
+ bool solarSurfaceFallback(int id,Vec center,double radius,const Camera& camera,int w,int h,double jd){
+  Camera safe=camera;Vec d=safe.position-center;
+  if(d.length()<=radius*1.001){auto dir=d.unit();if(dir.length()==0.)dir=camera.forward()*-1.;safe.position=center+dir*(radius*1.001);}
+  return globes_.draw(id,center,radius,safe,w,h,jd,true);
+ }
+ int terrainMapWidth()const{return terrain_.mappedSurfaceWidth();}
  void terrain(const SurfaceCamera& camera,std::size_t budget,const PlanetEffects& effects){terrain_.draw(camera,budget,effects);}
  std::size_t terrainColorCache()const{return terrain_.colorCached();}
  bool terrainGpuActive()const{return terrain_.gpuActive();}

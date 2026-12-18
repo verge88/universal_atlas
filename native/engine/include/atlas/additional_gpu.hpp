@@ -11,7 +11,7 @@ class AdditionalGpu {
  std::map<std::string,Texture2D> exoMaps_;
  struct ShapeEntry {Texture2D texture{};double bound=1.;};
  std::map<unsigned,ShapeEntry> shapes_;
- bool failed_{};
+ bool failed_{},minorInspection_=true;
  ColorGpu orbitalColor_;
  bool virtualColor_=true;int colorBudget_=16;std::string virtualFocus_;
  public:
@@ -19,6 +19,7 @@ class AdditionalGpu {
  ~AdditionalGpu();
  AdditionalGpu(const AdditionalGpu&)=delete;
  AdditionalGpu& operator=(const AdditionalGpu&)=delete;
+ void nightInspection(bool on){minorInspection_=on;}
  void virtualColor(bool on,int mib){if(virtualColor_&&!on)orbitalColor_.reset();virtualColor_=on;colorBudget_=mib;}
  void virtualFocus(std::string id){virtualFocus_=std::move(id);}
  std::size_t orbitalPages()const{return orbitalColor_.cached();}

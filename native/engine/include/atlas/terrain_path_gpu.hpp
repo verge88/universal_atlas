@@ -22,7 +22,7 @@ class TerrainPathGpu {
  unsigned previousMap_{};
  std::uint64_t previousColorRevision_{};
  double previousRoll_{};
- bool previousAir_{},previousReflected_{},failed_{},valid_{},state_{};
+ bool previousAir_{},previousReflected_{},previousInspection_{},failed_{},valid_{},state_{};
  bool init();
  bool resize(int w,int h);
  void releaseTargets();
