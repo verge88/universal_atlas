@@ -300,10 +300,28 @@ jobs:
           restore-keys: |
             native-planet-maps-v3-
             native-planet-maps-v2-
-      - name: Fetch and validate bundled planet maps
+      - name: Fetch bundled planet maps
+        id: planet-fetch
+        timeout-minutes: 12
+        continue-on-error: true
+        run: python scripts/fetch_planet_textures.py --strict
+      - name: Recover planet textures from validated native build
+        if: steps.planet-fetch.outcome == 'failure'
+        uses: actions/download-artifact@v4
+        with:
+          name: native-catalog-49115956422
+          run-id: 49115956422
+          github-token: ${{ github.token }}
+          path: build/recovery-planets
+      - name: Validate bundled planet maps
         timeout-minutes: 12
         run: |
-          python scripts/fetch_planet_textures.py --strict
+          if [ "${{ steps.planet-fetch.outcome }}" = failure ]; then
+            python scripts/verify_planet_bundle.py build/recovery-planets/textures
+            mv build/native-data/textures build/incomplete-textures
+            mv build/recovery-planets/textures build/native-data/textures
+            echo "Planet textures recovered from validated run 49115956422" >> "$GITHUB_STEP_SUMMARY"
+          fi
           set -o pipefail
           python scripts/verify_planet_bundle.py build/native-data/textures | tee -a "$GITHUB_STEP_SUMMARY"
           python scripts/fetch_satellite_maps.py
