@@ -38,6 +38,6 @@ bool saveSettings(const std::filesystem::path& path,const Settings& settings);
 std::filesystem::path settingsPath();
 struct QualityController {
  double average=1./60,elapsed=0;
- int update(double dt,int level,bool enabled);
+ int update(double dt,int level,bool enabled,int fpsLimit=0);
 };
 }
