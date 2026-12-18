@@ -1,6 +1,7 @@
 #include "atlas/settings.hpp"
 #include "atlas/terrain_worker.hpp"
 #include <chrono>
+#include <limits>
 #include <thread>
 #include <iostream>
 #include <fstream>
@@ -18,6 +19,18 @@ int main(){try{
  {std::ofstream f(p);f<<"UA_SETTINGS_1\n0 0 0 0 0 1 2451545 1 0 0 0 1";}auto legacy=loadSettings(p);check(legacy&&legacy->prefs.fps==60&&legacy->prefs.clouds&&legacy->prefs.compatibility&&legacy->prefs.gpuTerrain&&legacy->prefs.virtualTextures&&legacy->prefs.textureCacheMiB==16&&!legacy->prefs.compatibilityStars,"v1 migration");
  {std::ofstream f(p);f<<"UA_SETTINGS_1\n0 0 0 0 0 1 2451545 9 0 0 0 1";}check(!loadSettings(p),"invalid settings");std::filesystem::remove(p);
  QualityController q;int level=2;for(int i=0;i<100;++i)level=q.update(.05,level,true);check(level==1,"quality reduction");for(int i=0;i<100;++i)level=q.update(.05,level,false);check(level==1,"manual mode");
+ QualityController capped;
+ level=2;
+ for(int i=0;i<300;++i)level=capped.update(1./30,level,true,30);
+ check(level==2,"stable 30 FPS must retain high quality");
+ for(int i=0;i<100;++i)level=capped.update(.05,level,true,30);
+ check(level==1,"overload at 30 FPS cap");
+ for(int i=0;i<240;++i)level=capped.update(1./30,level,true,30);
+ check(level==2,"recovery at 30 FPS cap");
+ QualityController uncapped;
+ level=uncapped.update(std::numeric_limits<double>::quiet_NaN(),2,true);
+ for(int i=0;i<130;++i)level=uncapped.update(1./30,level,true,60);
+ check(level==1,"invalid frame must not disable later quality reduction");
  TerrainWorker worker;auto tiles=terrainTiles({0,0,30});worker.start({tiles[0]},6371000,42,false);
  std::optional<std::vector<PatchResult>> result;for(int i=0;i<500&&!result;++i){result=worker.poll();if(!result)std::this_thread::sleep_for(std::chrono::milliseconds(2));}
  check(result&&result->size()==1&&!worker.busy(),"worker result");auto ref=buildPatch(tiles[0],6371000,42);check(result->at(0).mesh.positions==ref.positions,"worker deterministic");
