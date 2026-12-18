@@ -91,7 +91,7 @@ static void logMessage(int level,const char* format,va_list args){
 static Rectangle menuButton(int w,int i){return {float(w-154),float(42+i*29),142,25};}
 static bool button(Rectangle rect,const char* text,float zoom=1,double font=1){
  auto p=GetMousePosition();bool hover=CheckCollisionPointRec({p.x/zoom,p.y/zoom},rect);
- DrawRectangleRec(rect,hover?Color{42,75,105,255}:Color{17,34,53,245});DrawRectangleLinesEx(rect,1,Color{62,91,120,255});
+ DrawRectangleRounded(rect,.22f,8,hover?Color{65,65,65,255}:Color{30,30,30,245});
  ua::drawUiText(text,int(rect.x)+8,int(rect.y)+6,int(std::round(13*font)),RAYWHITE);
  return hover&&IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
@@ -1261,7 +1261,7 @@ int main(int argc,char** argv){
     science.poll();
     if(!smoke&&!inputTest&&IsKeyPressed(KEY_F8)){sciencePanel=!sciencePanel;if(!sciencePanel&&science.prompt())science.choose(0);}
     if(sciencePanel){
-     BeginDrawing();ClearBackground(Color{8,14,25,255});
+     BeginDrawing();ClearBackground(Color{16,16,16,255});
      int x=24,y=28;
      ua::drawUiText("Scientific surface maps",x,y,26,RAYWHITE);
      ua::drawUiText("NASA / USGS: Earth, Mars, Moon and Mercury",x,y+40,18,LIGHTGRAY);
@@ -1883,97 +1883,97 @@ int main(int argc,char** argv){
     const bool compactHud=showInspector&&inspector.expanded;
     if(hud){
      if(compactHud){
-      DrawRectangle(12,12,358,128,Color{11,20,37,235});DrawRectangle(12,12,3,128,SKYBLUE);
+      DrawRectangle(12,12,358,128,Color{24,24,24,235});DrawRectangle(12,12,3,128,LIGHTGRAY);
       uiText("UNIVERSAL ATLAS",24,22,20,RAYWHITE);
-      uiText(resolvedSolar?TextFormat("Altitude %.3g m | continuous flight",solarView.altitude()):resolvedExo>=0?TextFormat("Altitude %.3g m | continuous flight",planetView.altitude()):terrain?TextFormat("Altitude %.2f m | pitch %.0f | roll %.0f",surface.altitude(),surface.pitch*180/pi,surface.roll*180/pi):TextFormat("JD %.2f | %.0f days/sec",jd,rate),24,49,13,SKYBLUE);
+      uiText(resolvedSolar?TextFormat("Altitude %.3g m | continuous flight",solarView.altitude()):resolvedExo>=0?TextFormat("Altitude %.3g m | continuous flight",planetView.altitude()):terrain?TextFormat("Altitude %.2f m | pitch %.0f | roll %.0f",surface.altitude(),surface.pitch*180/pi,surface.roll*180/pi):TextFormat("JD %.2f | %.0f days/sec",jd,rate),24,49,13,LIGHTGRAY);
       uiText((terrain||resolvedSolar||resolvedExo>=0)?"WASD fly | Q/E altitude | O ascend":"LMB orbit | RMB look | Z focus",24,70,13,LIGHTGRAY);
       uiText("I inspector | H HUD | F10 settings | / search",24,91,13,LIGHTGRAY);
       uiText((terrain||resolvedSolar||resolvedExo>=0)?TextFormat("%zu patches | %zu pages | %zu props",renderer.terrainTiles(),renderer.terrainColorCache(),renderer.terrainScatterCount()):TextFormat("%zu candidates | %s",renderer.candidates(),prefs.proceduralUniverse?"mixed atlas":"observed only"),24,112,12,LIGHTGRAY);
      }else{
-     DrawRectangle(12,12,358,black?316:deep?320:terrain&&effects.exoplanet?321:282,Color{11,20,37,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.7",24,24,20,RAYWHITE);
-     uiText(black?"Schwarzschild black hole":deep?(evolution?"Stellar evolution lab":deepName(deepKind)):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,SKYBLUE);
+     DrawRectangle(12,12,358,black?316:deep?320:terrain&&effects.exoplanet?321:282,Color{24,24,24,235});uiText("UNIVERSAL ATLAS NATIVE 0.11.7",24,24,20,RAYWHITE);
+     uiText(black?"Schwarzschild black hole":deep?(evolution?"Stellar evolution lab":deepName(deepKind)):terrain?surfaceName.c_str():"Unified equatorial world / parsecs",24,52,15,LIGHTGRAY);
      uiText("1 Solar   2 Local   3 Stars   4 Galaxies",24,78,15,LIGHTGRAY);uiText("P Land  6 Deep  7 Black hole  8 Universe  9 Evolution",24,99,15,LIGHTGRAY);
      uiText("LMB orbit | RMB look | WASD QE",24,120,14,LIGHTGRAY);uiText("Z focus | arrows angle | J/K roll",24,140,14,LIGHTGRAY);
      uiText("F10 settings | F11 fullscreen | Tab filter",24,160,14,LIGHTGRAY);
      if(black){
       auto scales=blackHoleScales(blackView.mass());
-      uiText(blackView.name(),24,183,14,SKYBLUE);
+      uiText(blackView.name(),24,183,14,LIGHTGRAY);
       uiText(TextFormat("Horizon %.4g km | shadow %.2f deg",scales.horizon,shadowAngle(blackView.radius)*180/pi),24,204,13,LIGHTGRAY);
       uiText(TextFormat("r %.1f M | inclination %.0f deg | %dx%d",blackView.radius,blackView.inclination*180/pi,blackRenderer.width(),blackRenderer.height()),24,225,13,LIGHTGRAY);
       uiText("M mass | T lens | C disk | V shift",24,246,13,LIGHTGRAY);
-      uiText("Wheel r | J/K tilt | Q/E light | L quality",24,267,13,SKYBLUE);
-      uiText("B return | O reset | Space texture motion",24,305,13,SKYBLUE);
+      uiText("Wheel r | J/K tilt | Q/E light | L quality",24,267,13,LIGHTGRAY);
+      uiText("B return | O reset | Space texture motion",24,305,13,LIGHTGRAY);
      }else if(deep&&evolution){
       auto state=stellarEvolution(evolutionMass,evolutionAge);
-      uiText("ILLUSTRATIVE TRACK / not catalog data",24,183,14,SKYBLUE);
+      uiText("ILLUSTRATIVE TRACK / not catalog data",24,183,14,LIGHTGRAY);
       uiText(evolutionStageName(state.stage),24,204,14,RAYWHITE);
       uiText(TextFormat("M %.0f Msun | age %.1f%% | T %.0f K",evolutionMass,100*evolutionAge,state.temperatureK),24,225,13,LIGHTGRAY);
       uiText(TextFormat("R %.3g Rsun | L %.3g Lsun",state.radiusSolar,state.luminositySolar),24,246,13,LIGHTGRAY);
-      uiText("M mass | arrows age | Space play | T field",24,267,13,SKYBLUE);
-      DrawRectangle(24,282,308,5,DARKGRAY);DrawRectangle(24,282,int(308*evolutionAge),5,SKYBLUE);
+      uiText("M mass | arrows age | Space play | T field",24,267,13,LIGHTGRAY);
+      DrawRectangle(24,282,308,5,DARKGRAY);DrawRectangle(24,282,int(308*evolutionAge),5,LIGHTGRAY);
      }else if(deep&&!deepSystem.empty()&&deepPlanetId>=0&&deepPlanetModel){
       const auto& model=*deepPlanetModel;double altitude=deepPlanetCam.position.length()-deepGround(deepPlanetCam.position.unit());
-      uiText("PROCEDURAL PLANET / not observed",24,183,14,SKYBLUE);
+      uiText("PROCEDURAL PLANET / not observed",24,183,14,LIGHTGRAY);
       uiText(deepSystem[std::size_t(deepPlanetId)].id.c_str(),24,204,13,LIGHTGRAY);
       uiText(TextFormat("Altitude %.3g m | %s",altitude,exoBiomeName(model.biome)),24,225,13,LIGHTGRAY);
       uiText(TextFormat("Climate %.0f K | %.2g m/s",model.temperatureK,deepPlanetCam.speed),24,246,13,LIGHTGRAY);
-      uiText(deepRadial<0?"Descending to ground":deepRadial>0?"Ascending to orbit":"P descend | O/B ascend",24,267,13,SKYBLUE);
-      uiText("WASD fly | Q/E altitude | RMB look",24,288,13,SKYBLUE);
+      uiText(deepRadial<0?"Descending to ground":deepRadial>0?"Ascending to orbit":"P descend | O/B ascend",24,267,13,LIGHTGRAY);
+      uiText("WASD fly | Q/E altitude | RMB look",24,288,13,LIGHTGRAY);
       uiText("T atmosphere | C clouds | V ocean",24,309,13,LIGHTGRAY);
      }else if(deep&&!deepSystem.empty()){
-      uiText("PROCEDURAL STAR SYSTEM / not observed",24,183,14,SKYBLUE);
+      uiText("PROCEDURAL STAR SYSTEM / not observed",24,183,14,LIGHTGRAY);
       uiText(deepSystem.front().id.c_str(),24,204,13,LIGHTGRAY);
       uiText(TextFormat("%zu orbiting bodies | %.3g AU",deepSystemIds.size(),deepSystemCam.position.length()*pcAu),24,225,13,LIGHTGRAY);
       uiText(deepSystem[std::size_t(deepBody)].id.c_str(),24,246,13,RAYWHITE);
-      uiText("PgUp/PgDn or click: select | F approach",24,267,13,SKYBLUE);
-      uiText("P land | O system view | B return",24,288,13,SKYBLUE);
-      uiText("WASD QE fly | RMB look | wheel speed",24,309,13,SKYBLUE);
+      uiText("PgUp/PgDn or click: select | F approach",24,267,13,LIGHTGRAY);
+      uiText("P land | O system view | B return",24,288,13,LIGHTGRAY);
+      uiText("WASD QE fly | RMB look | wheel speed",24,309,13,LIGHTGRAY);
      }else if(deep){
-      uiText(deepRenderer.photographed()?"Survey image / simulated depth and stars":"SYNTHETIC MODEL / not observed",24,183,14,SKYBLUE);
+      uiText(deepRenderer.photographed()?"Survey image / simulated depth and stars":"SYNTHETIC MODEL / not observed",24,183,14,LIGHTGRAY);
       uiText(deepKind<DeepKind::cluster?TextFormat("%.1f billion virtual stars | %d ray steps",double(deepRenderer.population())/1e9,raySteps):TextFormat("Seed %u | %zu particles | %d ray steps",modelSeed,modelCount,raySteps),24,204,13,LIGHTGRAY);
       uiText("M morphology | N seed | T dust",24,225,13,LIGHTGRAY);
       uiText("C stars | X count | L quality | O reset",24,246,13,LIGHTGRAY);
-      uiText(deepFrame?"B exit galaxy | WASD QE fly | RMB look":"B return | WASD QE fly | RMB look",24,267,13,SKYBLUE);
-      if(deepKind<DeepKind::cluster){uiText("Click select | F approach | Z focus",24,288,13,SKYBLUE);if(deepTarget){
+      uiText(deepFrame?"B exit galaxy | WASD QE fly | RMB look":"B return | WASD QE fly | RMB look",24,267,13,LIGHTGRAY);
+      if(deepKind<DeepKind::cluster){uiText("Click select | F approach | Z focus",24,288,13,LIGHTGRAY);if(deepTarget){
        std::string label=deepTarget->id;
        if(isProcedural(*deepTarget)&&!deepGalaxyId.empty()){
         auto split=label.rfind('-');if(split!=std::string::npos)label=deepGalaxyId+"::"+label.substr(split+1);
         if(IsKeyPressed(KEY_Y))SetClipboardText(label.c_str());
        }
        uiText(inspector_ui::fit(label+(isProcedural(*deepTarget)?" / model":" / observed"),330,13).c_str(),24,309,13,LIGHTGRAY);
-       uiText((std::string("Y copy ID | / search | ")+units((deepTarget->position-deepCamera.position*deepRenderer.radiusPc()).length())).c_str(),24,328,12,SKYBLUE);
-      }else if(deepRenderer.observedCount())uiText(TextFormat("%zu catalog | %zu Gaia page stars",deepRenderer.observedCount(),deepRenderer.archiveCount()),24,309,13,LIGHTGRAY);if(!notice.empty())uiText(notice.c_str(),24,330,13,ORANGE);}
+       uiText((std::string("Y copy ID | / search | ")+units((deepTarget->position-deepCamera.position*deepRenderer.radiusPc()).length())).c_str(),24,328,12,LIGHTGRAY);
+      }else if(deepRenderer.observedCount())uiText(TextFormat("%zu catalog | %zu Gaia page stars",deepRenderer.observedCount(),deepRenderer.archiveCount()),24,309,13,LIGHTGRAY);if(!notice.empty())uiText(notice.c_str(),24,330,13,LIGHTGRAY);}
      }else if(terrain){
-      uiText(TextFormat("Altitude: %.2f m | seed %u",surface.altitude(),surface.seed),24,183,14,SKYBLUE);
+      uiText(TextFormat("Altitude: %.2f m | seed %u",surface.altitude(),surface.seed),24,183,14,LIGHTGRAY);
       if(effects.exoplanet){
        auto& model=*effects.exoplanet;
        if(auto drainage=model.hydrology()){
         auto sample=drainage->sample(surface.radial());double bed=model.height(surface.radial()),depth=surface.ocean?model.waterDepth(surface.radial(),bed):0.;
-        uiText(TextFormat("Basin %d | runoff %.1f | water %.0f m",sample.basin,sample.runoff,depth),24,286,12,ORANGE);
-       }else uiText(TextFormat("Model climate %.0f K%s | %s",model.temperatureK,model.temperatureAssumed?" (assumed)":" (equilibrium)",model.radiusAssumed?"assumed radius":"catalog/model radius"),24,286,12,ORANGE);
+        uiText(TextFormat("Basin %d | runoff %.1f | water %.0f m",sample.basin,sample.runoff,depth),24,286,12,LIGHTGRAY);
+       }else uiText(TextFormat("Model climate %.0f K%s | %s",model.temperatureK,model.temperatureAssumed?" (assumed)":" (equilibrium)",model.radiusAssumed?"assumed radius":"catalog/model radius"),24,286,12,LIGHTGRAY);
       }
       if(effects.exoplanet){auto cf=exoClimate(*effects.exoplanet,jd);auto cw=sampleClimate(cf,surface.radial(),surface.groundRadius()-surface.radiusM);
-       if(cf.enabled){uiText(TextFormat("Weather %.0f K | wind %.1f m/s | %s",cw.temperatureK,cw.wind.length(),cw.snow>.12?"snow":cw.rain>.12?"rain":cw.fog>.12?"fog":"clear"),24,306,12,SKYBLUE);uiText("Space: time / [ ]: season and weather rate",24,321,12,LIGHTGRAY);}
+       if(cf.enabled){uiText(TextFormat("Weather %.0f K | wind %.1f m/s | %s",cw.temperatureK,cw.wind.length(),cw.snow>.12?"snow":cw.rain>.12?"rain":cw.fog>.12?"fog":"clear"),24,306,12,LIGHTGRAY);uiText("Space: time / [ ]: season and weather rate",24,321,12,LIGHTGRAY);}
       }
       uiText(renderer.terrainPathActive()?TextFormat("Path | %d spp | %zu pages",renderer.terrainPathSamples(),renderer.terrainColorCache()):TextFormat("%s %zu patches | %zu pages | %zu props",renderer.terrainGpuActive()?"GPU":"CPU",renderer.terrainTiles(),renderer.terrainColorCache(),renderer.terrainScatterCount()),24,204,13,LIGHTGRAY);
       uiText(effects.exoplanet?"P land | O/B orbit":"P descend | O orbit | B return | N seed",24,225,13,LIGHTGRAY);
       
       uiText(TextFormat("Pitch %.0f | roll %.0f | L detail",surface.pitch*180/pi,surface.roll*180/pi),24,246,13,LIGHTGRAY);
-      uiText(autoLinked?"Ascend to return to atlas automatically":prefs.compatibility?"Compatibility mode | F10 Photographic":"T air | C clouds | V ocean | J/K Sun",24,267,13,SKYBLUE);
+      uiText(autoLinked?"Ascend to return to atlas automatically":prefs.compatibility?"Compatibility mode | F10 Photographic":"T air | C clouds | V ocean | J/K Sun",24,267,13,LIGHTGRAY);
      }
      else{
       std::string sunDist=units(cam.position.length()),speed=units(cam.speed);
-      uiText(("Sun distance: "+sunDist+" | "+speed+"/s").c_str(),24,183,14,SKYBLUE);
-      if(renderer.stellarFallback())uiText(TextFormat("Stars CPU %d px | %zu objects",renderer.stellarFallbackResolution(),renderer.candidates()),24,204,13,ORANGE);
+      uiText(("Sun distance: "+sunDist+" | "+speed+"/s").c_str(),24,183,14,LIGHTGRAY);
+      if(renderer.stellarFallback())uiText(TextFormat("Stars CPU %d px | %zu objects",renderer.stellarFallbackResolution(),renderer.candidates()),24,204,13,LIGHTGRAY);
       else uiText(TextFormat("GLSL | obs %d | micro %d",renderer.stellarObservationResolution(),renderer.stellarMicroResolution()),24,204,13,LIGHTGRAY);
-      if(gaia&&gaiaArchive.available())uiText(TextFormat("%s: %zu/%zu pages | %zu stars",gaiaArchive.release().c_str(),gaiaArchive.residentPages(),gaiaArchive.pages(),gaiaArchive.objects().size()),24,244,12,SKYBLUE);
+      if(gaia&&gaiaArchive.available())uiText(TextFormat("%s: %zu/%zu pages | %zu stars",gaiaArchive.release().c_str(),gaiaArchive.residentPages(),gaiaArchive.pages(),gaiaArchive.objects().size()),24,244,12,LIGHTGRAY);
       uiText(TextFormat("G %s | L %zu | %s",gaia?(gaiaArchive.available()?gaiaArchive.release().c_str():gaiaSampleLabel.c_str()):athygAvailable?"HYG/AT-HYG":gaiaAvailable?"HYG":"HYG (no Gaia)",budget,filter==0?"sky":kindName(Kind(filter-1))),24,225,13,LIGHTGRAY);
       uiText(TextFormat("JD %.2f | %.0f days/sec",jd,rate),24,246,13,LIGHTGRAY);
-      uiText(prefs.proceduralUniverse?TextFormat("U: %zu local / %zu sectors | %.2g virtual",streamedCounts.total(),residentSectors,galaxyDetail.virtualStars):"U: observed only",24,286,13,prefs.proceduralUniverse?ORANGE:LIGHTGRAY);
-      uiText(filter==3?"Galaxy hue: redshift | comoving flat LCDM":traced?TextFormat("Path tracing | %d spp | %dx%d",pathRenderer.samples(),pathRenderer.width(),pathRenderer.height()):flight.active?"In flight (manual input cancels)":solar?TextFormat("Map %d | Cloud %d | VT %zu",renderer.orbitalMapWidth(),renderer.cloudMapWidth(),renderer.orbitalColorPages()):"Solar detail appears within 500 AU",24,267,13,SKYBLUE);
+      uiText(prefs.proceduralUniverse?TextFormat("U: %zu local / %zu sectors | %.2g virtual",streamedCounts.total(),residentSectors,galaxyDetail.virtualStars):"U: observed only",24,286,13,prefs.proceduralUniverse?LIGHTGRAY:LIGHTGRAY);
+      uiText(filter==3?"Galaxy hue: redshift | comoving flat LCDM":traced?TextFormat("Path tracing | %d spp | %dx%d",pathRenderer.samples(),pathRenderer.width(),pathRenderer.height()):flight.active?"In flight (manual input cancels)":solar?TextFormat("Map %d | Cloud %d | VT %zu",renderer.orbitalMapWidth(),renderer.cloudMapWidth(),renderer.orbitalColorPages()):"Solar detail appears within 500 AU",24,267,13,LIGHTGRAY);
      }
      if(prefs.showFps)uiText(TextFormat("%d FPS",GetFPS()),uw-95,12,16,LIME);if(prefs.showProvenance)uiText((dataStatus+" | "+std::to_string(observedCount)+" observed/local objects").c_str(),24,uh-16,12,LIGHTGRAY);
-     if(deep&&!evolution){uiText(modelLabel.c_str(),24,uh-42,14,SKYBLUE);}
+     if(deep&&!evolution){uiText(modelLabel.c_str(),24,uh-42,14,LIGHTGRAY);}
      }
     }
     if(showInspector){
@@ -2028,7 +2028,7 @@ int main(int argc,char** argv){
      else if(result.action==InspectorAction::select&&!terrain){selected=result.target;filter=0;orbitZoom=false;renderer.clearHits();}
      if(compactHud){if(prefs.showFps)uiText(TextFormat("%d FPS",GetFPS()),uw-95,12,16,LIME);if(prefs.showProvenance)uiText(inspector_ui::fit(dataStatus,uw-24,12).c_str(),24,uh-16,12,LIGHTGRAY);}
     }
-    if(searching||!notice.empty()){int y=compactHud?145:375;DrawRectangle(12,y,std::min(uw-24,358),42,Color{11,20,37,255});uiText(inspector_ui::fit(searching?"Search: "+search+"_ [Enter]":notice,330,15).c_str(),24,y+12,15,RAYWHITE);}
+    if(searching||!notice.empty()){int y=compactHud?145:375;DrawRectangle(12,y,std::min(uw-24,358),42,Color{24,24,24,255});uiText(inspector_ui::fit(searching?"Search: "+search+"_ [Enter]":notice,330,15).c_str(),24,y+12,15,RAYWHITE);}
     if(hud&&!searching){
      const char* labels[]={"Solar system","Nearby stars","Stellar atlas","Galaxy survey","Land (P)","Deep space","Black hole","Settings (F10)","Auto quality","Save position","Load position","Back to atlas","Maps (F8)","Focus (Z)","Approach (Shift+F)"};
      for(int i=0;i<15;++i){
@@ -2046,7 +2046,7 @@ int main(int argc,char** argv){
     }
     if(!smoke&&!inputTest&&hud&&!compactHud){
      auto label=std::string("F8 maps | ")+science.status().substr(0,55);
-     int y=deep?350:terrain&&effects.exoplanet?340:336;DrawRectangle(12,y,std::min(uw-24,510),27,Color{11,20,37,235});uiText(label.c_str(),24,y+6,12,SKYBLUE);
+     int y=deep?350:terrain&&effects.exoplanet?340:336;DrawRectangle(12,y,std::min(uw-24,510),27,Color{24,24,24,235});uiText(label.c_str(),24,y+6,12,SKYBLUE);
     }
     EndMode2D();
     Image opticalFrame{};
