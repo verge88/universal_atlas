@@ -11,6 +11,24 @@
 using namespace ua;
 static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
 int main(){try{
+ // Compare relief and grayscale signatures across worlds with the same
+ // biome and radius. A palette-only variation cannot pass the height test.
+ std::set<int> roughness,contrast;
+ for(unsigned seed=1;seed<=24;++seed){
+  ExoSurface rock;rock.seed=seed;rock.biome=ExoBiome::airless;
+  double h2=0.,l=0.,l2=0.,cross=0.,sum=0.;
+  for(int j=0;j<512;++j){
+   Vec d=cartesian(std::fmod(j*137.508,360.),std::asin((j+.5)/256.-1.)*180/pi,1.);
+   double h=rock.height(d)/rock.radiusM;auto rgb=rock.color(d);
+   double y=rgb.dot({.2126,.7152,.0722});
+   check(std::isfinite(h)&&std::abs(h)<=.006&&y>=0&&y<=1,"bounded geology");
+   h2+=h*h;l+=y;l2+=y*y;cross+=h*y;sum+=h;
+  }
+  roughness.insert(int(std::sqrt(h2/512.)*1e5));
+  contrast.insert(int(std::sqrt(l2/512.-l*l/(512.*512.))*1000));
+  check(cross>sum*l/512.,"orbital brightness follows relief");
+ }
+ check(roughness.size()>10&&contrast.size()>10,"same-biome relief and grayscale variation");
  Object p;p.id="Test b";p.kind=Kind::exoplanet;p.radiusKm=6371;p.hostRadiusKm=695700;p.temperatureK=5772;p.orbitAu=1;
  auto m=exoplanetSurface(p);check(m.solid()&&!m.radiusAssumed&&!m.temperatureAssumed&&m.temperatureK>240&&m.temperatureK<280,"physical inputs");
  auto same=exoplanetSurface(p);check(same.seed==m.seed,"stable seed");
@@ -27,6 +45,14 @@ int main(){try{
  p.id="Test c";check(exoplanetSurface(p).seed!=m.seed,"different world");
  ExoSurface smallIce;smallIce.biome=ExoBiome::ice;smallIce.radiusM=500000;smallIce.temperatureK=47;check(!smallIce.hasAtmosphere(),"cold small moon has no artificial atmosphere shell");
  p.radiusKm=50000;auto gas=exoplanetSurface(p);check(!gas.solid()&&!exoElevation(gas)&&gas.height(d)==0,"no gas giant ground");
+ std::set<std::vector<unsigned char>> gasMaps;
+ for(unsigned i=0;i<32;++i){
+  gas.seed=i;
+  auto pixels=exoColorMap(gas,32,16);
+  check(pixels==exoColorMap(gas,32,16),"revisit gas planet");
+  gasMaps.insert(pixels);
+ }
+ check(gasMaps.size()==32,"distinct gas surfaces");
  std::set<ExoBiome> biomes;for(int j=0;j<240;++j){Object sample=p;sample.id="diverse "+std::to_string(j);sample.radiusKm=j%6==0?40000:6371;sample.orbitAu=.2+.025*j;biomes.insert(exoplanetSurface(sample).biome);}check(biomes.size()>=6,"planetary population diversity");
  p.radiusKm=0;p.orbitAu=0;auto unknown=exoplanetSurface(p);check(unknown.radiusAssumed&&unknown.temperatureAssumed,"explicit model assumptions");
  // Local metres preserve landing precision even when the atlas is far away.

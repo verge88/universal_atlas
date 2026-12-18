@@ -15,7 +15,8 @@ namespace {
 constexpr const char* fs=R"GLSL(#version 330 core
 uniform vec3 center,axisRight,axisUp,axisForward,sun,tint;
 uniform vec2 viewport;
-uniform float seed,flux,gain,irregular,spin,axialTilt,primaryVisibility,secondaryFlux;
+uniform vec3 noiseOffset,structureAxes,spiral;
+uniform float flux,gain,irregular,spin,axialTilt,primaryVisibility,secondaryFlux;
 uniform vec3 secondaryDirection;
 uniform vec3 axes;
 uniform vec3 exoAirTint,exoCloudParams;
@@ -76,11 +77,24 @@ vec4 virtualSample(vec3 p,vec4 base,float resolution,bool material){
  return mix(virtualLevel(cube,lo,base,material),virtualLevel(cube,hi,base,material),fract(lod));
 }
 
+// Negative displacement only: stay within the conservative ray bounds.
+float excavation(vec3 n){
+ if(form==3)return .52*max(0.,max(abs(n.x),max(abs(n.y),abs(n.z)))-.74);
+ vec3 pole=normalize(noiseOffset-vec3(64.)+vec3(.001));
+ float a=dot(n,pole);
+ if(form==4){
+  float t=(1.-a)/(.07+.19*structureAxes.z);
+  return .11*(1.-smoothstep(.3,1.,t))+.025*(1.-smoothstep(0.,.16,abs(t-1.28)));
+ }
+ if(form==5)return .042*(1.-smoothstep(.0,.105,abs(a+.12*sin(7.*n.z))));
+ return 0.;
+}
 float shapeRadius(vec3 n){
  if(observedOn==1){vec2 radialBytes=textureLod(observedMap,minorUV(n),0.).rg;return dot(radialBytes,vec2(65280.,255.))/65535.;}
- float r=1.+irregular*(2.*uaFbm(n*3.+vec3(seed))-1.);
+ float r=1.+irregular*(2.*uaFbm(n*(2.+2.5*structureAxes.z)+noiseOffset)-1.);
  if(form==1)r*=1.+.12*exp(-abs(n.y)*7.);
  if(form==2)r*=1.-.25*exp(-n.x*n.x*18.);
+ if(form>=3)r*=1.-excavation(n)*(irregular<.05?.18:1.);
  return r;
 }
 float field(vec3 p){float l=length(p);return l-shapeRadius(p/max(l,1e-6));}
@@ -218,9 +232,14 @@ void main(){
   float eps=.002;vec3 normal=dir;
   if(observedOn==1||irregular>0.||form!=0)normal=normalize(vec3(field(point+vec3(eps,0,0))-field(point-vec3(eps,0,0)),field(point+vec3(0,eps,0))-field(point-vec3(0,eps,0)),field(point+vec3(0,0,eps))-field(point-vec3(0,0,eps))));
   vec3 n=normalize(rotateTilt(rotateBody(normal/axes,-spin),axialTilt));
-  vec3 q=dir*8.+vec3(seed);
+  vec3 q=dir*(5.+6.*structureAxes.y)+noiseOffset;
   float rock=uaFbm(q),fine=uaNoise(q*5.);
   vec3 albedo=tint*(.48+.65*rock+.15*fine);
+  if(shape==1&&mapOn==0){
+   float ice=smoothstep(.43,.69,uaFbm(dir*3.+noiseOffset.zxy)+.16*abs(dir.y));
+   albedo=mix(albedo,vec3(.76,.81,.87),ice*.70);
+  }
+  if(form>=3&&mapOn==0)albedo*=1.-.63*smoothstep(.002,.047,excavation(dir));
   if(mapOn==1){
    vec2 uv=minorUV(dir);
    vec3 tex=texture(surfaceMap,uv).rgb;
@@ -250,8 +269,8 @@ void main(){
   // Center-relative sampling avoids cancellation at large observer distances.
   vec3 p=world(perpendicular+ray*(a-b+(float(i)+.5)*ds));
   float r=length(p),edge=1.-smoothstep(.72,1.,r);
-  float f=uaFbm(p*5.+vec3(seed)),density=0.;vec3 color=tint;
-  if(shape==4){density=1.8*pow(1.+r*r*22.,-2.4)*edge;color=mix(vec3(1.,.61,.29),vec3(.76,.84,1.),f);}
+  float f=uaFbm(p*5.+noiseOffset),density=0.;vec3 color=tint;
+  if(shape==4){density=1.8*pow(1.+r*r*22./(structureAxes.x*structureAxes.x),-2.4)*edge;color=mix(vec3(1.,.61,.29),vec3(.76,.84,1.),f);}
   else if(shape==7||shape==10){
    if(shape==10){
     // IAU north Galactic pole in the atlas equatorial coordinate frame.
@@ -259,18 +278,18 @@ void main(){
     vec3 a=normalize(cross(north,vec3(0.,1.,0.))),b=cross(a,north);
     p=vec3(dot(p,a),dot(p,north),dot(p,b));
    }
-   float rr=length(p.xz),angle=atan(p.z,p.x)+seed;
-   float arms=.5+.5*cos(2.*angle-5.*log(max(.08,rr)));
-   float disk=exp(-rr*3.5-p.y*p.y*95.)*(.22+1.4*pow(arms,3.));
+   float rr=length(p.xz),angle=atan(p.z,p.x);
+   float arms=.5+.5*cos(spiral.x*(angle-spiral.y*rr*(1.+(structureAxes.z-.815)*2.8*(1.-rr)))+spiral.z);
+   float disk=exp(-rr*3.5/structureAxes.x-p.y*p.y*95./(structureAxes.y*structureAxes.y))*(.22+1.4*pow(arms,3.));
    float bulge=1.5*exp(-r*r*120.);
    density=(disk+bulge)*edge*(.55+.8*f);
    color=mix(vec3(.42,.58,1.),vec3(1.,.78,.43),exp(-rr*5.));
   }
-  else if(shape==8){density=2.2*exp(-4.8*length(p*vec3(1.,1.6,1.)))*edge*(.8+.4*f);color=vec3(1.,.78,.51);}
-  else if(shape==9){density=2.5*pow(smoothstep(.42,.92,uaNoise(p*16.+vec3(seed))),3.)*edge; color=vec3(1.,.78,.52);}
+  else if(shape==8){density=2.2*exp(-4.8*length(p*vec3(1.,1.6,1.)/structureAxes))*edge*(.8+.4*f);color=vec3(1.,.78,.51);}
+  else if(shape==9){density=2.5*pow(smoothstep(.42,.92,uaNoise(p*16.+noiseOffset)),3.)*edge; color=vec3(1.,.78,.52);}
   else if(shape==5){float ring=length(p.xz);density=3.*exp(-pow((ring-.58)*6.,2.)-p.y*p.y*9.)*edge*(.5+f);color=mix(vec3(.15,.83,.62),vec3(1.,.22,.10),smoothstep(.42,.85,ring));}
   else if(shape==6){density=3.*exp(-pow((r-.62)*5.,2.))*edge*smoothstep(.35,.8,f);color=mix(vec3(.28,.57,1.),vec3(1.,.21,.12),f);}
-  else{density=2.2*edge*smoothstep(.28,.76,f);color=mix(vec3(.25,.48,1.),tint,smoothstep(.25,.78,f));}
+  else{density=2.2*edge*smoothstep(.28,.76,f)*(1.-smoothstep(.48,1.12,length(p/structureAxes)));color=mix(vec3(.25,.48,1.),tint,smoothstep(.25,.78,f));}
   float sigma=density*(shape==4?.12:.8),absorb=exp(-sigma*ds);
   radiance+=trans*color*density*(sigma>1e-5?(1.-absorb)/sigma:ds);trans*=absorb;if(trans<.005)break;
  }
@@ -338,7 +357,9 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  SetShaderValue(shader_,GetShaderLocation(shader_,"exoCloudSteps"),&cloudSteps,SHADER_UNIFORM_INT);
  scalar(shader_,"primaryVisibility",primaryVisibility);scalar(shader_,"secondaryFlux",secondaryFlux);v(shader_,"secondaryDirection",secondaryDirection);
  scalar(shader_,"flux",flux);scalar(shader_,"gain",std::exp2(ev)*(solid&&adaptive?1./flux:1.));
- scalar(shader_,"seed",double(deepSeed(o.id)%8192u)*.031);
+ const auto model=deepStructure(deepSeed(o.id));
+ v(shader_,"noiseOffset",model.offset);v(shader_,"structureAxes",model.axes);
+ v(shader_,"spiral",{double(model.arms),model.winding,model.phase});
  v(shader_,"axes",observed.id?Vec{1.,1.,1.}:profile.axes/bound);scalar(shader_,"irregular",profile.irregular);
  scalar(shader_,"spin",planet?exoSpin(o,jd):profile.periodHours>0.?std::remainder((jd-2451545.)*24./profile.periodHours,1.)*2*pi:0.);
  scalar(shader_,"axialTilt",planet?o.axialTiltDeg*pi/180.:0.);

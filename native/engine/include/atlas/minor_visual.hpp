@@ -1,5 +1,5 @@
 #pragma once
-#include "atlas/core.hpp"
+#include "atlas/variation.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <string_view>
@@ -9,7 +9,7 @@ struct MinorVisual {
  Vec tint{.22,.21,.20}; // illustrative linear albedo
  double irregular=.10,periodHours=0.;
  const char* map=nullptr;
- int form=0; // 0 radial terrain, 1 equatorial ridge, 2 contact-binary proxy
+ int form=0; // 0 radial terrain, 1 equatorial ridge, 2 contact-binary proxy, 3 faceted, 4 impact basin, 5 fault belt
  bool observedAxes=false;
 };
 inline unsigned minorDesignation(const Object& o){
@@ -67,11 +67,21 @@ inline MinorVisual minorVisual(const Object& o){
   case 101955:return known(1.,1.,.8874,{.045,.044,.043},.05,4.276,"bennu",1);
   case 162173:return known(1.,1.,.9317,{.043,.042,.041},.05,7.63,nullptr,1);
  }
- if(o.kind==Kind::dwarf)return {{1,1,1},{.45,.42,.38},.005,0.,nullptr,0,false};
- std::uint32_t h=2166136261u;for(unsigned char c:o.id){h^=c;h*=16777619u;}
- double b=.72+.25*double(h&255u)/255.,c=.53+.30*double((h>>8)&255u)/255.;
- if(o.radiusKm>150.){b=.94;c=.88;}
- return {normalizedAxes(1.,b,c),o.kind==Kind::comet?Vec{.055,.05,.045}:Vec{.18,.17,.16},o.radiusKm>150.?.025:.12,0.,nullptr,0,false};
+ std::uint32_t h=2166136261u;
+ for(unsigned char c:o.id.empty()?o.name:o.id)h=(h^c)*16777619u;
+ auto u=[h](unsigned channel){return variation(h,channel);};
+ bool dwarf=o.kind==Kind::dwarf,comet=o.kind==Kind::comet;
+ bool rounded=dwarf||o.radiusKm>150.;
+ double b=rounded?.86+.14*u(0):.51+.48*u(0);
+ double c=b*(rounded?.83+.17*u(1):.56+.43*u(1));
+ double ice=u(2),red=u(3);
+ Vec tint=dwarf?Vec{.24+.52*ice,.14+.61*ice,.10+.68*ice}:
+          comet?Vec{.038,.033,.031}*(.75+1.1*ice):
+          Vec{.21+.12*red,.21,.23-.10*red}*(.36+1.12*ice);
+ double relief=dwarf?.002+.013*u(4):rounded?.014+.032*u(4):.07+.13*u(4);
+ int form=rounded?(u(7)<.33?0:u(7)<.66?4:5):
+          u(5)<(comet?.38:.12)?2:u(5)>.86?1:int(u(7)*4.)==0?0:3+int(u(8)*3.);
+ return {normalizedAxes(1.,b,c),tint,relief,3.+32.*u(6),nullptr,form,false};
 }
 inline double minorBound(const MinorVisual& m){
  return std::max({m.axes.x,m.axes.y,m.axes.z})*(1.+m.irregular)*(m.form==1?1.12:1.);
