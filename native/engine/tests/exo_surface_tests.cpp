@@ -27,6 +27,14 @@ int main(){try{
  p.id="Test c";check(exoplanetSurface(p).seed!=m.seed,"different world");
  ExoSurface smallIce;smallIce.biome=ExoBiome::ice;smallIce.radiusM=500000;smallIce.temperatureK=47;check(!smallIce.hasAtmosphere(),"cold small moon has no artificial atmosphere shell");
  p.radiusKm=50000;auto gas=exoplanetSurface(p);check(!gas.solid()&&!exoElevation(gas)&&gas.height(d)==0,"no gas giant ground");
+ std::set<std::vector<unsigned char>> gasMaps;
+ for(unsigned i=0;i<32;++i){
+  gas.seed=i;
+  auto pixels=exoColorMap(gas,32,16);
+  check(pixels==exoColorMap(gas,32,16),"revisit gas planet");
+  gasMaps.insert(pixels);
+ }
+ check(gasMaps.size()==32,"distinct gas surfaces");
  std::set<ExoBiome> biomes;for(int j=0;j<240;++j){Object sample=p;sample.id="diverse "+std::to_string(j);sample.radiusKm=j%6==0?40000:6371;sample.orbitAu=.2+.025*j;biomes.insert(exoplanetSurface(sample).biome);}check(biomes.size()>=6,"planetary population diversity");
  p.radiusKm=0;p.orbitAu=0;auto unknown=exoplanetSurface(p);check(unknown.radiusAssumed&&unknown.temperatureAssumed,"explicit model assumptions");
  // Local metres preserve landing precision even when the atlas is far away.

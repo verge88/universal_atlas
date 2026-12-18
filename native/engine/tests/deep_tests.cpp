@@ -6,6 +6,14 @@ using namespace ua;
 static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
 int main(){try{
  check(deepSeed("SDSS 42")==deepSeed("SDSS 42")&&deepSeed("SDSS 42")!=deepSeed("SDSS 43"),"stable seed");
+ auto left=deepStructure(42),right=deepStructure(42+8192);
+ check((left.offset-right.offset).length()>1.&&left.winding!=right.winding,"old noise alias");
+ bool positive=false,negative=false;
+ for(unsigned i=0;i<512;++i){
+  auto m=deepStructure(i);positive|=m.winding>0;negative|=m.winding<0;
+  check(m.axes.y>0&&m.arms>=2&&m.arms<=5&&m.light.z>0,"physical scales");
+ }
+ check(positive&&negative,"both winding directions");
  for(int k=0;k<5;++k){auto kind=DeepKind(k);auto a=generateDeepPoints(kind,42,2048),b=generateDeepPoints(kind,42,2048),c=generateDeepPoints(kind,43,2048);
   check(a.size()==2048&&b.size()==a.size(),"count");check((a[0]-c[0]).length()>1e-8,"seed difference");
   for(std::size_t i=0;i<a.size();++i)check(std::isfinite(a[i].length())&&a[i].length()<=1.30000001&&(a[i]-b[i]).length()==0,"bounded reproducible points");

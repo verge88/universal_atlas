@@ -13,7 +13,8 @@ namespace {
 constexpr const char* fragment=R"GLSL(#version 330 core
 uniform vec3 observer,viewForward,viewRight,viewUp;
 uniform vec2 viewport;
-uniform float seed,armCount,armWinding,armPhase,photoScale;
+uniform vec3 structureAxes,structureLight,noiseOffset;
+uniform float armCount,armWinding,armPhase,photoScale;
 uniform int morphology,steps,dustOn,photoOn,overlayOn;
 uniform sampler2D galaxyPhoto,nebulaVolume;
 uniform int nebulaVolumeOn;
@@ -34,31 +35,31 @@ float nebulaDensity(vec3 p){
 float fbm(vec3 p){return .58*n(p)+.27*n(p*2.03)+.15*n(p*4.11);}
 void medium(vec3 p,vec3 ray,out vec3 emission,out float extinction){
  float r=length(p.xz),y=abs(p.y),s=length(p);
- vec3 q=p*5.+vec3(seed);
+ vec3 q=p*5.+noiseOffset;
  float fog=fbm(q),edge=1.-smoothstep(1.,1.35,s);
  float glow=0.,dust=0.;
  vec3 tint=vec3(.62,.75,1.);
  if(morphology==0){
-  float arm=pow(.5+.5*cos(armCount*(atan(p.z,p.x)-armWinding*r)+armPhase),5.);
-  float disc=exp(-r*3.2-y*25.)*(1.-smoothstep(.85,1.08,r));
+  float arm=pow(.5+.5*cos(armCount*(atan(p.z,p.x)-armWinding*r)+armPhase),structureLight.y);
+  float disc=exp(-r*3.2/structureAxes.x-y*25./structureAxes.y)*(1.-smoothstep(.85,1.08,r));
   float bulge=exp(-s*10.);
-  glow=disc*(.25+arm*2.4)+bulge*6.;
+  glow=disc*(.25+arm*2.4)+bulge*6.*structureLight.x;
   // A thin, clumpy dust layer offset from the luminous spiral ridge.
   float dustLane=pow(.5+.5*cos(armCount*(atan(p.z,p.x)-armWinding*r)+armPhase-.48),9.);
   float clouds=smoothstep(.22,.74,fbm(q*2.7+vec3(3.,7.,1.)));
-  dust=exp(-r*2.8-y*65.)*dustLane*(.28+clouds*2.1)*3.;
+  dust=exp(-r*2.8/structureAxes.x-y*65./structureAxes.y)*dustLane*(.28+clouds*2.1)*3.*structureLight.z;
   tint=mix(vec3(.44,.62,1.),vec3(1.,.72,.38),exp(-r*5.));
  }else if(morphology==1){
-  float ell=length(p/vec3(.74,.38,.55));
+  float ell=length(p/(vec3(.74,.38,.55)*structureAxes));
   glow=3.*exp(-ell*4.);dust=.08*glow;tint=vec3(1.,.77,.5);
  }else if(morphology==2){
-  glow=exp(-r*2.8-y*8.)*pow(fog,2.)*4.;dust=glow*.35;tint=mix(vec3(.38,.58,1.),vec3(1.,.42,.32),fog);
+  glow=exp(-length(p.xz/structureAxes.xz)*2.8-y*8./structureAxes.y)*pow(fog,2.)*4.;dust=glow*.35;tint=mix(vec3(.38,.58,1.),vec3(1.,.42,.32),fog);
  }else if(morphology==3){
-  glow=2.2*pow(1.+s*s*24.,-2.5);dust=0.;tint=vec3(1.,.85,.64);
+  glow=2.2*pow(1.+s*s*24./(structureAxes.x*structureAxes.x),-2.5);dust=0.;tint=vec3(1.,.85,.64);
  }else{
   float filaments=smoothstep(.35,.76,fog);
   if(nebulaVolumeOn==1)filaments=mix(filaments,nebulaDensity(p/2.7+.5),.85);
-  glow=filaments*pow(max(0.,1.-s/1.35),1.2)*3.;
+  glow=filaments*pow(max(0.,1.-length(p/structureAxes)/1.35),1.2)*3.;
   dust=glow*(.5+1.6*n(q*1.7));tint=mix(vec3(.14,.46,1.),vec3(1.,.12,.32),smoothstep(.2,.8,n(q*.7)));
  }
  if(photoOn==1&&morphology<3){
@@ -307,10 +308,12 @@ void DeepGpu::draw(const Camera& cam,DeepKind kind,std::uint32_t seed,std::size_
  drawnOverview_.clear();drawnLocal_.clear();
  if(!volume_.id){volume_=LoadShaderFromMemory(nullptr,fragment);if(!volume_.id||volume_.id==rlGetShaderIdDefault()){volume_={};throw std::runtime_error("Deep space shader compilation failed");}nebulaVolume_=loadFloatAsset("nebula.uaf",512,512);}
  vec(volume_,"observer",cam.position);vec(volume_,"viewForward",cam.forward());vec(volume_,"viewRight",cam.right());vec(volume_,"viewUp",cam.up());
- float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())},s=float(seed%8192u)*.031f;
+ float viewport[]={float(GetRenderWidth()),float(GetRenderHeight())};
  SetShaderValue(volume_,GetShaderLocation(volume_,"viewport"),viewport,SHADER_UNIFORM_VEC2);
- SetShaderValue(volume_,GetShaderLocation(volume_,"seed"),&s,SHADER_UNIFORM_FLOAT);
- float arms=2.f+float(seed%4),winding=3.5f+float((seed>>8)%401)*.01f,phase=float((seed>>16)%628)*.01f;
+ const auto model=deepStructure(seed);
+ vec(volume_,"structureAxes",model.axes);vec(volume_,"structureLight",model.light);
+ vec(volume_,"noiseOffset",model.offset);
+ float arms=float(model.arms),winding=float(model.winding),phase=float(model.phase);
  SetShaderValue(volume_,GetShaderLocation(volume_,"armCount"),&arms,SHADER_UNIFORM_FLOAT);
  SetShaderValue(volume_,GetShaderLocation(volume_,"armWinding"),&winding,SHADER_UNIFORM_FLOAT);
  SetShaderValue(volume_,GetShaderLocation(volume_,"armPhase"),&phase,SHADER_UNIFORM_FLOAT);
