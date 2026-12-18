@@ -6,6 +6,8 @@ import hashlib
 import json
 import struct
 from pathlib import Path
+import os
+from urllib.error import URLError
 from urllib.request import urlopen, Request
 from io import BytesIO
 from PIL import Image
@@ -78,8 +80,18 @@ def demo_observations(args):
     metadata={}
     images={}
     for key,(url,credit,date) in SOURCES.items():
-        with urlopen(Request(url,headers={"User-Agent":"UniversalAtlas/graphics-materials"}),timeout=45) as response:
-            payload=response.read(16*1024*1024+1)
+        for attempt in range(2):
+            try:
+                with urlopen(Request(url,headers={"User-Agent":"UniversalAtlas/graphics-materials"}),timeout=45) as response:
+                    payload=response.read(16*1024*1024+1)
+                break
+            except (URLError, TimeoutError, ConnectionError) as exc:
+                if not attempt:
+                    continue
+                if os.getenv("GITHUB_EVENT_NAME") != "pull_request":
+                    raise
+                print(f"::warning::NASA {key} unavailable ({exc}). Packaging generated assets without demo observations.")
+                return
         if len(payload)>16*1024*1024:
             raise ValueError("observation exceeds download budget")
         with Image.open(BytesIO(payload)) as image:
