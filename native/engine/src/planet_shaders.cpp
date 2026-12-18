@@ -183,7 +183,17 @@ vec4 clouds(vec3 d,float limit){
 }
 vec3 finishColor(vec3 c){
  c=max(c,vec3(0.));if(linearOutput>.5)return c;
- c*=exp2(exposure);c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);
+ c*=exp2(exposure);
+ // Match the hue-preserving orbital display curve on mapped Solar System
+ // terrain, including its brighter toe for faint night-side observations.
+ if(mapOn>.5&&planetProfile>0.&&planetProfile<15.){
+  float y=dot(c,vec3(.2126,.7152,.0722));
+  float mapped=1.-exp(-min(y,80.)*1.6);
+  vec3 rgb=c*(y>1e-5?mapped/y:1.6);
+  float peak=max(rgb.r,max(rgb.g,rgb.b));
+  if(peak>1.)rgb=mix(vec3(mapped),rgb,clamp((1.-mapped)/max(1e-6,peak-mapped),0.,1.));
+  c=clamp(rgb,0.,1.);
+ }else c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);
  return mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
 }
 float cloudShadow(vec3 p){

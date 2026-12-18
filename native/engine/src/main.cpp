@@ -456,7 +456,7 @@ int main(int argc,char** argv){
     for(double ratio:{2.,1.70,1.05})ok=(capture(ratio,false,true,true,false)>8.)&&ok;
     for(double ratio:{2.,1.70,1.05}){
      double plain=capture(ratio,true,false,false,false),lit=capture(ratio,true,true,false,false);
-     ok=ok&&lit>4.&&lit>plain+2.;
+     ok=ok&&lit>12.&&lit>plain+2.;
     }
     double safeDay=capture(1.70,false,true,true,true),safeNight=capture(1.05,true,true,false,true);
     ok=ok&&safeDay>8.&&safeNight>4.;
