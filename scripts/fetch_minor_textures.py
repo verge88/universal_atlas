@@ -26,8 +26,48 @@ OBSERVED = {
     "bennu": ("https://svs.gsfc.nasa.gov/vis/a000000/a005000/a005069/Bennu_global_ShapeV20_GndControl_ROLOphase_ALBEDO_8bit_v6_print.jpg", "NASA/University of Arizona/CSA/York University/MDA; NASA SVS", "OSIRIS-REx albedo map, incomplete polar coverage"),
 }
 
+# DLR publishes a smaller image of the same true-color Dawn mosaic.
+# Its full-resolution JP2 has exceeded our download limit in Actions.
+OBSERVED_PREVIEWS = {
+    "vesta": "https://dawngis.dlr.de/data/Vesta/mosaics/HAMO/truecolor/Vesta_true_color_HAMO-1-2.png"
+}
+
+def cached_map(name, urls, observed=False):
+    """Reuse only an intact, attributed map from the exact approved source."""
+    try:
+        records = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+        record = next((r for r in records if r.get("name") == name), None)
+        if not record or record.get("missing") or record.get("url") not in urls or not record.get("credit"):
+            return None
+        if observed and not record.get("source_sha256"):
+            return None
+        data = (ROOT / (name + ".jpg")).read_bytes()
+        if hashlib.sha256(data).hexdigest() != record.get("sha256"):
+            return None
+        with Image.open(io.BytesIO(data)) as im:
+            im.load()
+            w,h = im.size
+            if im.format != "JPEG" or not 512 <= w <= 8192 or w != 2*h or list(im.size) != record.get("size"):
+                return None
+        print(f"Cached observed/credited map {name}: {w}x{h}", flush=True)
+        return record
+    except (OSError,ValueError,TypeError,AttributeError,Image.DecompressionBombError):
+        return None
+
 def fetch_observed(entry):
     name,(url,credit,kind)=entry
+    preview=OBSERVED_PREVIEWS.get(name)
+    urls=[preview,url] if preview else [url]
+    old=cached_map(name,urls,observed=True)
+    if old:
+        return old
+    for candidate in urls:
+        record=fetch_observed_url(name,candidate,credit,kind+("; published reduced-resolution preview" if candidate==preview else ""))
+        if record:
+            return record
+    return None
+
+def fetch_observed_url(name,url,credit,kind):
     target=ROOT/(name+".jpg")
     try:
         req=urllib.request.Request(url,headers={"User-Agent":"UniversalAtlas scientific maps"})
@@ -60,6 +100,9 @@ def fetch(entry):
     name, (urls, credit, license_, kind) = entry
     rec = dict(name=name, credit=credit, license=license_, kind=kind)
     target = ROOT / (name + ".jpg")
+    old=cached_map(name,urls)
+    if old:
+        return old
     for url in urls:
         try:
             request = urllib.request.Request(url, headers={"User-Agent":"UniversalAtlas/0.11.6"})
@@ -87,17 +130,21 @@ def fetch(entry):
 
 def main():
     ROOT.mkdir(parents=True, exist_ok=True)
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        records=list(pool.map(fetch,SOURCES.items()))
-    # Sequential decoding bounds peak RAM for very large original mosaics.
+    # Fetch real maps first; neither a network retry nor a fictional map
+    # should overwrite an already validated observed map of the same body.
+    records=[]
+    observed_names=set()
     for entry in OBSERVED.items():
         record=fetch_observed(entry)
         if record:
-            records=[r for r in records if r["name"]!=record["name"]]
             records.append(record)
+            observed_names.add(entry[0])
         elif entry[0] not in SOURCES:
+            (ROOT / (entry[0] + ".jpg")).unlink(missing_ok=True)
             records.append(dict(name=entry[0],url=entry[1][0],missing=True,fallback="procedural"))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        records.extend(pool.map(fetch,[(name,source) for name,source in SOURCES.items() if name not in observed_names]))
     (ROOT/"manifest.json").write_text(json.dumps(records,indent=2),encoding="utf-8")
-    (ROOT/"CREDITS.txt").write_text("\n".join(f"{name}: {credit}; {url}" for name,(url,credit,kind) in OBSERVED.items())+"\n"+"Solar System Scope fictional dwarf maps: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ https://www.solarsystemscope.com/textures/\nPluto: NASA/JHUAPL/SwRI PIA11707 https://science.nasa.gov/photojournal/pluto-color-map/\n",encoding="utf-8")
+    (ROOT/"CREDITS.txt").write_text("\n".join(f"{name}: {credit}; {url}" for name,(url,credit,kind) in OBSERVED.items())+"\n"+"Vesta preview of DLR Dawn true-color mosaic: "+OBSERVED_PREVIEWS["vesta"]+"\n"+"Solar System Scope fictional dwarf maps: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ https://www.solarsystemscope.com/textures/\nPluto: NASA/JHUAPL/SwRI PIA11707 https://science.nasa.gov/photojournal/pluto-color-map/\n",encoding="utf-8")
 if __name__=="__main__":
     main()

@@ -103,9 +103,9 @@ static std::string units(double pc){
 int main(int argc,char** argv){
  std::filesystem::path catalogPath=std::filesystem::path(GetApplicationDirectory())/"data"/"catalog.tsv";
  std::filesystem::path gaiaDir,gaiaPage,exportMap;std::string exportId;int exportWidth=8192;
- bool check=false,checkIndex=false,observedOnly=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false,colorPageTest=false,orbitalOcclusionTest=false,galaxyRegression=false,materialGpuTest=false,exoGpuTest=false,vegetationTest=false,temporalTest=false;int smoke=0;
+ bool check=false,checkIndex=false,observedOnly=false,safeLaunch=false,inputTest=false,safeStars=false,starFallbackTest=false,starOcclusionTest=false,starAnimationTest=false,terrainGpuTest=false,colorPageTest=false,orbitalOcclusionTest=false,galaxyRegression=false,solarApproachTest=false,materialGpuTest=false,exoGpuTest=false,vegetationTest=false,temporalTest=false;int smoke=0;
  try{
-  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--export-exo-map"&&i+3<argc){exportId=argv[++i];exportWidth=std::stoi(argv[++i]);exportMap=argv[++i];if(exportWidth!=8192&&exportWidth!=16384&&exportWidth!=2048&&exportWidth!=4096)throw std::runtime_error("Map width must be 2048, 4096, 8192 or 16384");}else if(a=="--check-data")check=true;else if(a=="--check-index"){check=true;checkIndex=true;}else if(a=="--observed-only")observedOnly=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--orbital-occlusion-test")orbitalOcclusionTest=true;else if(a=="--galaxy-regression")galaxyRegression=true;else if(a=="--material-gpu-test")materialGpuTest=true;else if(a=="--exo-surface-test")exoGpuTest=true;else if(a=="--vegetation-test")vegetationTest=true;else if(a=="--temporal-test")temporalTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--check-index] [--observed-only] [--safe-mode] [--safe-stars] [--smoke frames]");}
+  for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--catalog"&&i+1<argc)catalogPath=argv[++i];else if(a=="--gaia-dir"&&i+1<argc)gaiaDir=argv[++i];else if(a=="--gaia-page"&&i+1<argc)gaiaPage=argv[++i];else if(a=="--export-exo-map"&&i+3<argc){exportId=argv[++i];exportWidth=std::stoi(argv[++i]);exportMap=argv[++i];if(exportWidth!=8192&&exportWidth!=16384&&exportWidth!=2048&&exportWidth!=4096)throw std::runtime_error("Map width must be 2048, 4096, 8192 or 16384");}else if(a=="--check-data")check=true;else if(a=="--check-index"){check=true;checkIndex=true;}else if(a=="--observed-only")observedOnly=true;else if(a=="--safe-mode")safeLaunch=true;else if(a=="--input-test")inputTest=true;else if(a=="--safe-stars")safeStars=true;else if(a=="--star-fallback-test")starFallbackTest=true;else if(a=="--star-occlusion-test")starOcclusionTest=true;else if(a=="--star-animation-test")starAnimationTest=true;else if(a=="--terrain-gpu-test")terrainGpuTest=true;else if(a=="--surface-pages-test")colorPageTest=true;else if(a=="--orbital-occlusion-test")orbitalOcclusionTest=true;else if(a=="--galaxy-regression")galaxyRegression=true;else if(a=="--solar-approach-test")solarApproachTest=true;else if(a=="--material-gpu-test")materialGpuTest=true;else if(a=="--exo-surface-test")exoGpuTest=true;else if(a=="--vegetation-test")vegetationTest=true;else if(a=="--temporal-test")temporalTest=true;else if(a=="--smoke"&&i+1<argc)smoke=std::stoi(argv[++i]);else throw std::runtime_error("Usage: UniversalAtlas [--catalog path] [--gaia-dir path] [--gaia-page file] [--check-data] [--check-index] [--observed-only] [--safe-mode] [--safe-stars] [--smoke frames]");}
   if(!check){std::error_code ec;auto dir=settingsPath().parent_path();if(!dir.empty())std::filesystem::create_directories(dir,ec);diagnostic.open(dir/"atlas.log",std::ios::trunc);SetTraceLogCallback(logMessage);TraceLog(LOG_INFO,"Universal Atlas Native 0.11.7 startup");}
   const auto loadStart=std::chrono::steady_clock::now();
   auto objects=loadCatalog(catalogPath);
@@ -119,6 +119,9 @@ int main(int argc,char** argv){
   }
   const auto minor=loadMinor(catalogPath.parent_path()/"minor-bodies.tsv");
   const auto minorStart=objects.size();for(const auto& orbit:minor)objects.push_back(minorObject(orbit,j2000));
+  const auto minorShapeRoot=std::filesystem::path(GetApplicationDirectory())/"data"/"minor-shapes";
+  std::vector<double> minorBounds;minorBounds.reserve(minor.size());
+  for(std::size_t i=0;i<minor.size();++i)minorBounds.push_back(minorApproachBound(objects[minorStart+i],minorShapeRoot));
   std::vector<std::size_t> extraIds;for(std::size_t i=0;i<objects.size();++i)if(isMinor(objects[i].kind))extraIds.push_back(i);
   std::cout<<"Small bodies: "<<minor.size()<<"; additional objects: "<<extraIds.size()<<"\n";
   std::string dataStatus="Catalog provenance: local/unknown";std::ifstream provenance(catalogPath.parent_path()/"catalog-status.txt");if(provenance)std::getline(provenance,dataStatus);
@@ -208,7 +211,7 @@ int main(int argc,char** argv){
   const SpatialIndex spatial(objects),proceduralSpatial(objects,true);const auto emitters=brightestEmitters(objects);TraceLog(LOG_INFO,"Known stellar light sources: %zu",emitters.size());const bool gaiaAvailable=gaiaArchive.available()||std::any_of(objects.begin(),objects.end(),isGaia);
    const std::string gaiaSampleLabel=std::any_of(objects.begin(),objects.end(),[](const Object& o){return o.source=="ESA Gaia DR4";})?"Gaia DR4 sample":"Gaia DR3 sample";
   std::cout<<"Spatial index: "<<spatial.nodeCount()<<" nodes; Gaia: "<<(gaiaAvailable?"available":"not included")<<"\n";
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||galaxyRegression||materialGpuTest||exoGpuTest||vegetationTest||temporalTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||galaxyRegression||materialGpuTest||exoGpuTest||vegetationTest||temporalTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.7");if(!IsWindowReady())return 3;
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE);InitWindow(smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||galaxyRegression||solarApproachTest||materialGpuTest||exoGpuTest||vegetationTest||temporalTest?720:safeLaunch?1280:3000,smoke>0||inputTest||starFallbackTest||starOcclusionTest||starAnimationTest||terrainGpuTest||colorPageTest||orbitalOcclusionTest||galaxyRegression||solarApproachTest||materialGpuTest||exoGpuTest||vegetationTest||temporalTest?480:safeLaunch?800:2000,"Universal Atlas Native 0.11.7");if(!IsWindowReady())return 3;
    ua::loadUiFont();
   SetWindowMinSize(700,480);SetTargetFPS(60);SetExitKey(KEY_NULL);
   StarGpu::forceCompatibility(safeLaunch||safeStars||starFallbackTest);
@@ -418,6 +421,50 @@ int main(int argc,char** argv){
    ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Orbital occlusion pixel/picking regression");
    TraceLog(LOG_INFO,"Orbital occlusion pixels and picking validated");return 0;
   }
+  if(solarApproachTest){
+   bool ok=true;
+   {
+    Renderer renderer;auto target=LoadRenderTexture(720,480);
+    if(!IsRenderTextureValid(target))throw std::runtime_error("Solar approach framebuffer unavailable");
+    renderer.atmosphere(false);renderer.clouds(false);renderer.stellarSurface(0.,true,false,1.,2);
+    const int id=3;const Vec center=eclipticToWorld(solarBodyPosition(id,j2000));const double radius=solarBodyRadius(id)*1000.;
+    const std::vector<StellarEmitter> lamps;
+    renderer.lighting(false,true,0.,lamps);
+    auto capture=[&](double ratio,bool night,bool inspection,bool gpu,bool compatibility){
+     ua::Camera camera;camera.position=center+center.unit()*(ratio*radius/metresPerPc*(night?1.:-1.));camera.lookAt(center);
+     const bool surface=solarTerrainVisible((camera.position-center).length()*metresPerPc,radius);
+     renderer.nightInspection(inspection);
+     BeginDrawing();BeginTextureMode(target);ClearBackground(BLACK);renderer.clearHits();
+     renderer.solar(camera,j2000,-1,720,480,true,true,100,false,nullptr,nullptr,0,-1,surface?id:-1);
+     if(surface){
+      SurfaceCamera local;local.reset(radius,unsigned(id+99));local.ocean=false;
+      enterExoFrame(local,worldToBody(camera.position-center,id,j2000),worldToBody(camera.forward(),id,j2000),worldToBody(camera.up(),id,j2000));
+      local.renderForward=worldToBody(camera.forward(),id,j2000).unit();local.renderUp=worldToBody(camera.up(),id,j2000).unit();
+      PlanetEffects view;view.profile=id;view.nightInspection=inspection;view.compositeSky=true;view.atmosphere=false;view.clouds=false;view.hdr=false;view.pathTracing=false;view.gpuTerrain=gpu;view.compatibility=compatibility;view.virtualTextures=false;view.materialDetail=false;view.surfaceScatter=false;
+      view.actualSun=worldToBody(center*-1.,id,j2000).unit();view.lighting=solarLighting(id,j2000,false,true,lamps);
+      renderer.terrain(local,24,view);
+      ok=ok&&renderer.terrainMapWidth()>=1024;
+      if(gpu)ok=ok&&renderer.terrainGpuActive();
+     }else if(ratio<4.)ok=ok&&renderer.orbitalMapWidth()>=1024;
+     EndTextureMode();EndDrawing();
+     Image im=LoadImageFromTexture(target.texture);if(!im.data)throw std::runtime_error("Solar approach readback unavailable");
+     double sum=0.;for(int y=232;y<248;++y)for(int x=352;x<368;++x){auto p=GetImageColor(im,x,y);sum+=(double(p.r)+p.g+p.b)/3.;}
+     UnloadImage(im);
+     double value=sum/256.;TraceLog(LOG_INFO,"Solar approach ratio %.3f surface=%d night=%d inspection=%d GPU=%d safe=%d center=%.2f",ratio,int(surface),int(night),int(inspection),int(gpu),int(compatibility),value);
+     return value;
+    };
+    for(double ratio:{2.,1.70,1.05})ok=(capture(ratio,false,true,true,false)>8.)&&ok;
+    for(double ratio:{2.,1.70,1.05}){
+     double plain=capture(ratio,true,false,false,false),lit=capture(ratio,true,true,false,false);
+     ok=ok&&lit>12.&&lit>plain+2.;
+    }
+    double safeDay=capture(1.70,false,true,true,true),safeNight=capture(1.05,true,true,false,true);
+    ok=ok&&safeDay>8.&&safeNight>4.;
+    UnloadRenderTexture(target);
+   }
+   ua::unloadUiFont();CloseWindow();if(!ok)throw std::runtime_error("Solar mapped approach regression");
+   TraceLog(LOG_INFO,"Solar mapped approach and night visibility validated");return 0;
+  }
   if(galaxyRegression){
    bool ok=true;
    {
@@ -512,6 +559,7 @@ int main(int argc,char** argv){
     auto a=cache.lookup(child),b=cache.lookup(missing);
     ok=ok&&a.has_value()&&b.has_value()&&parent.has_value()&&(*a)[2]>(*parent)[2]&&std::abs((*b)[2]-(*parent)[2])<1e-8;
     if(a&&b&&cache.texture().id){
+      ok=ok&&!cache.lookup(child,7.);
      Image im=LoadImageFromTexture(cache.texture());if(!im.data)ok=false;
      else{auto pixel=[&](auto uv){return GetImageColor(im,int((uv[0]+uv[2]*.5)*im.width),int((uv[1]+uv[3]*.5)*im.height));};
       Color c=pixel(*a),p=pixel(*b);ok=ok&&c.g==203&&c.r==29&&p.r==211&&p.g==31;UnloadImage(im);}
@@ -876,6 +924,7 @@ int main(int argc,char** argv){
     }
     Vec center=o.kind==Kind::exoplanet&&o.orbitAu>0?exoCenter(selected,jd):o.position;
     double radius=o.kind==Kind::exoplanet?exoplanetSurface(o).radiusM/metresPerPc:o.kind==Kind::star?estimatedRadiusPc(o):extendedObject(o.kind)?illustrationRadiusPc(o):o.radiusKm*1000/metresPerPc;
+    if(isMinor(o.kind)&&std::size_t(selected)>=minorStart&&std::size_t(selected)-minorStart<minorBounds.size())radius*=minorBounds[std::size_t(selected)-minorStart];
     return std::pair{center,radius};
    };
    auto focus=[&]{
@@ -1522,9 +1571,12 @@ int main(int argc,char** argv){
       }else{
       if(IsMouseButtonDown(MOUSE_BUTTON_RIGHT))cam.turn(delta.x,delta.y);
       int nearby=solarDetail(cam.position)?nearestSolar():0;
-      cam.speed=std::clamp(cam.speed*std::exp(wheel*.25),nearby?.1/metresPerPc:1e-10,1e11);
+      bool selectedMinor=selected>=0&&selected<offset&&isMinor(objects[std::size_t(selected)].kind);
+      cam.speed=std::clamp(cam.speed*std::exp(wheel*.25),(nearby||selectedMinor)?.1/metresPerPc:1e-10,1e11);
       if(nearby){prepareSolarView(nearby);cam.speed=std::clamp(cam.speed,.1/metresPerPc,planetFlightSpeed(solarView.altitude())/metresPerPc);}
-      if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];double rad=o.kind==Kind::star?estimatedRadiusPc(o):o.kind==Kind::exoplanet&&o.orbitAu>0?exoplanetSurface(o).radiusM/metresPerPc:0.;double dist=(cam.position-(o.kind==Kind::exoplanet&&o.orbitAu>0?exoCenter(selected,jd):o.position)).length();if(rad>0&&dist<20*rad)cam.speed=std::min(cam.speed,std::max(1e-10,(dist-rad)*.8));}
+      if(selected>=0&&selected<offset){const auto& o=objects[std::size_t(selected)];double rad=o.kind==Kind::star?estimatedRadiusPc(o):o.kind==Kind::exoplanet&&o.orbitAu>0?exoplanetSurface(o).radiusM/metresPerPc:0.;
+       if(selectedMinor&&std::size_t(selected)>=minorStart&&std::size_t(selected)-minorStart<minorBounds.size())rad=o.radiusKm*1000/metresPerPc*minorBounds[std::size_t(selected)-minorStart];
+       double dist=(cam.position-(o.kind==Kind::exoplanet&&o.orbitAu>0?exoCenter(selected,jd):o.position)).length();if(rad>0&&dist<20*rad)cam.speed=std::min(cam.speed,std::max(selectedMinor?.1/metresPerPc:1e-10,(dist-rad)*.8));}
       if(nearby){Vec direction=cam.forward()*f+cam.right()*r+(cam.position-bodyCenter(nearby)).unit()*u;cam.position=cam.position+direction.unit()*cam.speed*std::clamp(double(dt*prefs.movement),0.,.1)*(IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT)?5.:1.);}
       else cam.move(f,r,u,dt*prefs.movement,IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT));
       }
@@ -1631,10 +1683,25 @@ int main(int argc,char** argv){
      }
      double guard=radius*1.001;
      Vec from=previousPosition-center,to=cam.position-center;
-     if(guard>0.&&from.length()>guard){
-      if(auto fraction=approachFraction(from,to,guard))
-       cam.position=previousPosition+(cam.position-previousPosition)*std::max(0.,*fraction-1e-8);
-     }
+     if(guard>0.)cam.position=center+guardOpaqueApproach(from,to,guard);
+    }
+    // Orbits are updated from their own JPL epoch, never static stellar coordinates.
+    static double minorJD=-1;
+    if(minorJD!=jd){for(std::size_t i=0;i<minor.size();++i){auto& o=objects[minorStart+i];o.position=minorPosition(minor[i],jd);o.distancePc=o.position.length();}minorJD=jd;}
+    if(!smoke&&!terrain&&!deep&&!black&&!flight.active&&navExo<0&&(solarDetail(cam.position)||solarDetail(previousPosition))){
+     // Gas giants and minor bodies do not have a landable terrain renderer.
+     // Prevent the camera from entering their opaque model or crossing it in
+     // a fast step. This also repairs saved cameras already inside a model.
+     auto stopOutside=[&](Vec center,double radius){
+      if(!(radius>0.))return;
+      Vec from=previousPosition-center,to=cam.position-center;
+      // Cheap segment proximity test before the swept sphere intersection.
+      Vec step=to-from;double len2=step.dot(step);
+      double t=len2>0.?std::clamp(-from.dot(step)/len2,0.,1.):0.;
+      if((from+step*t).length()<=radius)cam.position=center+guardOpaqueApproach(from,to,radius);
+     };
+     for(int id=5;id<=8;++id)stopOutside(bodyCenter(id),solarBodyRadius(id)*1000/metresPerPc*1.001);
+     for(std::size_t i=0;i<minor.size();++i){const auto& o=objects[minorStart+i];stopOutside(o.position,o.radiusKm*1000/metresPerPc*minorBounds[i]*1.001);}
     }
     if(!smoke&&!terrain&&!deep&&!black&&!flight.active&&navExo<0&&(solarDetail(cam.position)||solarDetail(previousPosition))){
      int id=nearestSolar();
@@ -1696,9 +1763,7 @@ int main(int argc,char** argv){
      effects.actualSun=spinVector(worldToBody(bodyCenter(linkedBody)*-1,linkedBody,jd).unit(),(effects.sunAngle-.7)/(2*pi));
      if(beganTerrain&&autoLinked&&surface.position.length()>=surface.radiusM*terrainExitRatio)leaveTerrain();
     }
-    // Orbits are updated from their own JPL epoch, never static stellar coordinates.
-    static double minorJD=-1;
-    if(minorJD!=jd){for(std::size_t i=0;i<minor.size();++i){auto& o=objects[minorStart+i];o.position=minorPosition(minor[i],jd);o.distancePc=o.position.length();}minorJD=jd;}
+
     if(!terrain&&!deep&&!black){
      if(!prefs.proceduralUniverse){
       if(navExo>=0&&isProcedural(objects[std::size_t(navExo)])){syncExo();navExo=-1;activeHost.clear();}
@@ -1724,7 +1789,11 @@ int main(int argc,char** argv){
     if(!solar||!prefs.pathTracing)pathRenderer.invalidate();
     BeginDrawing();ClearBackground(Color{3,6,14,255});
     if(prefs.starAnimation)stellarClock+=std::min(.1,double(dt))*prefs.starAnimationRate;
-    int resolvedSolar=!smoke&&solar?nearestSolar():0;
+    int nearbySolar=!smoke&&solar?nearestSolar():0;
+    int resolvedSolar=nearbySolar&&solarTerrainVisible((cam.position-bodyCenter(nearbySolar)).length()*metresPerPc,solarBodyRadius(nearbySolar)*1000.)?nearbySolar:0;
+    // At close orbital scale prefer the full-resolution photographic globe
+    // over the path tracer's compact planetary atlas.
+    bool closeMappedSolar=nearbySolar&&(cam.position-bodyCenter(nearbySolar)).length()*metresPerPc<8.*solarBodyRadius(nearbySolar)*1000.;
     int resolvedExo=-1;
     if(!terrain&&!deep&&!black&&navExo>=0&&objects[std::size_t(navExo)].kind==Kind::exoplanet){auto model=exoplanetSurface(objects[std::size_t(navExo)]);if(model.solid()&&resolvedPlanet(localExo.position.length()*metresPerPc,model.radiusM))resolvedExo=navExo;}
     auto drawTerrainFrame=[&](const SurfaceCamera& view,PlanetEffects renderEffects,double alpha,bool preview){
@@ -1746,7 +1815,7 @@ int main(int argc,char** argv){
       if(lastTemporalFrame!=frames-1||preview)planetHdr.invalidateTemporal();
       TemporalKey key;key.position=view.position;key.forward=view.forward();key.up=view.viewUp();key.sun=renderEffects.actualSun;
       key.radius=view.radiusM;key.jd=jd;key.identity=std::uint64_t(view.seed)^(std::uint64_t(renderEffects.profile)<<32);
-      key.flags=std::uint64_t(quality)|(std::uint64_t(renderEffects.clouds)<<3)|(std::uint64_t(renderEffects.atmosphere)<<4)|(std::uint64_t(view.ocean)<<5)|(std::uint64_t(renderEffects.materialDetail)<<6)|(std::uint64_t(renderEffects.gpuTerrain)<<7)|(std::uint64_t(renderEffects.virtualTextures)<<8)|(std::uint64_t(renderEffects.textureCacheMiB)<<9);
+      key.flags=std::uint64_t(quality)|(std::uint64_t(renderEffects.clouds)<<3)|(std::uint64_t(renderEffects.atmosphere)<<4)|(std::uint64_t(view.ocean)<<5)|(std::uint64_t(renderEffects.materialDetail)<<6)|(std::uint64_t(renderEffects.gpuTerrain)<<7)|(std::uint64_t(renderEffects.virtualTextures)<<8)|(std::uint64_t(renderEffects.textureCacheMiB)<<9)|(std::uint64_t(renderEffects.nightInspection)<<25);
       auto jitter=planetHdr.temporal(key,!preview&&alpha>=.999&&rate==0&&quality>0,prefs.temporalAA&&!preview&&!safeLaunch);
       renderEffects.jitterX=jitter[0];renderEffects.jitterY=jitter[1];lastTemporalFrame=frames;
      }else planetHdr.invalidateTemporal();
@@ -1808,7 +1877,7 @@ int main(int argc,char** argv){
     else if(terrain){
      auto renderEffects=effects;
      if(effects.exoplanet){renderEffects.clock=exoWeatherClock(jd);renderEffects.cloudSamples=quality==0?8:quality==1?20:40;renderEffects.lighting.gain=prefs.autoExposure?1./effects.exoplanet->irradiance:1.;}
-     if(linkedBody>0){renderEffects.lighting=solarLighting(linkedBody,jd,prefs.reflectedLight,prefs.autoExposure,emitters);for(auto& l:renderEffects.lighting.extra)l.direction=spinVector(l.direction,bodySpin(linkedBody,jd));}
+     if(linkedBody>0){renderEffects.nightInspection=prefs.nightInspection;renderEffects.lighting=solarLighting(linkedBody,jd,prefs.reflectedLight,prefs.autoExposure,emitters);for(auto& l:renderEffects.lighting.extra)l.direction=spinVector(l.direction,bodySpin(linkedBody,jd));}
      if(linkedBody==3&&prefs.starCorona){
       auto magnetic=planetMagnetosphere(3);
       renderEffects.magneticAxis=worldToBody(eclipticToWorld(magnetic.axis),3,jd).unit();
@@ -1838,16 +1907,20 @@ int main(int argc,char** argv){
      // tracing is requested. The tracing preference is unchanged.
      const double sunRadiusPc=solarRadiusKm/(auKm*pcAu);
       const bool inspectingSun=solar&&(resolvedStellarVisible(cam,{},sunRadiusPc,w,h)||(prefs.starCorona&&prefs.bloom&&cam.position.length()>sunRadiusPc&&cam.position.length()<2.4*sunRadiusPc));
-     if(solar&&prefs.pathTracing&&!safeLaunch&&!inspectingSun&&!resolvedSolar){
+     if(solar&&prefs.pathTracing&&!safeLaunch&&!inspectingSun&&!resolvedSolar&&!closeMappedSolar){
       try{traced=pathRenderer.draw(cam,jd,prefs.pathBounces,prefs.pathScale,prefs.reflectedLight,prefs.autoExposure,prefs.exposure,selected>=offset?selected-offset:-1,emitters,prefs.virtualTextures&&!safeLaunch,prefs.textureCacheMiB,prefs.atmosphere,quality,prefs.clouds,prefs.nightInspection,prefs.starCorona,stellarClock,prefs.starActivity);}catch(const std::exception& e){TraceLog(LOG_WARNING,"Path tracing exception: %s",e.what());}
       if(!traced){prefs.pathTracing=false;notice="Path tracing unavailable; raster fallback";}
      }
      if(solar)renderer.solar(cam,jd,selected>=offset?selected-offset:-1,w,h,physical,true,std::size_t(offset),traced,&objects,&extraIds,filter,selected<offset?selected:-1,resolvedSolar>0?resolvedSolar:-1);
      if(resolvedSolar){
-      prepareSolarView(resolvedSolar);PlanetEffects view;view.profile=resolvedSolar;view.atmosphere=prefs.atmosphere;view.clouds=prefs.clouds;view.actualSun=worldToBody(bodyCenter(resolvedSolar)*-1.,resolvedSolar,jd).unit();view.clock=exoWeatherClock(jd);view.cloudSamples=quality==0?8:quality==1?20:40;
+      prepareSolarView(resolvedSolar);PlanetEffects view;view.profile=resolvedSolar;view.nightInspection=prefs.nightInspection;view.atmosphere=prefs.atmosphere;view.clouds=prefs.clouds;view.actualSun=worldToBody(bodyCenter(resolvedSolar)*-1.,resolvedSolar,jd).unit();view.clock=exoWeatherClock(jd);view.cloudSamples=quality==0?8:quality==1?20:40;
       view.lighting=solarLighting(resolvedSolar,jd,prefs.reflectedLight,prefs.autoExposure,emitters);for(auto& light:view.lighting.extra)light.direction=spinVector(light.direction,bodySpin(resolvedSolar,jd));
       view.compositeSky=true;view.compatibility=prefs.compatibility;view.hdr=false;view.pathTracing=false;view.gpuTerrain=prefs.gpuTerrain&&!safeLaunch;view.virtualTextures=prefs.virtualTextures&&!safeLaunch;view.textureCacheMiB=prefs.textureCacheMiB;view.scatterQuality=quality;view.materialDetail=prefs.materialDetail;view.exposure=prefs.exposure;view.waveTime=std::fmod(GetTime(),10*pi);
-      try{renderer.terrain(solarView,patchBudget,view);}catch(const std::exception& e){TraceLog(LOG_WARNING,"Unified solar renderer: %s",e.what());notice="Planet rendering failed";}
+      try{renderer.terrain(solarView,patchBudget,view);}catch(const std::exception& e){
+        TraceLog(LOG_WARNING,"Unified solar renderer: %s; retaining orbital globe",e.what());
+        renderer.solarSurfaceFallback(resolvedSolar,bodyCenter(resolvedSolar),solarBodyRadius(resolvedSolar)*1000/metresPerPc,cam,w,h,jd);
+        notice="Terrain unavailable; orbital map retained";
+       }
      }
      if(resolvedExo>=0){
       const auto model=localPlanetView(resolvedExo);auto orbit=exoOrbit(resolvedExo);

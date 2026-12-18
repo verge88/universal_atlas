@@ -15,7 +15,7 @@ namespace {
 constexpr const char* fs=R"GLSL(#version 330 core
 uniform vec3 center,axisRight,axisUp,axisForward,sun,tint;
 uniform vec2 viewport;
-uniform float seed,flux,gain,irregular,spin,axialTilt,primaryVisibility,secondaryFlux;
+uniform float seed,flux,gain,irregular,spin,axialTilt,primaryVisibility,secondaryFlux,minorInspection;
 uniform vec3 secondaryDirection;
 uniform vec3 axes;
 uniform vec3 exoAirTint,exoCloudParams;
@@ -243,6 +243,7 @@ void main(){
   if(exoCloudSteps>=16&&nl>0.&&exoCloudParams.y>exoCloudParams.x){float shadow=mix(.12,1.,orbitalCloudSun(rotateTilt(rotateBody(dir,-spin),axialTilt)));diffuse*=shadow;spec*=shadow;}
   vec4 env=exoEnvelope(ray,perpendicular,a-b,t);
   vec3 c=flux*primaryVisibility*((albedo*diffuse+vec3(spec))*(1.-env.a)+env.rgb)+secondaryFlux*albedo*max(0.,dot(n,secondaryDirection))*(1.-env.a);
+  c+=mix(albedo,sqrt(max(albedo,vec3(0.))),.24)*vec3(.78,.89,1.)*flux*minorInspection*(1.-smoothstep(-.16,0.,dot(n,sun)));
   finalColor=vec4(display(c),1.);return;
  }
  vec3 radiance=vec3(0.);float trans=1.,ds=(e-a)/32.;
@@ -337,7 +338,7 @@ bool AdditionalGpu::draw(const Object& o,const Camera& cam,int w,int h,double ev
  scalar(shader_,"exoCloudSeed",weather.seed);scalar(shader_,"exoClock",exoWeatherClock(jd));int cloudSteps=cloudQuality<=0?12:cloudQuality==1?24:56;
  SetShaderValue(shader_,GetShaderLocation(shader_,"exoCloudSteps"),&cloudSteps,SHADER_UNIFORM_INT);
  scalar(shader_,"primaryVisibility",primaryVisibility);scalar(shader_,"secondaryFlux",secondaryFlux);v(shader_,"secondaryDirection",secondaryDirection);
- scalar(shader_,"flux",flux);scalar(shader_,"gain",std::exp2(ev)*(solid&&adaptive?1./flux:1.));
+ scalar(shader_,"flux",flux);scalar(shader_,"minorInspection",minor&&minorInspection_?.012:0.);scalar(shader_,"gain",std::exp2(ev)*(solid&&adaptive?1./flux:1.));
  scalar(shader_,"seed",double(deepSeed(o.id)%8192u)*.031);
  v(shader_,"axes",observed.id?Vec{1.,1.,1.}:profile.axes/bound);scalar(shader_,"irregular",profile.irregular);
  scalar(shader_,"spin",planet?exoSpin(o,jd):profile.periodHours>0.?std::remainder((jd-2451545.)*24./profile.periodHours,1.)*2*pi:0.);

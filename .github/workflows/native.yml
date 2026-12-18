@@ -82,6 +82,7 @@ jobs:
           python -m pip install Pillow numpy
           python native/engine/tests/test_surface_page_builder.py
           python native/engine/tests/test_minor_catalog.py
+          python native/engine/tests/test_minor_texture_sources.py
       - name: Validate stellar, terrain and orbital GLSL (no native application build)
         run: |
           sudo apt-get update
@@ -325,6 +326,11 @@ jobs:
           set -o pipefail
           python scripts/verify_planet_bundle.py build/native-data/textures | tee -a "$GITHUB_STEP_SUMMARY"
           python scripts/fetch_satellite_maps.py
+      - uses: actions/cache/restore@v4
+        with:
+          path: build/native-data/minor-textures
+          key: native-minor-maps-v1-${{ github.run_id }}
+          restore-keys: native-minor-maps-v1-
       - name: Fetch dwarf planet textures for offline package
         timeout-minutes: 7
         run: python scripts/fetch_minor_textures.py
@@ -352,6 +358,10 @@ jobs:
         run: python scripts/recover_minor_assets.py build/recovery-minor build/native-data
       - name: Verify offline dwarf planet bundle
         run: python scripts/verify_minor_bundle.py build/native-data/minor-textures build/native-data/minor-shapes
+      - uses: actions/cache/save@v4
+        with:
+          path: build/native-data/minor-textures
+          key: native-minor-maps-v1-${{ github.run_id }}
       - uses: actions/cache/save@v4
         if: steps.planet-cache.outputs.cache-hit != 'true'
         with:
@@ -421,6 +431,30 @@ jobs:
           cd build/visual-results
           xvfb-run -a -s '-screen 0 1280x720x24' ../visual/UniversalAtlas --catalog ../visual-fixture/catalog.tsv --observed-only --galaxy-regression 2>&1 | tee galaxy-regression.log
           grep -F 'Galaxy and Sun regression validated' galaxy-regression.log
+      - name: Verify mapped Solar System close approach and dark side
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow
+          # A deterministic colored JPEG fixture exercises actual texture upload.
+          # It exists only in CI, never in the release data package.
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+          root = Path("build/visual/data/textures")
+          (root / "ultra").mkdir(parents=True, exist_ok=True)
+          for w, path in [(1024, root / "earth_daymap.jpg"), (2048, root / "ultra/earth_daymap.jpg")]:
+              im = Image.new("RGB", (w, w // 2), (125, 172, 210))
+              draw = ImageDraw.Draw(im)
+              for i in range(0, w, w//8):
+                  draw.rectangle((i, 0, i+w//16, w//2), fill=(200, 125, 74))
+              im.save(path, quality=95)
+          PY
+          cd build/visual-results
+          xvfb-run -a -s '-screen 0 1280x720x24' ../visual/UniversalAtlas --catalog ../visual-fixture/catalog.tsv --observed-only --solar-approach-test 2>&1 | tee solar-approach.log
+          grep -F 'Solar mapped approach and night visibility validated' solar-approach.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

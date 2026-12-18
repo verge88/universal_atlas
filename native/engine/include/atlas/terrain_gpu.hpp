@@ -37,6 +37,7 @@ class TerrainGpu {
  TerrainGpu& operator=(const TerrainGpu&)=delete;
  void reset();
  void draw(const SurfaceCamera& camera,std::size_t budget,const PlanetEffects& effects);
+ int mappedSurfaceWidth()const{return shaders_.surfaceMap().width;}
  std::size_t colorCached()const{return gpuActive_?height_.colorCached():cpuColors_.cached();}
  std::size_t colorBytes()const{return gpuActive_?height_.colorBytes():cpuColors_.bytes();}
  bool gpuActive()const{return gpuActive_;}

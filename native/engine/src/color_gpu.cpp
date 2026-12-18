@@ -125,10 +125,15 @@ Texture2D ColorGpu::pageTable(){
  }else UpdateTexture(table_,data.data());
  tableDirty_=!table_.id;return table_;
 }
-std::optional<std::array<float,4>> ColorGpu::lookup(Tile geometry)const{
+std::optional<std::array<float,4>> ColorGpu::lookup(Tile geometry,double exclusiveMinDepth)const{
  if(!atlas_.id)return {};
  Tile t=colorAncestor(geometry,depth_);
- for(;;){auto it=cache_.find(t.id);if(it!=cache_.end())return colorPageTransform(geometry,t,it->second.slot,columns_,bool(model_));if(!t.depth)break;t=parentTile(t);}
+ for(;;){
+  // A coarse resident page must never replace a sharper photographic map.
+  if(t.depth<=exclusiveMinDepth)break;
+  auto it=cache_.find(t.id);if(it!=cache_.end())return colorPageTransform(geometry,t,it->second.slot,columns_,bool(model_));
+  if(!t.depth)break;t=parentTile(t);
+ }
  return {};
 }
 }

@@ -4,6 +4,8 @@
 #include <string>
 #include <string_view>
 #include <chrono>
+#include <vector>
+#include <algorithm>
 namespace ua {
 inline bool scienceBody(std::string_view name){return name=="earth_daymap"||name=="mars"||name=="moon"||name=="mercury";}
 inline bool scienceReady(const std::filesystem::path& data,std::string_view body,int width){
@@ -17,6 +19,18 @@ inline bool scienceReady(const std::filesystem::path& data,std::string_view body
 inline std::filesystem::path scienceData(const std::filesystem::path& base,std::string_view body){
  for(int width:{65536,32768})if(scienceReady(base,body,width))return base/"scientific"/(std::string(body)+"-"+std::to_string(width))/"data";
  return base;
+}
+// All renderers use the same offline photographic sources. Retain the
+// bundled ultra and original base maps if a scientific pack cannot be read.
+inline std::vector<std::filesystem::path> planetMapCandidates(const std::filesystem::path& base,std::string_view body,bool detailed){
+ auto file=std::string(body)+".jpg";
+ auto normal=base/"textures"/file,ultra=base/"textures"/"ultra"/file;
+ auto science=scienceData(base,body)/"textures"/"ultra"/file;
+ std::vector<std::filesystem::path> result;
+ auto add=[&](const auto& p){if(std::find(result.begin(),result.end(),p)==result.end())result.push_back(p);};
+ if(!detailed)add(normal);
+ add(science);add(ultra);add(normal);
+ return result;
 }
 class ScienceInstaller {
  std::filesystem::path root_,work_;

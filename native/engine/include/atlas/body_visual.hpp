@@ -96,5 +96,27 @@ Vec spinVector(Vec p,double turns);
 Vec worldToBody(Vec p,int id,double jd);
 Vec bodyToWorld(Vec p,int id,double jd);
 std::optional<double> approachFraction(Vec from,Vec to,double radius);
+// Preserve the globe until genuinely close. Navigation acquires a local
+// frame much earlier, independently of the visible rendering transition.
+inline bool solarTerrainVisible(double distance,double radius){
+ return radius>0.&&distance>0.&&distance<=radius*terrainExitRatio;
+}
+// Clamp a swept step outside opaque models, including irregular shapes.
+// A restored observer inside the guard can still move back out.
+inline Vec guardOpaqueApproach(Vec from,Vec to,double radius){
+ if(!(radius>0.))return to;
+ if(from.length()>=radius){
+  if(auto t=approachFraction(from,to,radius);t&&(*t>0.||from.dot(to-from)<0.)){
+   Vec entry=from+(to-from)*(*t);
+   if(entry.length()>0.)return entry.unit()*radius;
+  }
+ }
+ if(to.length()<radius){
+  Vec direction=to.unit();if(direction.length()==0.)direction=from.unit();
+  if(direction.length()==0.)direction={1,0,0};
+  return direction*radius;
+ }
+ return to;
+}
 
 }

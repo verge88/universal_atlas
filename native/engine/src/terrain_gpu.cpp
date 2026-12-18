@@ -2,6 +2,7 @@
 #include "raymath.h"
 #include "rlgl.h"
 #include <algorithm>
+#include <stdexcept>
 #include <cstring>
 #include <limits>
 #include <type_traits>
@@ -65,10 +66,15 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  auto f=cam.forward(),up=cam.viewUp();
  Camera3D c{};c.position={0,0,0};c.target={float(f.x),float(f.y),float(f.z)};c.up={float(up.x),float(up.y),float(up.z)};c.fovy=60;c.projection=CAMERA_PERSPECTIVE;
  const double nearPlane=std::max(.05,alt*scale*.0005),farPlane=(cam.position.length()+radius_*1.01)*scale;
- auto cpuEffects=effects;cpuEffects.gpuTerrain=false;shaders_.update(cam,cpuEffects);material_.shader=shaders_.ground();shaders_.bindMaterials(material_);
+ auto cpuEffects=effects;cpuEffects.gpuTerrain=false;shaders_.update(cam,cpuEffects);material_.shader=shaders_.ground();
+ // A default material silently replaces observational color with vertex tint.
+ // Let the caller retain the orbital globe if the surface shader fails.
+ if(effects.compositeSky&&effects.profile>0&&effects.profile<=14&&material_.shader.id==rlGetShaderIdDefault())throw std::runtime_error("Solar surface shader unavailable");
+ shaders_.bindMaterials(material_);
  auto map=shaders_.surfaceMap();if(map.id&&material_.shader.id!=rlGetShaderIdDefault())material_.maps[MATERIAL_MAP_ALBEDO].texture=map;
  else material_.maps[MATERIAL_MAP_ALBEDO].texture={rlGetTextureIdDefault(),1,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
  if(effects.virtualTextures&&effects.exoplanet)cpuColors_.prepareModel(*effects.exoplanet,effects.scatterQuality,effects.textureCacheMiB,cam.position/cam.radiusM,activeTiles_);
+ else if(effects.virtualTextures&&!effects.pathTracing&&!shaders_.surfacePages().empty())cpuColors_.prepare(shaders_.surfacePages(),effects.textureCacheMiB,cam,activeTiles_);
  else if(cpuColors_.texture().id)cpuColors_.reset();
  shaders_.sky();
  pathActive_=false;
@@ -94,7 +100,7 @@ void TerrainGpu::draw(const SurfaceCamera& cam,std::size_t budget,const PlanetEf
  rlSetClipPlanes(nearPlane,farPlane);
  BeginMode3D(c);applyJitter(effects);
  for(const auto& t:activeTiles_){const auto& p=cache_.at(t.id);Vec d=(p.origin-cam.position)*scale;
-  Matrix transform=MatrixIdentity();transform.m0=transform.m5=transform.m10=float(scale);transform.m12=float(d.x);transform.m13=float(d.y);transform.m14=float(d.z);shaders_.patch(p.origin,cam.position,radius_,t.size*radius_/12.);shaders_.colorPatch(cpuColors_.lookup(t));DrawMesh(p.mesh,material_,transform);
+  Matrix transform=MatrixIdentity();transform.m0=transform.m5=transform.m10=float(scale);transform.m12=float(d.x);transform.m13=float(d.y);transform.m14=float(d.z);shaders_.patch(p.origin,cam.position,radius_,t.size*radius_/12.);shaders_.colorPatch(cpuColors_.lookup(t,cpuColors_.modelPages()?-1.:std::log2(std::max(1.,double(map.width)/512.))));DrawMesh(p.mesh,material_,transform);
  }
  vegetation_.draw(cam,scale,effects);
  EndMode3D();material_.maps[MATERIAL_MAP_NORMAL].texture=oldNormal;rlSetClipPlanes(.01,1000.);

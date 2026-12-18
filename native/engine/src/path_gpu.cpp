@@ -866,9 +866,12 @@ bool PathGpu::init(){
  if(!trace_.id||!display_.id){failed_=true;TraceLog(LOG_WARNING,"Path tracing shader failed; raster fallback");return false;}
  Image image=GenImageColor(4096,2048,BLACK);if(!image.data){failed_=true;return false;}
  for(int id=0;id<N;++id){
-  auto path=std::filesystem::path(GetApplicationDirectory())/"data"/"textures"/(std::string(maps[id])+".jpg");
+  auto base=std::filesystem::path(GetApplicationDirectory())/"data";
   std::error_code ec;Image tile{};
-  if(std::filesystem::exists(path,ec))tile=LoadImage(path.string().c_str());
+  for(const auto& path:planetMapCandidates(base,maps[id],false)){
+   if(std::filesystem::is_regular_file(path,ec))tile=LoadImage(path.string().c_str());
+   if(tile.data)break;
+  }
   if(!tile.data){Color color=GRAY;if(id>=1&&id<=8){unsigned rgb=planets[std::size_t(id-1)].rgb;color={static_cast<unsigned char>(rgb>>16),static_cast<unsigned char>(rgb>>8),static_cast<unsigned char>(rgb),255};}tile=GenImageColor(1024,512,color);}
   if(tile.data){ImageResize(&tile,1024,512);ImageDraw(&image,tile,{0,0,1024,512},{float(id%4*1024),float(id/4*512),1024,512},WHITE);UnloadImage(tile);}
  }

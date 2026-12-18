@@ -75,7 +75,7 @@ void HeightGpu::render(const SurfaceCamera& cam,double scale,Material material,P
   auto& p=cache_.at(t.id);auto& h=p.tile;Vec d=(h.origin-cam.position)*scale;
   Matrix transform=MatrixIdentity();transform.m0=transform.m5=transform.m10=float(scale);
   transform.m12=float(d.x);transform.m13=float(d.y);transform.m14=float(d.z);
-  shaders.patch(h.origin,cam.position,cam.radiusM,t.size*cam.radiusM/heightResolution);shaders.heightPatch(h,p.slot);shaders.colorPatch(colors_.lookup(t));
+  shaders.patch(h.origin,cam.position,cam.radiusM,t.size*cam.radiusM/heightResolution);shaders.heightPatch(h,p.slot);shaders.colorPatch(colors_.lookup(t,colors_.modelPages()?-1.:std::log2(std::max(1.,double(shaders.surfaceMap().width)/512.))));
   DrawMesh(grid_,material,transform);
  }
  material.maps[MATERIAL_MAP_METALNESS].texture=saved;material.maps[MATERIAL_MAP_NORMAL].texture=savedColor;

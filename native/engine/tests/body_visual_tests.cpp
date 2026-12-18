@@ -34,7 +34,16 @@ int main(){try{
  if(scienceData(science,"mars")!=science)throw std::runtime_error("unpublished scientific pack ignored");
  std::ofstream(pack/"ready.txt")<<"ready";
  if(scienceData(science,"mars")!=pack/"data"||scienceData(science,"earth_daymap")!=science)throw std::runtime_error("published scientific pack selection");
+ auto paths=planetMapCandidates(science,"mars",true);
+ if(paths.size()!=3||paths[0]!=pack/"data"/"textures"/"ultra"/"mars.jpg"||paths[1]!=science/"textures"/"ultra"/"mars.jpg"||paths[2]!=science/"textures"/"mars.jpg")throw std::runtime_error("Detailed map fallback order");
+ auto basePaths=planetMapCandidates(science,"mars",false);
+ if(basePaths.size()!=3||basePaths.front()!=science/"textures"/"mars.jpg")throw std::runtime_error("Base map fallback order");
  std::filesystem::remove_all(science);
+ if(solarTerrainVisible(128.,1.)||solarTerrainVisible(2.,1.)||!solarTerrainVisible(1.7,1.)||!solarTerrainVisible(1.001,1.))throw std::runtime_error("Solar hand-off keeps orbital photographs until close");
+ if((guardOpaqueApproach({-4,0,0},{4,0,0},1.001)-Vec{-1.001,0,0}).length()>1e-9)throw std::runtime_error("Fast approach tunnels through opaque model");
+ if(guardOpaqueApproach({.1,0,0},{0,0,0},1.001).length()<1.001-1e-10)throw std::runtime_error("Restored camera inside model");
+ if((guardOpaqueApproach({1.001,0,0},{3,0,0},1.001)-Vec{3,0,0}).length()>1e-9)throw std::runtime_error("Outbound camera blocked");
+ if((guardOpaqueApproach({-4,2,0},{4,2,0},1.001)-Vec{4,2,0}).length()>1e-9)throw std::runtime_error("Flyby outside silhouette blocked");
  if(planetNightMask(0.)!=0.||planetCityRadiance(1.,-.035)!=0.||planetCityRadiance(1.,-.18)<.119)throw std::runtime_error("night and twilight separation");
  if(std::abs(planetSolarIncidence(0.,.00465)-2.*.00465/(3.*pi))>1e-12)throw std::runtime_error("uniform solar disk mean incidence");
  if(planetInspectionLevel(3)<=planetInspectionLevel(9)||planetInspectionLevel(0)!=0.)throw std::runtime_error("night inspection profile");
