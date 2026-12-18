@@ -69,12 +69,16 @@ std::filesystem::path settingsPath(){
 #endif
  return "universal-atlas-settings.txt";
 }
-int QualityController::update(double dt,int level,bool enabled){
+int QualityController::update(double dt,int level,bool enabled,int fpsLimit){
  if(!enabled){elapsed=0;average=1./60;return level;}
+ if(!std::isfinite(dt)||dt<=0)return level;
  dt=std::clamp(dt,.001,1.);average+=.035*(dt-average);elapsed+=dt;
- if(elapsed<4)return level;elapsed=0;
- if(average>1./32&&level>0)return level-1;
- if(average<1./58&&level<2)return level+1;
+ if(elapsed<4)return level;
+ elapsed=0;
+ // Allow frame pacing jitter at the 30 FPS cap. Keep the existing 60 FPS policy otherwise.
+ const bool capped30=fpsLimit==30;
+ if(average>1./(capped30?26:32)&&level>0)return level-1;
+ if(average<1./(capped30?29:58)&&level<2)return level+1;
  return level;
 }
 }
