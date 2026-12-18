@@ -5,7 +5,7 @@
 #include <string>
 namespace ua {
 namespace {
-constexpr Color bg{8,14,25,255},panel{16,27,43,255},line{44,65,88,255},blue{76,148,220,255},muted{159,179,201,255},white{235,243,255,255};
+constexpr Color bg{16,16,16,255},panel{35,35,35,255},line{65,65,65,255},blue{218,218,218,255},muted{170,170,170,255},white{242,242,242,255};
 float zoom=1,font=1;
 Vector2 mouse(){auto p=GetMousePosition();return {p.x/zoom,p.y/zoom};}
 int fontSize(int n){return std::max(10,int(std::round(n*font)));}
@@ -13,8 +13,8 @@ bool click(Rectangle r){return CheckCollisionPointRec(mouse(),r)&&IsMouseButtonP
 void text(const char* s,int x,int y,int size=16,Color c=white){ua::drawUiText(s,x,y,fontSize(size),c);}
 bool btn(Rectangle r,const char* s,bool selected=false){
  bool hover=CheckCollisionPointRec(mouse(),r);
- DrawRectangleRounded(r,.18f,8,selected?blue:hover?Color{39,63,88,255}:panel);DrawRectangleLinesEx(r,1,line);
- text(s,int(r.x+(r.width-ua::measureUiText(s,fontSize(15)))*.5f),int(r.y+(r.height-fontSize(15))*.5f),15);
+ DrawRectangleRounded(r,.18f,8,selected?blue:hover?Color{57,57,57,255}:panel);
+ text(s,int(r.x+(r.width-ua::measureUiText(s,fontSize(15)))*.5f),int(r.y+(r.height-fontSize(15))*.5f),15,selected?bg:white);
  return click(r);
 }
 struct Rows{
@@ -49,13 +49,13 @@ MenuAction SettingsMenu::draw(bool gaiaAvailable,double uiScale,double fontScale
  Camera2D camera{};camera.zoom=zoom;BeginMode2D(camera);
  struct EndUI{~EndUI(){EndMode2D();}} guard;
  const int left=20,side=145,x=left+side+24,bodyWidth=w-x-24;
- text("UNIVERSAL ATLAS",left,18,23);
- text("Settings",x,55,26);
+ text("ATLAS / SETTINGS",left,18,18);
+
  text("Changes are applied only with Apply or OK.",x,88,14,muted);
  const char* tabs[]={"Graphics","Display","Controls","Simulation","Planet effects","Deep space","Black holes","Interface","Photographic","Lighting","Stars"};
  for(int i=0;i<11;++i)if(btn({float(left),float(62+32*i),float(side),30},tabs[i],tab_==i))tab_=i;
  DrawLine(left+side+10,56,left+side+10,h-64,line);
- Rows r{x,116,bodyWidth};auto& p=draft_.prefs;
+ text(tabs[tab_],x,55,26); Rows r{x,116,bodyWidth};auto& p=draft_.prefs;
  const char* quality[]={"Low","Medium","High"};
  const char* sizes[]={"960 x 540","1280 x 800","1600 x 900","1920 x 1080","3000 x 2000"};
  const char* fps[]={"30 FPS","60 FPS","120 FPS","Unlimited"};
