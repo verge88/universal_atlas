@@ -415,7 +415,7 @@ int main(int argc,char** argv){
     }
     if(!smoke&&!inputTest&&!safeLaunch&&IsKeyPressed(KEY_F5))notice=save()?"Settings saved":"Settings save failed";
     if(!smoke&&!inputTest&&!safeLaunch&&IsKeyPressed(KEY_F9))notice=restore()?"Settings restored":"No valid saved settings";
-    if(!smoke){int next=adaptive.update(dt,quality,autoQuality);if(next!=quality){quality=next;applyQuality();}}
+    if(!smoke){int next=adaptive.update(dt,quality,autoQuality,prefs.fps);if(next!=quality){quality=next;applyQuality();}}
     if(IsKeyPressed(KEY_ESCAPE)){if(searching)searching=false;else break;}
     if(IsKeyPressed(KEY_F11)){ToggleFullscreen();prefs.fullscreen=IsWindowFullscreen();}
     if(IsKeyPressed(KEY_B)&&!searching){if(black){black=false;renderer.clearHits();}else if(deep){deep=false;renderer.clearHits();}else leaveTerrain();}
