@@ -4,6 +4,7 @@
 #include "atlas/planet_shaders.hpp"
 #include "atlas/terrain_path_gpu.hpp"
 #include "atlas/height_gpu.hpp"
+#include "atlas/vegetation_gpu.hpp"
 #include "raylib.h"
 #include <unordered_map>
 namespace ua {
@@ -14,6 +15,8 @@ class TerrainGpu {
  PlanetShaders shaders_;
  TerrainPathGpu path_;
  HeightGpu height_;
+ ColorGpu cpuColors_;
+ VegetationGpu vegetation_;
  bool gpuActive_=false;
  std::uint64_t revision_=1;
  bool pathActive_=false;
@@ -34,11 +37,12 @@ class TerrainGpu {
  TerrainGpu& operator=(const TerrainGpu&)=delete;
  void reset();
  void draw(const SurfaceCamera& camera,std::size_t budget,const PlanetEffects& effects);
- std::size_t colorCached()const{return gpuActive_?height_.colorCached():0;}
- std::size_t colorBytes()const{return gpuActive_?height_.colorBytes():0;}
+ std::size_t colorCached()const{return gpuActive_?height_.colorCached():cpuColors_.cached();}
+ std::size_t colorBytes()const{return gpuActive_?height_.colorBytes():cpuColors_.bytes();}
  bool gpuActive()const{return gpuActive_;}
  bool pathActive()const{return pathActive_;}
  int pathSamples()const{return path_.samples();}
+ std::size_t scatterCount()const{return vegetation_.count();}
  std::size_t active()const{return active_;}
  std::size_t cached()const{return gpuActive_?height_.cached():cache_.size();}
 };

@@ -11,6 +11,12 @@ Atmosphere atmospherePreset(int kind){
  case 2:return {{34,22,10},55,.006,.003,.055,true,false}; // Venus, illustrative
  case 3:return {{12,27,62},18,.004,.0015,.045,true,true}; // Earth-like
  case 4:return {{17,10,5},22,.003,.0015,.03,false,false}; // Mars, illustrative
+ case 15:return {{0,0,0},0,.004,.0015,.025,false,false};
+ case 16:return {{17,10,5},12,.003,.0015,.03,false,false};
+ case 17:return {{12,27,62},18,.004,.0015,.045,true,true};
+ case 18:return {{8,18,37},8,.003,.001,.025,false,false};
+ case 19:return {{34,12,4},30,.004,.002,.045,true,false};
+ case 20:return {{30,25,18},55,.007,.003,.08,true,false};
  default:throw std::range_error("Atmosphere profile");
  }
 }

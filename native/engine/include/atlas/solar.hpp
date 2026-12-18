@@ -15,6 +15,8 @@ Vec satelliteRelative(int id,double jd);
 inline constexpr double moonRadiusKm=1737.4;
 Vec moonRelative(double jd);
 Vec solarBodyPosition(int id,double jd);
+struct SolarOrbitInfo {int parent{};double aAu{},e{},inclination{},periodDays{};};
+SolarOrbitInfo solarOrbitInfo(int id,double jd);
 double solarBodyRadius(int id);
 const char* solarBodyName(int id);
 
