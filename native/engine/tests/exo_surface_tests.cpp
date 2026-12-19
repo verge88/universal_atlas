@@ -75,6 +75,34 @@ int main(){try{
  check(river&&lake,"routed river and elevated lake");
  check(!gas.hydrology()&&gas.waterDepth({1,0,0},-100)==0,"gas has no hydrology");
  check(exoFaceResolution(0)==8192&&exoFaceResolution(1)==32768&&exoFaceResolution(2)==65536,"8K 32K and 64K virtual face resolution");
+ // Planet morphologies are deterministic, distinct across seeds, and finite
+ // on every cube face, including poles and without a physical gas surface.
+ for(auto biome:{ExoBiome::airless,ExoBiome::desert,ExoBiome::ice,ExoBiome::volcanic,ExoBiome::gas}){
+  ExoSurface a;a.seed=741923;a.biome=biome;
+  ExoSurface b=a;b.seed+=17;
+  double changed=0.,minH=1e20,maxH=-1e20;
+  for(int face=0;face<6;++face)for(int j=0;j<=4;++j)for(int k=0;k<=4;++k){
+   Vec p=cubeDirection(face,-1.+.5*j,-1.+.5*k);
+   double h=a.height(p);auto c=a.color(p);
+   check(std::isfinite(h)&&std::abs(h)<=.006*a.radiusM,"bounded diverse morphology");
+   check(c.x>=0&&c.x<=1&&c.y>=0&&c.y<=1&&c.z>=0&&c.z<=1,"finite procedural color");
+   check(h==a.height(p)&&(c-a.color(p)).length()==0,"deterministic morphology");
+   changed+=(c-b.color(p)).length()+std::abs(h-b.height(p))/a.radiusM;
+   minH=std::min(minH,h);maxH=std::max(maxH,h);
+  }
+  check(changed>.05,"seed-dependent appearance");
+  check(a.solid()?maxH-minH>10.:maxH==0&&minH==0,"solid relief or gas shell");
+ }
+ // Cooling moves the regional snow line toward the equator without
+ // changing the seed, coastline or the underlying elevation field.
+ ExoSurface cold=wet,hot=wet;cold.temperatureK=225;hot.temperatureK=335;
+ int coldSnow=0,hotSnow=0;
+ for(int i=0;i<180;++i){
+  auto p=cartesian(i*137.5-360*std::floor(i*137.5/360),-85+i*170./179,1);
+  check(cold.height(p)==hot.height(p),"climate keeps geology stable");
+  coldSnow+=cold.region(p)==ExoRegion::snow;hotSnow+=hot.region(p)==ExoRegion::snow;
+ }
+ check(coldSnow>hotSnow,"temperature-dependent snow line");
  ExoSurface detail;detail.seed=123;detail.biome=ExoBiome::airless;
  Tile root{0,0,-1,-1,2,1};for(int i=0;i<8;++i)root=tileChildren(root)[0];
  auto children=tileChildren(root);auto p0=exoColorPage(detail,children[0]),p1=exoColorPage(detail,children[1]);

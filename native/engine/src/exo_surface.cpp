@@ -28,39 +28,90 @@ double fbm(Vec p,std::uint32_t seed,int n=5){
  double s=0,a=1,w=0;for(int i=0;i<n;++i){s+=a*noise(p,seed+unsigned(i)*31337u);w+=a;p=p*2.03;a*=.5;}return s/w;
 }
 Vec blend(Vec a,Vec b,double t){t=std::clamp(t,0.,1.);return a*(1-t)+b*t;}
+// All fields use a unit-sphere direction instead of longitude/latitude:
+// their features remain continuous across cube faces, poles and map seams.
 double broad(const ExoSurface& m,Vec d){
- Vec q=d*3.1;Vec warp{noise(q,m.seed+9),noise(q,m.seed+19),noise(q,m.seed+29)};
- return fbm(q+warp*.9,m.seed,5);
+ const double frequency=2.2+2.6*unit(m.seed+2001);
+ Vec q=d*frequency;
+ Vec warp{noise(q,m.seed+9),noise(q,m.seed+19),noise(q,m.seed+29)};
+ return fbm(q+warp*(.65+.65*unit(m.seed+2002)),m.seed,5);
+}
+double moisture(const ExoSurface& m,Vec d){
+ // Broad humid/dry provinces plus a latitudinal circulation proxy.
+ // This is a statistical climate, not a numerical weather simulation.
+ double lat=std::abs(d.y);
+ double circulation=.10*std::cos(lat*3*pi)-.08*lat;
+ return std::clamp(.5+.5*fbm(d*7.,m.seed+661,4)+circulation,0.,1.);
+}
+double impactField(Vec d,std::uint32_t seed,double frequency,double chance){
+ Vec p=d*frequency;int x=int(std::floor(p.x)),y=int(std::floor(p.y)),z=int(std::floor(p.z));double result=0;
+ for(int i=-1;i<=1;++i)for(int j=-1;j<=1;++j)for(int k=-1;k<=1;++k){
+  auto h=seed^std::uint32_t(x+i)*73856093u^std::uint32_t(y+j)*19349663u^std::uint32_t(z+k)*83492791u;
+  if(unit(h)>chance)continue;
+  Vec center{x+i+unit(h+1),y+j+unit(h+2),z+k+unit(h+3)};
+  double radius=.20+.38*unit(h+4),t=(p-center).length()/radius;
+  if(t>=1.55)continue;
+  // Flat floor, raised rim and a compact ejecta apron; larger craters
+  // sometimes develop a central uplift. Smooth cutoffs at every boundary.
+  double bowl=-smooth((1.-t*t)/.74);
+  double rim=.28*std::exp(-std::pow((t-.97)*8.,2));
+  double apron=.08*smooth((1.55-t)/.55)*smooth((t-.82)/.2);
+  double peak=unit(h+5)>.62?.16*smooth(1.-t/.30):0.;
+  result+=(bowl+rim+apron+peak)*smooth((1.55-t)/.12);
+ }
+ return std::clamp(result,-1.7,.65);
+}
+double gasBands(const ExoSurface& m,Vec d,double texture){
+ // Seeded jet spacing, alternating flow, and long-lived oval vortices.
+ // Vortex centers are spherical rather than UV coordinates.
+ double jets=18.+48.*unit(m.seed+801);
+ double wave=fbm(d*5.,m.seed+3,4);
+ double phase=d.y*jets+(1.2+2.2*unit(m.seed+802))*wave;
+ for(unsigned i=0;i<3;++i){
+  auto seed=m.seed+810+17*i;
+  double y=2.*unit(seed)-1.,phi=2*pi*unit(seed+1);
+  double r=std::sqrt(std::max(0.,1.-y*y));
+  Vec center{r*std::cos(phi),y,r*std::sin(phi)};
+  Vec east{-std::sin(phi),0,std::cos(phi)},north=center.cross(east);
+  double width=.06+.10*unit(seed+2);
+  double u=d.dot(east)/width,v=d.dot(north)/(width*.58);
+  if(d.dot(center)<=0.)continue;
+  double radius=u*u+v*v;
+  if(radius<6.)phase+=4.*std::exp(-radius)*smooth(radius*4.)*smooth((6.-radius)/2.)*std::sin(2.5*radius+std::atan2(v,u));
+ }
+ double band=.5+.5*std::sin(phase);
+ return std::clamp(.72*band+.28*texture,0.,1.);
 }
 double relief(const ExoSurface& m,Vec d){
- double c=broad(m,d),ridge=1-std::abs(fbm(d*14.,m.seed+77,4));
- double mountains=std::pow(ridge,4)*smooth((c+.12)*3);
- // Erosion proxy: soften high slopes into worn ridges and carve narrow valleys.
- double erosion=smooth((ridge-.53)*2.1)*(.35+.65*smooth((c+.25)*2));
- // Seed-dependent tectonic contrast and warped ridge chains, rather than one
- // uniform noise landscape for every rocky world.
- double tectonics=.65+1.1*unit(m.seed+2041);
+ double c=broad(m,d),ridge=1-std::abs(fbm(d*(9.+13.*unit(m.seed+2003)),m.seed+77,4));
+ // A masked ridged field makes mountain belts rather than uniform wrinkles.
+ double tectonics=.55+1.25*unit(m.seed+2041);
  Vec warp{noise(d*5.,m.seed+901),noise(d*5.,m.seed+902),noise(d*5.,m.seed+903)};
+ double province=fbm(d*4.+warp*.7,m.seed+1300,3);
+ double belt=smooth((province+.20)*2.6)*smooth((c+.19)*3.);
+ double mountains=std::pow(ridge,3.2)*belt;
+ double erosion=(m.hasDrainage()?.75:.18)*smooth((ridge-.50)*2.1)*(.35+.65*smooth((c+.25)*2));
  double folds=std::pow(1.-std::abs(fbm(d*26.+warp*2.4,m.seed+1301,5)),5.);
- double base=.0018*c+tectonics*.0015*mountains*(1.-.40*erosion)+.00032*fbm(d*90.,m.seed+317,5);
- base+=.00048*tectonics*folds*smooth((c+.22)*3.);
+ double base=.0018*c+tectonics*.0022*mountains*(1.-.40*erosion)+.00032*fbm(d*90.,m.seed+317,5);
+ base+=.00075*tectonics*folds*belt;
+ // A separate warped fault network creates long rifts in dry provinces.
+ if(m.biome==ExoBiome::desert||m.biome==ExoBiome::volcanic)
+  base-=.00055*std::pow(1.-std::abs(fbm(d*12.+warp*1.6,m.seed+1302,4)),10.)*smooth((.25-province)*3.);
 
  switch(m.biome){
- case ExoBiome::ocean:base-=.00055;break;
- case ExoBiome::temperate:base-=.00024;break;
+ case ExoBiome::ocean:base-=.00045+.00025*unit(m.seed+2010);break;
+ case ExoBiome::temperate:base-=.00012+.00024*unit(m.seed+2010);break;
  case ExoBiome::ice:base=.55*base+.00055*fbm(d*35.,m.seed+217,4);break;
  case ExoBiome::volcanic:base=1.5*base+.0008*std::pow(std::max(0.,noise(d*10.,m.seed+417)),2);break;
  case ExoBiome::airless:{
-  // Local spherical Voronoi-like impact depressions with raised rims.
-  Vec p=d*18.;int x=int(std::floor(p.x)),y=int(std::floor(p.y)),z=int(std::floor(p.z));double crater=0;
-  for(int i=-1;i<=1;++i)for(int j=-1;j<=1;++j)for(int k=-1;k<=1;++k){
-   auto h=m.seed^std::uint32_t(x+i)*73856093u^std::uint32_t(y+j)*19349663u^std::uint32_t(z+k)*83492791u;
-   if(unit(h)>.32)continue;
-   Vec center{x+i+unit(h+1),y+j+unit(h+2),z+k+unit(h+3)};
-   double t=(p-center).length()/(.22+.42*unit(h+4));
-   if(t<1.35)crater+=-.0009*std::pow(std::max(0.,1-t*t),2)+.00028*std::exp(-std::pow((t-.97)*8,2));
-  }
-  base=.45*base+crater;break;
+  // Large old impact basins suppress younger relief in their interiors;
+  // a separate seeded population supplies smaller bowls and rims.
+  double age=.35+.55*unit(m.seed+2020);
+  double basins=impactField(d,m.seed+101,4.8,.22);
+  double craters=impactField(d,m.seed,18.3,.28+.28*age);
+  double resurfacing=smooth(-basins*.9);
+  base=.42*base*(1.-.5*resurfacing)+.00125*basins+.00078*craters*(1.-.35*resurfacing);
+  break;
  }
  default:break;
  }return base;
@@ -126,7 +177,7 @@ std::shared_ptr<const Hydrology> ExoSurface::hydrology()const{
  if(it==cache.end()){
   const bool liquid=ocean();
   auto grid=std::make_shared<const Hydrology>(192,96,liquid,[this](Vec d){return relief(*this,d);},[this,liquid](Vec d){
-   const double wet=.5+.5*fbm(d*7.,seed+661,4);
+   const double wet=moisture(*this,d);
    return (liquid?1.:.18)*(.2+1.6*wet)*(1.-.6*std::abs(d.y));
   });
   cache.emplace_front(key,std::move(grid));if(cache.size()>8)cache.pop_back();
@@ -147,7 +198,7 @@ const char* exoRegionName(ExoRegion b){
 namespace {
 ExoRegion classify(const ExoSurface& model,Vec d,double h,const HydroSample& hyd){
  double lat=std::abs(d.y);auto biome=model.biome;auto seed=model.seed;
- double wet=.5+.5*fbm(d*7.,seed+661,4),detail=.5+.5*fbm(d*28.,seed+561,4);
+ double wet=moisture(model,d),detail=.5+.5*fbm(d*28.,seed+561,4);
  switch(biome){
  case ExoBiome::gas:return ExoRegion::cloudBands;
  case ExoBiome::airless:return ExoRegion::bareRock;
@@ -157,8 +208,12 @@ ExoRegion classify(const ExoSurface& model,Vec d,double h,const HydroSample& hyd
  case ExoBiome::temperate:case ExoBiome::ocean:
   if(h<0)return h<-.00045?ExoRegion::deepWater:ExoRegion::shallowWater;
   if(hyd.lakeMask>.5&&hyd.lakeLevel>h)return ExoRegion::lake;if(hyd.river>.55)return ExoRegion::river;
-  if(lat+h*140>.86)return ExoRegion::snow;
-  if(lat+h*140>.67)return ExoRegion::tundra;
+  // Temperature shifts the snow line; uplift cools elevated terrain.
+  {
+   double cold=lat+h*170.+std::clamp((280.-model.temperatureK)/180.,-.30,.30);
+   if(cold>.86)return ExoRegion::snow;
+   if(cold>.67)return ExoRegion::tundra;
+  }
   return wet>.57?ExoRegion::forestlike:wet>.30?ExoRegion::grasslike:ExoRegion::dunes;
  }return ExoRegion::bareRock;
 }
@@ -210,16 +265,19 @@ Vec ExoSurface::color(Vec d)const{
  double h=modelHeight(*this,d,hyd,false);auto region=classify(*this,d,h,hyd);
  switch(biome){
  case ExoBiome::gas:{
-  double band=.5+.5*std::sin(d.y*39.+2.8*fbm(d*5.,seed+3,4));
+  double band=gasBands(*this,d,n);
   const Vec dark[]={{.31,.44,.62},{.52,.25,.13},{.16,.43,.48},{.33,.30,.45}};
   const Vec light[]={{.86,.75,.56},{.95,.77,.48},{.71,.89,.87},{.81,.72,.84}};
-  auto style=hash(seed+183)%4;return blend(dark[style],light[style],.65*band+.35*n);
+  auto style=hash(seed+183)%4;return blend(dark[style],light[style],band);
  }
  case ExoBiome::airless:{
   const Vec dark[]={{.13,.14,.16},{.22,.13,.095},{.23,.22,.21},{.17,.23,.21}};
   const Vec light[]={{.52,.55,.61},{.68,.44,.28},{.72,.70,.65},{.56,.64,.53}};
   unsigned style=hash(seed+183)%4;double province=smooth((c+.32)*1.8);
-  return blend(dark[style],light[style],.65*province+.35*n);
+  // Low impact basins expose darker material; the brighter raised rims
+  // are visible in the orbital map as well as in local terrain lighting.
+  double altitude=smooth((h+.00055)/.00115);
+  return blend(dark[style],light[style],.40*province+.30*n+.30*altitude);
  }
  case ExoBiome::desert:{
   const Vec dark[]={{.28,.15,.085},{.20,.20,.23},{.29,.21,.15},{.24,.12,.10}};
@@ -243,7 +301,8 @@ Vec ExoSurface::color(Vec d)const{
            r==ExoRegion::river?Vec{.12,.29,.34}:
            r==ExoRegion::tundra?blend({.32,.32,.27},{.56,.54,.42},n):
            r==ExoRegion::snow?Vec{.84,.89,.92}:blend({.42,.30,.15},{.69,.55,.31},n);
-  return blend(land,{.84,.89,.92},smooth((std::abs(d.y)-.63)*3.2+h*210));
+  double cooling=std::clamp((280.-temperatureK)/180.,-.30,.30);
+  return blend(land,{.84,.89,.92},smooth((std::abs(d.y)+cooling-.67)*3.2+h*210));
  }
  }return {1,0,1};
 }
